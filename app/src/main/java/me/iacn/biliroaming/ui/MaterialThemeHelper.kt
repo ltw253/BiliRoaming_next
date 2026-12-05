@@ -67,20 +67,30 @@ internal class MaterialThemeHelper(private val context: Context) {
         return 0
     }
 
-    /** 动态取色（Monet / 自定义），只覆盖主色系，表面色仍走模块主题。 */
+    /** 动态取色（从图片取色 / 自定义），只覆盖主色系，表面色仍走模块主题。 */
     private fun dynamicColor(attr: Int): Int? {
         val mode = themeMode()
         return when {
+            mode == "default" -> null
+
             mode == "custom" -> {
                 val base = customColor()
                 if (base == 0) null else customRole(attr, base)
             }
 
-            mode == "default" -> null
-
-            else -> monetRole(attr) // auto / monet
+            else -> {
+                // image（从图片取色）；旧配置里的 auto/monet 也走这里
+                val base = imageColor().takeIf { it != 0 }
+                    ?: customColor().takeIf { it != 0 }
+                if (base == null) null else customRole(attr, base)
+            }
         }
     }
+
+    /** 从用户选择的图片中提取的主题基色。 */
+    private fun imageColor(): Int = runCatching {
+        prefs()?.getInt("theme_image_color", 0) ?: 0
+    }.getOrDefault(0)
 
     // ---------------------------------------------------------------- 自定义色
 
@@ -92,41 +102,6 @@ internal class MaterialThemeHelper(private val context: Context) {
         return when (attr) {
             R.attr.mdColorPrimary -> primary
             R.attr.mdColorOnPrimary -> contrastColor(primary)
-            R.attr.mdColorPrimaryContainer -> primaryContainer
-            R.attr.mdColorOnPrimaryContainer -> contrastColor(primaryContainer)
-            R.attr.mdColorSecondaryContainer -> secondaryContainer
-            R.attr.mdColorOnSecondaryContainer -> contrastColor(secondaryContainer)
-            else -> null
-        }
-    }
-
-    // ---------------------------------------------------------------- Monet
-
-    private fun monetRole(attr: Int): Int? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-        // 壁纸主色优先（HyperOS/MIUI 的 accent 不走 android.R.color.system_accent1_*），
-        // 读不到再退回系统 accent 色。
-        // 壁纸主色：用反射读取，避免不同 compileSdk 下 WallpaperColors 元数据差异。
-        val wallpaperBase: Int = runCatching {
-            val wm = android.app.WallpaperManager.getInstance(context)
-            val method = wm.javaClass.getMethod(
-                "getWallpaperColors", Int::class.javaPrimitiveType
-            )
-            val colors = method.invoke(wm, android.app.WallpaperManager.FLAG_SYSTEM)
-                ?: return@runCatching 0
-            colors.javaClass.getMethod("getPrimaryColor").invoke(colors) as? Int ?: 0
-        }.getOrDefault(0)
-        val base: Int = if (wallpaperBase != 0) wallpaperBase else runCatching {
-            context.getColor(android.R.color.system_accent1_500)
-        }.getOrNull() ?: return null
-        val dark = isNight
-        val primaryContainer =
-            if (dark) blend(base, Color.BLACK, 0.55f) else blend(base, Color.WHITE, 0.82f)
-        val secondaryContainer =
-            if (dark) blend(base, Color.BLACK, 0.70f) else blend(base, Color.WHITE, 0.90f)
-        return when (attr) {
-            R.attr.mdColorPrimary -> base
-            R.attr.mdColorOnPrimary -> contrastColor(base)
             R.attr.mdColorPrimaryContainer -> primaryContainer
             R.attr.mdColorOnPrimaryContainer -> contrastColor(primaryContainer)
             R.attr.mdColorSecondaryContainer -> secondaryContainer

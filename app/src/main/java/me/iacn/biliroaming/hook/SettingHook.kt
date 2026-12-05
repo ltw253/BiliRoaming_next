@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.SettingDialog
+import me.iacn.biliroaming.ui.MaterialSettingsActions
 import me.iacn.biliroaming.utils.*
 import java.lang.reflect.Constructor
 import java.lang.reflect.Proxy
@@ -93,6 +94,25 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     installMineTabLongPress(activity)
                 }.onFailure { Log.d("SettingHook: 底部标签入口安装失败 $it") }
             }, BOTTOM_TAB_ENTRY_DELAY_MS)
+        }
+
+        // 图片取色：监听宿主 Activity 的 onActivityResult 拿到用户选择的图片
+        instance.mainActivityClass?.hookAfterMethod(
+            "onActivityResult",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            android.content.Intent::class.java
+        ) { param ->
+            val requestCode = param.args[0] as? Int ?: return@hookAfterMethod
+            if (requestCode != MaterialSettingsActions.IMAGE_PICK_REQUEST) {
+                return@hookAfterMethod
+            }
+            val resultCode = param.args[1] as? Int ?: return@hookAfterMethod
+            val activity = param.thisObject as? Activity ?: return@hookAfterMethod
+            if (resultCode == Activity.RESULT_OK) {
+                val data = param.args[2] as? android.content.Intent
+                MaterialSettingsActions.handleImageResult(activity, data?.data)
+            }
         }
 
         instance.mainActivityClass?.hookBeforeMethod(

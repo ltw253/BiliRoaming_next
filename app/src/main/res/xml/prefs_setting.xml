@@ -138,6 +138,7 @@
 
     <PreferenceCategory android:title="@string/setting_category">
         <ListPreference android:defaultValue="auto" android:entries="@array/theme_color_mode_entries" android:entryValues="@array/theme_color_mode_values" android:key="theme_color_mode" android:summary="@string/theme_color_mode_summary" android:title="@string/theme_color_mode_title" />
+        <Preference android:key="theme_pick_image" android:summary="@string/theme_pick_image_summary" android:title="@string/theme_pick_image_title" />
         <Preference android:key="theme_custom_color" android:summary="@string/theme_custom_color_summary" android:title="@string/theme_custom_color_title" />
         <SwitchPreference android:defaultValue="true" android:key="show_info" android:summary="@string/show_info_summary" android:title="@string/show_info_title" />
         <SwitchPreference android:key="save_log" android:title="@string/save_log_title" />

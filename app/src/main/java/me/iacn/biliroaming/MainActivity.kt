@@ -99,6 +99,11 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = theme.dp(value)
 
+    private fun systemBarHeight(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
     private fun buildRoot(): View {
         val surface = theme.color(R.attr.mdColorSurface, R.color.md3_surface)
         val scroll = ScrollView(this).apply {
@@ -107,7 +112,8 @@ class MainActivity : Activity() {
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
+            setPadding(dp(16), dp(16) + systemBarHeight("status_bar_height"), dp(16),
+                dp(16) + systemBarHeight("navigation_bar_height"))
         }
         scroll.addView(
             column,
@@ -152,7 +158,7 @@ class MainActivity : Activity() {
         }
         val icon = ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(16) }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) }
         }
         row.addView(icon)
 
@@ -162,7 +168,7 @@ class MainActivity : Activity() {
         }
         texts.addView(TextView(this).apply {
             text = getString(R.string.app_name) + "（漫游模块）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             typeface = theme.mediumTypeface()
             setTextColor(theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface))
         })
@@ -193,9 +199,10 @@ class MainActivity : Activity() {
 
     private fun sectionTitle(title: String): View = TextView(this).apply {
         text = title
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        setTextColor(theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant))
-        setPadding(dp(8), 0, 0, dp(8))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTextColor(theme.color(R.attr.mdColorPrimary, R.color.md3_primary))
+        letterSpacing = 0.05f
+        setPadding(dp(8), dp(20), dp(8), dp(8))
         typeface = theme.mediumTypeface()
     }
 
@@ -223,7 +230,7 @@ class MainActivity : Activity() {
         ) { clearHookCache() })
         card.addView(divider())
         updateSummary = TextView(this).apply {
-            text = "检查更新"
+            text = ""
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant))
         }
@@ -254,7 +261,7 @@ class MainActivity : Activity() {
     private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = theme.rounded(
-            theme.color(R.attr.mdColorSurfaceContainer, R.color.md3_surface_container), dp(24)
+            theme.color(R.attr.mdColorSurfaceContainer, R.color.md3_surface_container), dp(28)
         )
         setPadding(dp(4), dp(4), dp(4), dp(4))
     }
@@ -273,7 +280,8 @@ class MainActivity : Activity() {
     private fun row(title: String, summary: String, onClick: () -> Unit): View {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            minimumHeight = dp(72)
             isClickable = true
             isFocusable = true
             theme.selectableBackground()?.let { setBackground(it) }
@@ -303,6 +311,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
+            minimumHeight = dp(72)
         }
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

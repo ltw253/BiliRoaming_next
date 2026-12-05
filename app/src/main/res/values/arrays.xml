@@ -358,14 +358,14 @@
         <item>filler</item>
     </string-array>
     <string-array name="theme_color_mode_entries">
-        <item>跟随系统（Material You）</item>
         <item>默认配色</item>
+        <item>从图片取色</item>
         <item>自定义颜色</item>
     </string-array>
 
     <string-array name="theme_color_mode_values">
-        <item>auto</item>
         <item>default</item>
+        <item>image</item>
         <item>custom</item>
     </string-array>
 

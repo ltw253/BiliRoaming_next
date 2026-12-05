@@ -63,6 +63,19 @@ class MaterialSettingsDialog private constructor(
         private const val FRAGMENT_TAG = "BiliRoamingMaterialSetting"
         private const val DISABLED_ALPHA = 0.38f
 
+        private var activeDialog: java.lang.ref.WeakReference<MaterialSettingsDialog>? = null
+
+        /** 主题变化后重建设置界面（旧界面颜色已固化）。 */
+        @JvmStatic
+        fun reopen(activity: android.app.Activity) {
+            val old = activeDialog?.get()
+            activeDialog = null
+            runCatching { old?.dismiss() }
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching { show(activity) }
+            }, 180L)
+        }
+
         /**
          * 在宿主 Activity 上展示新的 Material 设置界面。
          * 必须在宿主进程（B 站进程）中调用。
@@ -73,9 +86,11 @@ class MaterialSettingsDialog private constructor(
             // 把模块 APK 的资源合入宿主，才能解析模块的 theme / color / drawable
             activity.addModuleAssets()
             val dialog = MaterialSettingsDialog(activity)
+            activeDialog = java.lang.ref.WeakReference(dialog)
             try {
                 dialog.show()
             } catch (t: Throwable) {
+                activeDialog = null
                 runCatching { dialog.dismiss() }
                 throw t
             }
@@ -192,7 +207,8 @@ class MaterialSettingsDialog private constructor(
     private fun buildHeader(): View {
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(theme.dp(24), theme.dp(20), theme.dp(16), theme.dp(4))
+            setPadding(theme.dp(24), theme.dp(20) + systemBarHeight("status_bar_height"),
+                theme.dp(16), theme.dp(4))
         }
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -369,7 +385,8 @@ class MaterialSettingsDialog private constructor(
     private fun buildFooter(): View {
         val footer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(theme.dp(16), 0, theme.dp(16), theme.dp(16))
+            setPadding(theme.dp(16), 0, theme.dp(16),
+                theme.dp(16) + systemBarHeight("navigation_bar_height"))
             setBackgroundColor(theme.color(R.attr.mdColorSurface, R.color.md3_surface))
         }
         footer.addView(
@@ -514,7 +531,7 @@ class MaterialSettingsDialog private constructor(
             orientation = LinearLayout.VERTICAL
             background = theme.rounded(
                 theme.color(R.attr.mdColorSurfaceContainer, R.color.md3_surface_container),
-                theme.dp(16)
+                theme.dp(28)
             )
             elevation = theme.dp(1).toFloat()
             clipToOutline = true
@@ -522,7 +539,7 @@ class MaterialSettingsDialog private constructor(
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = theme.dp(8) }
+            ).apply { bottomMargin = theme.dp(12) }
         }
         val sectionRows = ArrayList<RowBinding>(preferences.size)
         preferences.forEach { preference ->
@@ -551,8 +568,8 @@ class MaterialSettingsDialog private constructor(
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(theme.dp(16), theme.dp(12), theme.dp(12), theme.dp(12))
-            minimumHeight = theme.dp(64)
+            setPadding(theme.dp(16), theme.dp(14), theme.dp(16), theme.dp(14))
+            minimumHeight = theme.dp(72)
             isClickable = true
             isFocusable = true
             alpha = if (enabled) 1f else DISABLED_ALPHA
@@ -1117,4 +1134,9 @@ class MaterialSettingsDialog private constructor(
         val cardView: LinearLayout,
         val rows: List<RowBinding>,
     )
+
+    private fun systemBarHeight(name: String): Int {
+        val id = context.resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id) else theme.dp(24)
+    }
 }

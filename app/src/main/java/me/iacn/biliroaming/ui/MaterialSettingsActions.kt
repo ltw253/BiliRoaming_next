@@ -49,6 +49,11 @@ internal class MaterialSettingsActions(
 
 
         
+"theme_pick_image" -> {
+    pickThemeImage()
+    true
+}
+
 "theme_custom_color" -> {
         
     showThemeColor(preference)
@@ -610,5 +615,54 @@ internal class MaterialSettingsActions(
                 }
             },
         )
+    }
+
+    // ------------------------------------------------------------ 从图片取色
+
+    private fun pickThemeImage() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        }
+        val chooser = android.content.Intent.createChooser(
+            intent, factory.string(R.string.theme_image_picker_title)
+        )
+        runCatching {
+            hostActivity.startActivityForResult(chooser, IMAGE_PICK_REQUEST)
+        }.onFailure {
+            android.widget.Toast.makeText(
+                hostActivity,
+                factory.string(R.string.theme_pick_image_failed),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    companion object {
+        const val IMAGE_PICK_REQUEST = 0x5B11
+
+        fun handleImageResult(activity: android.app.Activity, uri: android.net.Uri?) {
+            if (uri == null) return
+            val dark = (activity.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val color = runCatching {
+                me.iacn.biliroaming.utils.ImageColorExtractor.extract(activity, uri, dark)
+            }.getOrNull()
+            if (color == null) {
+                android.widget.Toast.makeText(
+                    activity, "取色失败，请换一张图片试试", android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
+            me.iacn.biliroaming.utils.sPrefs.edit()
+                .putInt("theme_image_color", color)
+                .putString("theme_color_mode", "image")
+                .apply()
+            android.widget.Toast.makeText(
+                activity, "已从图片取色并保存", android.widget.Toast.LENGTH_SHORT
+            ).show()
+            MaterialSettingsDialog.reopen(activity)
+        }
     }
 }
