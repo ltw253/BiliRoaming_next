@@ -159,10 +159,10 @@ internal class MaterialThemeHelper(
     /** 卡片色：深色用 surfaceContainerHigh（比背景亮一档），浅色用纯白卡片。 */
     fun cardColor(): Int = if (isNight) palette().surfaceContainerHigh else 0xFFFFFFFF.toInt()
 
-    /** 开启态开关：使用调色板主色（不随自定义主题变化，保持参考图观感）。 */
-    fun switchOnTrack(): Int = palette().primary
-    fun switchOnThumb(): Int = palette().onPrimary
-    fun switchOnIcon(): Int = palette().primary
+    /** 开启态开关：跟随主题色（自定义/图片取色也会同步）。 */
+    fun switchOnTrack(): Int = color(R.attr.mdColorPrimary, R.color.md3_primary)
+    fun switchOnThumb(): Int = color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
+    fun switchOnIcon(): Int = color(R.attr.mdColorPrimary, R.color.md3_primary)
 
     /** 关闭态开关：thumb / 描边 / 图标（参考 Gboard：灰底、深色描边、深色图标）。 */
     fun switchOffThumb(): Int = if (isNight) 0xFF8E8A94.toInt() else 0xFF6E6A73.toInt()

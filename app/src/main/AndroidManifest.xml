@@ -42,6 +42,14 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".ThemeSyncReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="me.iacn.biliroaming.THEME_SYNC" />
+            </intent-filter>
+        </receiver>
+
         <meta-data
             android:name="xposedmodule"
             android:value="true" />

@@ -1252,6 +1252,11 @@ class MaterialSettingsDialog private constructor(
         else -> R.drawable.ic_m3_tune
     }
 
+    override fun dismiss() {
+        runCatching { me.iacn.biliroaming.ThemeSync.send(hostActivity) }
+        super.dismiss()
+    }
+
     private fun systemBarHeight(name: String): Int {
         val id = context.resources.getIdentifier(name, "dimen", "android")
         return if (id > 0) context.resources.getDimensionPixelSize(id) else theme.dp(24)

@@ -52,6 +52,7 @@ class MainActivity : Activity() {
 
     private var latestVersion: String? = null
     private var latestBody: String? = null
+    private var themeSignature: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +65,17 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // 主题可能刚从 B 站设置同步过来，重建界面让颜色生效
+        val prefs = getSharedPreferences("biliroaming", MODE_PRIVATE)
+        val signature = "${prefs.getString("theme_color_mode", "default")}:" +
+                "${prefs.getInt("theme_custom_color", 0)}:" +
+                prefs.getInt("theme_image_color", 0)
+        if (themeSignature.isNotEmpty() && signature != themeSignature) {
+            themeSignature = signature
+            recreate()
+            return
+        }
+        themeSignature = signature
         updateStatus()
     }
 

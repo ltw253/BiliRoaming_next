@@ -609,6 +609,7 @@ internal class MaterialSettingsActions(
                         ?.putInt("theme_custom_color", color)
                         ?.putString("theme_color_mode", "custom")
                         ?.apply()
+                    me.iacn.biliroaming.ThemeSync.send(hostActivity)
                     android.widget.Toast.makeText(
                         hostActivity, "已保存，重新打开设置即可生效", android.widget.Toast.LENGTH_SHORT
                     ).show()
@@ -659,6 +660,7 @@ internal class MaterialSettingsActions(
                 .putInt("theme_image_color", color)
                 .putString("theme_color_mode", "image")
                 .apply()
+            me.iacn.biliroaming.ThemeSync.send(activity)
             android.widget.Toast.makeText(
                 activity, "已从图片取色并保存", android.widget.Toast.LENGTH_SHORT
             ).show()
