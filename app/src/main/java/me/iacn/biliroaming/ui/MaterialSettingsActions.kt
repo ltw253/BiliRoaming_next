@@ -519,79 +519,74 @@ internal class MaterialSettingsActions(
     // ------------------------------------------------------------ 主题颜色
 
     private fun showThemeColor(preference: Preference) {
-        val density = hostActivity.resources.displayMetrics.density
-        fun dp(value: Int) = (value * density + 0.5f).toInt()
-        val presets = intArrayOf(
-            0xFF6750A4.toInt(), 0xFF006A6A.toInt(), 0xFF00658F.toInt(), 0xFF6E5C00.toInt(),
-            0xFF8B5000.toInt(), 0xFF984061.toInt(), 0xFF7D5260.toInt(), 0xFF386A20.toInt(),
-            0xFF006E1C.toInt(), 0xFF4C662B.toInt(), 0xFF4A5C92.toInt(), 0xFF6D5674.toInt(),
-            0xFF7B5800.toInt(), 0xFF8A4F3D.toInt(), 0xFF526600.toInt(), 0xFF5F5E62.toInt()
-        )
-        val current = preference.sharedPreferences
-            ?.getInt("theme_custom_color", 0) ?: 0
-        val selectedText = arrayOf(if (current != 0) String.format("#%06X", 0xFFFFFF and current) else "")
+        val prefs = preference.sharedPreferences
+        val helper = MaterialThemeHelper(hostActivity)
+        val currentColor = prefs?.getInt("theme_custom_color", 0)?.takeIf { it != 0 }
+            ?: helper.color(R.attr.mdColorPrimary, R.color.md3_primary)
+        val initialHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(currentColor, initialHsv)
+        var selected = currentColor
 
-        val container = android.widget.LinearLayout(hostActivity).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(0, dp(4), 0, 0)
-        }
-        val edit = EditText(hostActivity).apply {
+        val hex = android.widget.EditText(hostActivity).apply {
             hint = factory.string(R.string.theme_custom_color_hex_hint)
-            setText(selectedText[0])
             setSingleLine(true)
+            setText(String.format("#%06X", 0xFFFFFF and currentColor))
         }
-        container.addView(edit)
+        val preview = android.view.View(hostActivity)
+        fun updatePreview(color: Int) {
+            selected = color
+            val drawable = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(color)
+            }
+            preview.background = drawable
+            hex.setText(String.format("#%06X", 0xFFFFFF and color))
+            hex.setSelection(hex.text.length)
+        }
 
-        // 颜色圆点网格（4 列）
-        val rows = (presets.size + 3) / 4
-        val indicators = ArrayList<android.widget.TextView>(presets.size)
-        for (rowIndex in 0 until rows) {
-            val row = android.widget.LinearLayout(hostActivity).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER
-                setPadding(0, dp(12), 0, 0)
+        val palette = M3ColorPaletteView(hostActivity).apply {
+            setColor(currentColor)
+            onColorChanged = { color -> updatePreview(color) }
+        }
+        val hueBar = M3HueBar(hostActivity).apply {
+            hue = initialHsv[0]
+            onHueChanged = { h ->
+                palette.hue = h
+                updatePreview(palette.currentColor())
             }
-            for (columnIndex in 0 until 4) {
-                val index = rowIndex * 4 + columnIndex
-                if (index >= presets.size) break
-                val color = presets[index]
-                val dot = android.widget.TextView(hostActivity).apply {
-                    text = " "
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(color)
-                        setStroke(
-                            dp(2),
-                            if (color == current) 0xFF1D1B20.toInt() else 0x00000000
-                        )
-                    }
-                    layoutParams = android.widget.LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                        marginEnd = dp(10)
-                    }
-                    isClickable = true
-                    setOnClickListener {
-                        selectedText[0] = String.format("#%06X", 0xFFFFFF and color)
-                        edit.setText(selectedText[0])
-                        indicators.forEachIndexed { i, view ->
-                            (view.background as? android.graphics.drawable.GradientDrawable)?.setStroke(
-                                dp(2),
-                                if (presets[i] == color) 0xFF1D1B20.toInt() else 0x00000000
-                            )
-                        }
-                    }
-                }
-                indicators.add(dot)
-                row.addView(dot)
-            }
-            container.addView(row)
+        }
+        updatePreview(currentColor)
+        preview.layoutParams = android.widget.LinearLayout.LayoutParams(
+            helper.dp(56), helper.dp(56)
+        ).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            bottomMargin = helper.dp(16)
+        }
+
+        val content = android.widget.LinearLayout(hostActivity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(preview)
+            addView(
+                palette,
+                android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, helper.dp(180)
+                ).apply { bottomMargin = helper.dp(16) }
+            )
+            addView(
+                hueBar,
+                android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, helper.dp(28)
+                ).apply { bottomMargin = helper.dp(18) }
+            )
+            addView(hex)
         }
 
         factory.customView(
             title = factory.string(R.string.theme_custom_color_dialog_title),
-            content = container,
+            content = content,
             onPositive = {
-                val raw = edit.text?.toString()?.trim().orEmpty()
-                val color = runCatching {
+                val raw = hex.text?.toString()?.trim().orEmpty()
+                val parsed = runCatching {
                     if (raw.startsWith("0x") || raw.startsWith("0X")) {
                         raw.substring(2).toLong(16).toInt()
                     } else {
@@ -600,23 +595,20 @@ internal class MaterialSettingsActions(
                         )
                     }
                 }.getOrNull()
-                if (color == null) {
-                    android.widget.Toast.makeText(
-                        hostActivity, "颜色格式不正确，请输入如 #6750A4", android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    preference.sharedPreferences?.edit()
-                        ?.putInt("theme_custom_color", color)
-                        ?.putString("theme_color_mode", "custom")
-                        ?.apply()
-                    me.iacn.biliroaming.ThemeSync.send(hostActivity)
-                    android.widget.Toast.makeText(
-                        hostActivity, "已保存，重新打开设置即可生效", android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
+                val color = parsed ?: selected
+                prefs?.edit()
+                    ?.putInt("theme_custom_color", color)
+                    ?.putString("theme_color_mode", "custom")
+                    ?.apply()
+                me.iacn.biliroaming.ThemeSync.send(hostActivity)
+                android.widget.Toast.makeText(
+                    hostActivity, "已应用主题色", android.widget.Toast.LENGTH_SHORT
+                ).show()
+                MaterialSettingsDialog.reopen(hostActivity)
             },
         )
     }
+
 
     // ------------------------------------------------------------ 从图片取色
 

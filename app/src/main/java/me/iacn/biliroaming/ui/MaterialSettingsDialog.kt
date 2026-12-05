@@ -644,16 +644,17 @@ class MaterialSettingsDialog private constructor(
         }
         textColumn.addView(summaryView)
         val leadingIconRes = rowIconRes(preference.key.orEmpty())
+        var iconView: ImageView? = null
         if (leadingIconRes != 0) {
-            content.addView(
-                ImageView(context).apply {
-                    setImageResource(leadingIconRes)
-                    imageTintList = ColorStateList.valueOf(summaryColor)
-                    layoutParams = LinearLayout.LayoutParams(theme.dp(24), theme.dp(24))
-                        .apply { marginEnd = theme.dp(16) }
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-            )
+            val icon = ImageView(context).apply {
+                setImageResource(leadingIconRes)
+                imageTintList = ColorStateList.valueOf(summaryColor)
+                layoutParams = LinearLayout.LayoutParams(theme.dp(24), theme.dp(24))
+                    .apply { marginEnd = theme.dp(16) }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            iconView = icon
+            content.addView(icon)
         }
         content.addView(textColumn)
 
@@ -694,7 +695,8 @@ class MaterialSettingsDialog private constructor(
         content.setOnClickListener { onRowClick(preference, content) }
         if (!enabled) content.isClickable = false
         return RowBinding(
-            preference, content, titleView, badgeView, summaryView, switchView, chevronView
+            preference, content, titleView, badgeView, summaryView, switchView, chevronView,
+            iconView
         )
     }
 
@@ -1073,6 +1075,13 @@ class MaterialSettingsDialog private constructor(
             val summary = displaySummary(preference)
             row.summaryView.text = summary
             row.summaryView.visibility = if (summary.isEmpty()) View.GONE else View.VISIBLE
+            row.iconView?.let { icon ->
+                val res = rowIconRes(preference.key.orEmpty())
+                if (res != 0) icon.setImageResource(res)
+                icon.imageTintList = ColorStateList.valueOf(
+                    theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                )
+            }
             row.switchView?.let { widget ->
                 if (preference is TwoStatePreference) {
                     widget.isChecked = preference.isChecked
@@ -1179,6 +1188,7 @@ class MaterialSettingsDialog private constructor(
         val summaryView: TextView,
         val switchView: M3Switch?,
         val chevronView: ImageView?,
+        val iconView: ImageView?,
     )
 
     private class SectionBinding(
