@@ -11,4 +11,72 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
     </style>
 
+    <!--
+        Material Design 3 风格设置界面主题（浅色）。
+        颜色全部来自语义色板（values/colors.xml），夜间由 values-night 覆盖。
+        平台没有 AppCompat / Material 库可用，这里基于 framework Theme.Material，
+        并用自定义属性提供 Material 3 color roles。
+    -->
+    <style name="Theme.BiliRoaming.MaterialSettings" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/md3_surface</item>
+        <item name="android:colorBackground">@color/md3_surface</item>
+        <item name="android:colorPrimary">@color/md3_primary</item>
+        <item name="android:colorPrimaryDark">@color/md3_primary</item>
+        <item name="android:colorAccent">@color/md3_primary</item>
+        <item name="android:colorControlActivated">@color/md3_primary</item>
+        <item name="android:colorControlNormal">@color/md3_on_surface_variant</item>
+        <item name="android:textColorPrimary">@color/md3_on_surface</item>
+        <item name="android:textColorSecondary">@color/md3_on_surface_variant</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+        <item name="android:statusBarColor">@color/md3_surface</item>
+        <item name="android:navigationBarColor">@color/md3_surface</item>
+        <item name="mdColorPrimary">@color/md3_primary</item>
+        <item name="mdColorOnPrimary">@color/md3_on_primary</item>
+        <item name="mdColorPrimaryContainer">@color/md3_primary_container</item>
+        <item name="mdColorOnPrimaryContainer">@color/md3_on_primary_container</item>
+        <item name="mdColorSecondaryContainer">@color/md3_secondary_container</item>
+        <item name="mdColorOnSecondaryContainer">@color/md3_on_secondary_container</item>
+        <item name="mdColorSurface">@color/md3_surface</item>
+        <item name="mdColorOnSurface">@color/md3_on_surface</item>
+        <item name="mdColorSurfaceContainer">@color/md3_surface_container</item>
+        <item name="mdColorSurfaceContainerHigh">@color/md3_surface_container_high</item>
+        <item name="mdColorOnSurfaceVariant">@color/md3_on_surface_variant</item>
+        <item name="mdColorOutlineVariant">@color/md3_outline_variant</item>
+        <item name="mdColorWarningContainer">@color/md3_warning_container</item>
+        <item name="mdColorOnWarningContainer">@color/md3_on_warning_container</item>
+        <item name="mdColorErrorContainer">@color/md3_error_container</item>
+        <item name="mdColorOnErrorContainer">@color/md3_on_error_container</item>
+    </style>
+
+    <!-- Material 3 二级对话框主题（浮动、透明窗口背景、圆角卡片由代码绘制） -->
+    <style name="Theme.BiliRoaming.MaterialDialog" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:colorBackground">@color/md3_surface_container_high</item>
+        <item name="android:colorPrimary">@color/md3_primary</item>
+        <item name="android:colorAccent">@color/md3_primary</item>
+        <item name="android:colorControlActivated">@color/md3_primary</item>
+        <item name="android:colorControlNormal">@color/md3_on_surface_variant</item>
+        <item name="android:textColorPrimary">@color/md3_on_surface</item>
+        <item name="android:textColorSecondary">@color/md3_on_surface_variant</item>
+        <item name="mdColorPrimary">@color/md3_primary</item>
+        <item name="mdColorOnPrimary">@color/md3_on_primary</item>
+        <item name="mdColorPrimaryContainer">@color/md3_primary_container</item>
+        <item name="mdColorOnPrimaryContainer">@color/md3_on_primary_container</item>
+        <item name="mdColorSecondaryContainer">@color/md3_secondary_container</item>
+        <item name="mdColorOnSecondaryContainer">@color/md3_on_secondary_container</item>
+        <item name="mdColorSurface">@color/md3_surface</item>
+        <item name="mdColorOnSurface">@color/md3_on_surface</item>
+        <item name="mdColorSurfaceContainer">@color/md3_surface_container</item>
+        <item name="mdColorSurfaceContainerHigh">@color/md3_surface_container_high</item>
+        <item name="mdColorOnSurfaceVariant">@color/md3_on_surface_variant</item>
+        <item name="mdColorOutlineVariant">@color/md3_outline_variant</item>
+        <item name="mdColorWarningContainer">@color/md3_warning_container</item>
+        <item name="mdColorOnWarningContainer">@color/md3_on_warning_container</item>
+        <item name="mdColorErrorContainer">@color/md3_error_container</item>
+        <item name="mdColorOnErrorContainer">@color/md3_on_error_container</item>
+    </style>
+
 </resources>

@@ -93,7 +93,25 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     val handleCoverRatio = sPrefs.getString("pegasus_cover_ratio", "0")?.toFloat() ?: 0f
 
+    /**
+     * feed 转换入口 gate（报告 N-02，P0）。
+     *
+     * 默认配置下每张卡片都会走一遍 JsonHelper 字段查找 + items 遍历。这里复用构造函数
+     * 里已经读好的开关，判断「feed 转换是否还有任何要做的事」：
+     *  - hidden：净化推荐流（关键词/播放量/时长/推荐理由过滤 + appendReasons）
+     *  - removeHomeAds：去除首页广告
+     *  - disableAutoRefresh / handleCoverRatio：改写 feed config
+     * 全部关闭时直接 return，不做任何字段查找。
+     *
+     * 注意：以后新增「feed 转换阶段生效」的开关时必须同步加到这里，否则该功能会失效。
+     */
+    private val feedConvertEnabled =
+        hidden || removeHomeAds || disableAutoRefresh || handleCoverRatio != 0f
+
     companion object {
+        /** 首页广告 goto/card_type 关键词（原先在每张卡片的 lambda 里新建 list）。 */
+        private val adGotoTokens = arrayOf("ad", "cm", "cm_v2", "banner")
+
         private const val REASON_ID_TITLE = 1145140L
         private const val REASON_ID_RCMD_REASON = 1145141L
         private const val REASON_ID_UP_ID = 1145142L
@@ -529,6 +547,8 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         Log.d("startHook: Pegasus")
 
         fun hookPegasusFeedConvert(json: JsonHelper) {
+            // P0 gate：所有 feed 相关开关都关闭时直接返回，不做任何字段查找/遍历。
+            if (!feedConvertEnabled) return
             json.getObjectOrNull("config")?.apply {
                 disableAutoRefresh()
                 customSmallCoverWhRatio()
@@ -536,19 +556,18 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             if (!hidden && !removeHomeAds) return
             val items = json.getObjectOrNull("items") as? ArrayList<Any> ?: return
             val before = items.size
-            items.forEach {
-                val item = it.toJsonHelper(json.javaClass)
-                if (!loggedFeedItems) {
-                    Log.d("pegasus item: card_goto=${item.getObjectAs<String?>("card_goto").orEmpty()} card_type=${item.getObjectAs<String?>("card_type").orEmpty()} goto=${item.getObjectAs<String?>("goto").orEmpty()}")
-                }
-            }
-            if (!loggedFeedItems) loggedFeedItems = true
+            // P0：原先为了「首次 feed 打印每张卡片类型」先完整遍历一次 items（每项 new 一个
+            // JsonHelper + 3 次字段查找），随后 removeAll 再遍历一次。这里合并进同一遍：
+            // 日志仍然只在进程内第一次 feed 输出，但少了一整轮反射 + helper 分配。
             items.removeAll {
                 val item = it.toJsonHelper(json.javaClass)
                 val cardGoto = item.getObjectAs<String?>("card_goto").orEmpty()
                 val cardType = item.getObjectAs<String?>("card_type").orEmpty()
                 val goto = item.getObjectAs<String?>("goto").orEmpty()
-                val isAd = listOf("ad", "cm", "cm_v2", "banner").any {
+                if (!loggedFeedItems) {
+                    Log.d("pegasus item: card_goto=$cardGoto card_type=$cardType goto=$goto")
+                }
+                val isAd = adGotoTokens.any {
                     it in cardGoto || it in cardType || it in goto
                 } || (item.getObjectOrNull("is_ad") as? Boolean) == true
                         || ((item.getObjectOrNull("cm_mark") as? Int) ?: 0) > 0
@@ -560,11 +579,14 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
                 shouldRemove
             }
+            if (!loggedFeedItems) loggedFeedItems = true
             Log.d("pegasus feed filtered: ${before - items.size}/${before} items removed")
             if (hidden) items.appendReasons(json.javaClass)
         }
 
         val feedConvertHooker: Hooker = hooker@{ param ->
+            // gate 放在反射取 data 之前：未启用时连 getObjectField 都不做
+            if (!feedConvertEnabled) return@hooker
             val data = param.result?.getObjectField("data") ?: return@hooker
             val json = data.toJsonHelper<FastjsonHelper>()
             hookPegasusFeedConvert(json)
@@ -586,6 +608,8 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         val parserConvertHooker: Hooker = hooker@{ param ->
+            // gate 放在反射取 data 之前：未启用时连 getObjectField 都不做
+            if (!feedConvertEnabled) return@hooker
             val data = param.result?.getObjectField("data") ?: return@hooker
             val json = data.toJsonHelper<GsonHelper>()
             hookPegasusFeedConvert(json)

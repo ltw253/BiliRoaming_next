@@ -19,12 +19,55 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val knownMenuAdapterClasses: MutableSet<Class<*>> =
         java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
 
+    /**
+     * 类名含 "mine" 的适配器类（弱引用）。
+     * 类名判断只在 setAdapter / 每个类的首次 notify 时做一次，notify 热路径只做 O(1) 集合查找。
+     */
+    private val mineNamedAdapterClasses: MutableSet<Class<*>> =
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
+
+    /** hookinfo 里的「我的」页适配器类（可能为 null）。 */
+    private var mineAdapterClass: Class<*>? = null
+
+    /** 「我的」页适配器里存放菜单数据的字段（可能为 null）。 */
+    private var mineAdapterDataField: java.lang.reflect.Field? = null
+
     /** 已挂过长按入口的底部「我的」标签视图（弱引用）。 */
     private var mineTabViewRef: java.lang.ref.WeakReference<View>? = null
 
     /** 底部标签长按入口是否已提示过失败（避免刷屏）。 */
     @Volatile
     private var bottomTabEntryReported = false
+
+    /**
+     * RecyclerView.Adapter.notify* 的统一回调。
+     *
+     * 原先基类（5 个重载）与「我的」页具体 adapter 类各挂一份 hook；`Class.methods` 包含
+     * 继承来的方法，同一 Member 会被 hook 两次（报告 D-03）。现在只保留这一份回调，由基类
+     * hook 与具体类「覆写」方法共用，功能合并、不再重复安装。
+     */
+    private val adapterNotifyHooker: Hooker = hooker@{ param ->
+        val adapter = param.thisObject ?: return@hooker
+        val adapterClass = adapter.javaClass
+        // 1) 已知「我的」页适配器：按安装时解析好的数据字段直接注入（等价于原先
+        //    hookAdapterFallback 内部单独安装的那套 notify hook）。
+        val knownAdapterClass = mineAdapterClass
+        if (knownAdapterClass != null && knownAdapterClass.isInstance(adapter)) {
+            val data = runCatching { mineAdapterDataField?.get(adapter) as? MutableList<*> }.getOrNull()
+            if (data != null) injectSettingItem(data)
+        }
+        // 2) 内容形态扫描（等价于原先基类 notify hook）。热路径 gate 只有两次弱集合 O(1)
+        //    查找；类名 ignoreCase 判断每个适配器类只做一次，之后走缓存集合。
+        if (!knownMenuAdapterClasses.contains(adapterClass) &&
+            !mineNamedAdapterClasses.contains(adapterClass)
+        ) {
+            if (!adapterClass.name.contains("mine", true)) return@hooker
+            mineNamedAdapterClasses.add(adapterClass)
+        }
+        val groups = scanMenuGroups(adapter) ?: return@hooker
+        knownMenuAdapterClasses.add(adapterClass)
+        injectSettingItem(groups)
+    }
 
     override fun startHook() {
         Log.d("startHook: Setting")
@@ -35,10 +78,18 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         instance.mainActivityClass?.hookAfterMethod("onResume") { param ->
+            val activity = param.thisObject as? Activity ?: return@hookAfterMethod
             if (startSetting) {
                 startSetting = false
-                SettingDialog.show(param.thisObject as Activity)
+                SettingDialog.show(activity)
             }
+            // 底部「我的」标签长按入口：原先在同一个 onResume 上又单独挂了一个 hook（报告 D-08），
+            // 这里合并为一个 hook，两项行为都保留。
+            activity.window?.decorView?.postDelayed({
+                runCatching {
+                    installMineTabLongPress(activity)
+                }.onFailure { Log.d("SettingHook: 底部标签入口安装失败 $it") }
+            }, BOTTOM_TAB_ENTRY_DELAY_MS)
         }
 
         instance.mainActivityClass?.hookBeforeMethod(
@@ -79,7 +130,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     ) else list
                 } ?: list
 
-                val item = makeSettingItem() ?: return@hookBeforeAllMethods
+                // 报告 U-12：先做去重判断，已含设置项时不再反射构造 item
                 itemList.forEach {
                     if (try {
                             it.getIntField("id") == SETTING_ID
@@ -88,6 +139,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         }
                     ) return@hookBeforeAllMethods
                 }
+                val item = makeSettingItem() ?: return@hookBeforeAllMethods
                 itemList.add(item)
             }
         }
@@ -120,21 +172,21 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        // 8.97.0+: hook 菜单适配器 notify* 方法注入设置项
+        // 8.97.0+: 解析「我的」页适配器数据字段。setAdapter / notify* 的 hook 已统一到
+        // installGenericAdapterInjection（原 hookAdapterAttach 的 setAdapter hook 与
+        // hookAdapterFallback 里的 notify hook 已合并，避免同一 Member 重复挂载）。
         instance.mineAdapterClass?.let { adapterClass ->
-            val dataField = hookAdapterFallback(adapterClass)
-            if (dataField == null) {
+            mineAdapterClass = adapterClass
+            mineAdapterDataField = hookAdapterFallback(adapterClass)
+            if (mineAdapterDataField == null) {
                 Log.e(
                     "SettingHook: 我的页适配器数据字段未找到，入口注入不可用" +
                             "（${adapterClass.name}）"
                 )
-            } else {
-                hookAdapterAttach(adapterClass, dataField)
             }
         }
 
         installGenericAdapterInjection()
-        installBottomTabEntry()
     }
 
     /**
@@ -145,6 +197,12 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
      *  - RecyclerView.setAdapter（任意适配器）
      *  - RecyclerView.Adapter 基类的 notify* 全量重载
      * 对类名带 "mine" 的适配器，扫描字段找 "MenuGroup 列表"，找到就注入。
+     *
+     * 去重（报告 D-02 / D-03）：setAdapter 与 notify* 原先各有两个安装点
+     * （本函数 + 已删除的 hookAdapterAttach / hookAdapterFallback 内的 notify 分支），
+     * 同一 Member 会被 hook 两次。现在每个 Member 只安装一次：
+     *  - setAdapter 保留本函数这一份，并合并原先「我的页适配器主动注入」的兜底；
+     *  - notify* 仅保留基类这份 + 具体 adapter 真正「覆写」的方法（见文件底部）。
      */
     private fun installGenericAdapterInjection() {
         val recyclerViewClass =
@@ -157,14 +215,29 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     method.hookAfterMethod { param ->
                         val adapter = param.args[0] ?: return@hookAfterMethod
                         val view = param.thisObject as? View ?: return@hookAfterMethod
+                        val adapterClass = adapter.javaClass
+                        // 类名判断从 notify 热路径挪到这里：每个适配器实例的 setAdapter 只判断一次
+                        if (adapterClass.name.contains("mine", true)) {
+                            mineNamedAdapterClasses.add(adapterClass)
+                        }
                         view.postDelayed({
                             runCatching {
-                                val groups = scanMenuGroups(adapter)
+                                // 先按内容扫描（通用、可覆盖 hookinfo 类名不一致的情况）；
+                                // 扫不到时退回已解析的「我的」页适配器数据字段
+                                // （等价于原先 hookAdapterAttach 的 setAdapter 兜底）。
+                                val groups: MutableList<*>? = scanMenuGroups(adapter)
+                                    ?: mineAdapterDataField
+                                        ?.takeIf { mineAdapterClass?.isInstance(adapter) == true }
+                                        ?.let { field ->
+                                            runCatching {
+                                                field.get(adapter) as? MutableList<*>
+                                            }.getOrNull()
+                                        }
                                 if (groups != null) {
-                                    knownMenuAdapterClasses.add(adapter.javaClass)
+                                    knownMenuAdapterClasses.add(adapterClass)
                                     Log.d(
                                         "SettingHook: 通用注入 setAdapter adapter=" +
-                                                adapter.javaClass.name
+                                                adapterClass.name
                                     )
                                     injectSettingItem(groups)
                                     runCatchingOrNull {
@@ -172,7 +245,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                     }
                                 }
                             }
-                        }, 1200)
+                        }, SET_ADAPTER_INJECT_DELAY_MS)
                     }
                     setAdapterHooks++
                 }.onFailure { Log.d("SettingHook: 通用 setAdapter hook 失败 $it") }
@@ -182,25 +255,35 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val adapterBase = "androidx.recyclerview.widget.RecyclerView\$Adapter"
             .findClassOrNull(mClassLoader) ?: return
         var notifyHooks = 0
-        listOf(
-            "notifyDataSetChanged", "notifyItemRangeChanged",
-            "notifyItemRangeInserted", "notifyItemRangeRemoved", "notifyItemChanged"
-        ).forEach { methodName ->
+        NOTIFY_METHOD_NAMES.forEach { methodName ->
             adapterBase.methods.filter { it.name == methodName }.forEach { method ->
                 runCatching {
-                    method.hookBeforeMethod { param ->
-                        val adapter = param.thisObject ?: return@hookBeforeMethod
-                        if (!adapter.javaClass.name.contains("mine", true) &&
-                            !knownMenuAdapterClasses.contains(adapter.javaClass)
-                        ) return@hookBeforeMethod
-                        val groups = scanMenuGroups(adapter) ?: return@hookBeforeMethod
-                        injectSettingItem(groups)
-                    }
+                    method.hookBeforeMethod(adapterNotifyHooker)
                     notifyHooks++
-                }
+                }.onFailure { Log.d("SettingHook: 通用 notify hook 失败 $it") }
             }
         }
         Log.d("SettingHook: 通用 notify 钩子=$notifyHooks")
+
+        // 只对「我的」页适配器「自己声明/覆写」的 notify* 补钩：继承来的方法就是上面基类
+        // hook 的同一 Member（原先这里会重复安装）；按 declaringClass 过滤后既去重，又不丢
+        // 「覆写 notify 且不调用 super」的场景。
+        mineAdapterClass?.let { mineClass ->
+            var overrideHooks = 0
+            NOTIFY_METHOD_NAMES.forEach { methodName ->
+                mineClass.methods
+                    .filter { it.name == methodName && it.declaringClass != adapterBase }
+                    .forEach { method ->
+                        runCatching {
+                            method.hookBeforeMethod(adapterNotifyHooker)
+                            overrideHooks++
+                        }.onFailure { Log.d("SettingHook: notify 覆写补钩失败 ${method.name}: $it") }
+                    }
+            }
+            if (overrideHooks > 0) {
+                Log.d("SettingHook: 我的页适配器 notify 覆写补钩=$overrideHooks")
+            }
+        }
     }
 
     /** 按内容形态从适配器字段里找出「MenuGroup 列表」（元素有 itemList 且含 MenuGroup.Item）。 */
@@ -224,24 +307,13 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     /**
-     * 通用入口：底部「我的」标签长按打开模块设置。
+     * 底部「我的」标签长按打开模块设置。
      *
      * 9.8.0 的「我的」页存在三套实现（V1 RecyclerView / V2、V3 Compose），
      * 不同账号/设备可能命中不同实现，菜单适配器注入在 Compose 实现上无法生效。
      * 这条入口不依赖「我的」页内部结构，任何实现下都能打开设置。
+     * 触发时机已合并进 startHook 里的 mainActivity.onResume hook（报告 D-08）。
      */
-    private fun installBottomTabEntry() {
-        instance.mainActivityClass?.hookAfterMethod("onResume") { param ->
-            val activity = param.thisObject as? Activity ?: return@hookAfterMethod
-            activity.window?.decorView?.postDelayed({
-                runCatching {
-                    installMineTabLongPress(activity)
-                }.onFailure { Log.d("SettingHook: 底部标签入口安装失败 $it") }
-            }, 1200L)
-        }
-        Log.d("SettingHook: 底部「我的」标签长按入口已安装")
-    }
-
     private fun installMineTabLongPress(activity: Activity) {
         val decor = activity.window?.decorView ?: return
         if (decor.width <= 0 || decor.height <= 0) return
@@ -310,34 +382,8 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     "数据字段=${dataField.name}:${dataField.type.simpleName}"
         )
 
-        // hook RecyclerView.Adapter 多个通知方法代替单一 notifyDataSetChanged
-        // 8.97.0 的适配器使用 notifyItemRangeChanged 刷新数据
-        var notifyHooks = 0
-        listOf(
-            "notifyDataSetChanged", "notifyItemRangeChanged",
-            "notifyItemRangeInserted", "notifyItemRangeRemoved", "notifyItemChanged"
-        ).forEach { methodName ->
-            // 不能用 getMethod(name)：它是按"零参数"查找，带参重载
-            // notifyItemRangeChanged(int,int) 等会查不到，注入点会被静默漏装。
-            adapterClass.methods.filter { it.name == methodName }.forEach { method ->
-                runCatching {
-                    method.hookBeforeMethod { param ->
-                        if (!adapterClass.isInstance(param.thisObject)) {
-                            return@hookBeforeMethod
-                        }
-                        val data = dataField.get(param.thisObject) as? MutableList<*>
-                            ?: return@hookBeforeMethod
-                        injectSettingItem(data)
-                    }
-                    notifyHooks++
-                }.onFailure {
-                    Log.d(
-                        "SettingHook: notify hook 安装失败 " +
-                                "${method.name}/${method.parameterTypes.size}: $it"
-                    )
-                }
-            }
-        }
+        // notify* 的 hook 已统一到 installGenericAdapterInjection 的基类统一回调
+        // （报告 D-03：原先这里与基类各挂一份，继承来的方法会被重复 hook），此处不再重复安装。
 
         // 兜底 2：部分版本会直接整体替换 data 列表（不走 notify），或者 notify 时数据仍为空
         // 导致上面的注入被跳过。这里再 hook 适配器上所有"单个 List 参数"的方法，数据一到就注入。
@@ -357,7 +403,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 listHooks++
             }.onFailure { Log.d("SettingHook: 列表注入 hook 安装失败 ${method.name}: $it") }
         }
-        Log.d("SettingHook: 注入点已安装 notify=$notifyHooks list=$listHooks")
+        Log.d("SettingHook: 注入点已安装 list=$listHooks")
 
         // 为注入的设置项绑定点击监听
         // 8.97.0+ 为双层 RecyclerView：外层分组适配器 → 内层条目适配器
@@ -403,45 +449,17 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     /**
-     * 适配器被设置到 RecyclerView 后，主动注入并刷新一次。
+     * 把「哔哩漫游设置」项注入到菜单数据里（去重，可重复调用）。
      *
-     * 部分设备/版本上，进入「我的」页时数据已就绪但不会再触发 notify*，
-     * 只依赖 notify 注入会导致入口永远不出现（表现为"第一次有、之后消失"）。
+     * notify* / setAdapter 去重后只剩一个回调，本函数仍可能被同一回调的多个分支调用，
+     * 因此保持「可重复调用、内部去重」的语义不变。
      */
-    private fun hookAdapterAttach(
-        adapterClass: Class<*>,
-        dataField: java.lang.reflect.Field
-    ) {
-        val recyclerViewClass =
-            "androidx.recyclerview.widget.RecyclerView".findClassOrNull(mClassLoader) ?: return
-        recyclerViewClass.declaredMethods.firstOrNull {
-            it.name == "setAdapter" && it.parameterTypes.size == 1
-        }?.hookAfterMethod { param ->
-            val adapter = param.args[0] ?: return@hookAfterMethod
-            if (!adapterClass.isInstance(adapter)) return@hookAfterMethod
-            val view = param.thisObject as? View ?: return@hookAfterMethod
-            Log.d("SettingHook: 我的页适配器已挂载，延迟主动注入")
-            view.postDelayed({
-                runCatching {
-                    val data = dataField.get(adapter) as? MutableList<*>
-                    if (data == null) {
-                        Log.d("SettingHook: 适配器数据字段为 null，放弃主动注入")
-                        return@runCatching
-                    }
-                    injectSettingItem(data)
-                    adapter.callMethodAs<Any?>("notifyDataSetChanged")
-                    Log.d("SettingHook: 已主动刷新我的页（组数=${data.size}）")
-                }.onFailure { Log.e("SettingHook: 主动注入失败 $it") }
-            }, 800)
-        }
-        Log.d("SettingHook: 已安装 setAdapter 主动注入钩子")
-    }
-
-    /** 把「哔哩漫游设置」项注入到菜单数据里（去重，可重复调用）。 */
     private fun injectSettingItem(data: MutableList<*>) {
         val menuGroupItemClass = instance.menuGroupItemClass ?: return
         if (data.isEmpty()) {
-            Log.d("SettingHook: 适配器数据为空，跳过注入")
+            // 适配器加载过程中 notify 可能连续触发，原先每条都打日志（每条还会经
+            // shouldSaveLog 读两次 sPrefs）；这里改为 1 秒节流，避免刷屏与无谓 IO。
+            Log.dThrottled("settingInjectEmpty", "SettingHook: 适配器数据为空，跳过注入")
             return
         }
 
@@ -461,7 +479,10 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val targetList = data.lastOrNull()
             ?.getObjectFieldOrNullAs<MutableList<Any>>("itemList")
             ?: run {
-                Log.d("SettingHook: 最后一组没有 itemList，跳过注入（data=${data.size}）")
+                Log.dThrottled(
+                    "settingInjectNoItemList",
+                    "SettingHook: 最后一组没有 itemList，跳过注入（data=${data.size}）"
+                )
                 return
             }
 
@@ -505,6 +526,18 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         const val START_SETTING_KEY = "biliroaming_start_setting"
         const val SETTING_URI = "bilibili://biliroaming"
         const val SETTING_ID = 114514
+
+        /** setAdapter 后延迟注入（保留原 1200ms：部分版本数据晚于 setAdapter 就绪）。 */
+        private const val SET_ADAPTER_INJECT_DELAY_MS = 1200L
+
+        /** 底部「我的」标签长按入口的延迟（原 1200ms）。 */
+        private const val BOTTOM_TAB_ENTRY_DELAY_MS = 1200L
+
+        /** RecyclerView.Adapter 需要挂载的 notify* 方法名（基类 + 覆写补钩共用）。 */
+        private val NOTIFY_METHOD_NAMES = listOf(
+            "notifyDataSetChanged", "notifyItemRangeChanged",
+            "notifyItemRangeInserted", "notifyItemRangeRemoved", "notifyItemChanged"
+        )
 
         fun makeSettingItem(): Any? {
             val item = instance.menuGroupItemClass?.new() ?: return null

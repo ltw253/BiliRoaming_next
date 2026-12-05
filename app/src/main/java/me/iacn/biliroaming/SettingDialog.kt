@@ -41,6 +41,7 @@ import kotlinx.coroutines.*
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.hook.JsonHook
 import me.iacn.biliroaming.hook.SplashHook
+import me.iacn.biliroaming.ui.MaterialSettingsDialog
 import me.iacn.biliroaming.utils.*
 import me.iacn.biliroaming.utils.UposReplaceHelper.isLocatedCn
 import java.io.ByteArrayOutputStream
@@ -81,8 +82,10 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 Context.MODE_MULTI_PROCESS
             )
             if (!prefs.getBoolean("hidden", false)) {
-                val hiddenGroup = findPreference("hidden_group") as PreferenceCategory
-                preferenceScreen.removePreference(hiddenGroup)
+                // 新分类结构里已没有 hidden_group 分类，这里做空安全处理（兼容旧布局）
+                (findPreference("hidden_group") as? PreferenceCategory)?.let {
+                    preferenceScreen.removePreference(it)
+                }
             }
             findPreference("version")?.summary = BuildConfig.VERSION_NAME
             findPreference("version")?.onPreferenceClickListener = this
@@ -1206,7 +1209,23 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             }
         }
 
+        /** 给新的 Material 设置界面复用：同步保存 PreferenceManager 里的改动。 */
+        @JvmStatic
+        fun savePreferenceManager(preferenceManager: PreferenceManager) {
+            preferenceManager.forceSavePreference()
+        }
+
         fun show(context: Context) {
+            // 入口统一走这里：优先展示 Material Design 3 新界面，
+            // 任何异常（如模块资源未更新）都回退到旧版对话框，保证可用性。
+            if (context is Activity) {
+                try {
+                    MaterialSettingsDialog.show(context)
+                    return
+                } catch (e: Throwable) {
+                    Log.e("Material settings failed, fallback to legacy dialog: $e")
+                }
+            }
             try {
                 SettingDialog(context).show()
             } catch (e: Resources.NotFoundException) {

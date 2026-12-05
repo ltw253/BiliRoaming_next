@@ -49,6 +49,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
             // Hook main process and download process
             when {
                 !lpparam.processName.contains(":") -> {
+                    val hooksBeginAt = android.os.SystemClock.elapsedRealtime()
                     if (shouldSaveLog) {
                         startLog()
                     }
@@ -57,6 +58,10 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     Log.d("Bilibili version: ${getPackageVersion(lpparam.packageName)} (${if (is64) "64" else "32"}bit)")
                     Log.d("SDK: ${Build.VERSION.RELEASE}(${Build.VERSION.SDK_INT}); Phone: ${Build.BRAND} ${Build.MODEL}")
                     Log.d("Config: ${sPrefs.all}")
+                    // 「启用隐藏功能」已合并进主开关：模块生效即启用隐藏功能（不再单独显示开关）
+                    if (!sPrefs.getBoolean("hidden", false)) {
+                        sPrefs.edit().putBoolean("hidden", true).apply()
+                    }
                     XposedBridge.log(
                         "BiliRoaming ${BuildConfig.VERSION_NAME} loaded in ${lpparam.processName}, " +
                                 "bilibili ${getPackageVersion(lpparam.packageName)}"
@@ -83,11 +88,17 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     }
 
                     BiliBiliPackage(lpparam.classLoader, param.args[0] as Context)
+                    
+                    // 按用户开关裁剪 hook：关闭的功能不安装，减少启动与运行期开销
+                    val mainEnabled = sPrefs.getBoolean("main_func", false)
+                    val copyEnabled = sPrefs.getBoolean("comment_copy_enhance", false) ||
+                            sPrefs.getBoolean("copy_comment", false)
                     if (BuildConfig.DEBUG) {
                         startHook { SSLHook(lpparam.classLoader) }
                     }
                     startHook { KillDelayBootHook(lpparam.classLoader) }
                     startHook { HintHook(lpparam.classLoader) }
+                    if (mainEnabled) {
                     startHook { BangumiSeasonHook(lpparam.classLoader) }
                     startHook { BangumiPlayUrlHook(lpparam.classLoader) }
                     startHook { PegasusHook(lpparam.classLoader) }
@@ -96,19 +107,27 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { JsonHook(lpparam.classLoader) }
                     startHook { GsonHook(lpparam.classLoader) }
                     startHook { KotlinxJsonHook(lpparam.classLoader) }
-                    startHook { ShareHook(lpparam.classLoader) }
-                    startHook { AutoLikeHook(lpparam.classLoader) }
+                    startHookDeferred { ShareHook(lpparam.classLoader) }
+                    startHookDeferred { AutoLikeHook(lpparam.classLoader) }
+                    }
+                    
                     startHook { SettingHook(lpparam.classLoader) }
+                    
+                    if (mainEnabled) {
                     startHook { SplashHook(lpparam.classLoader) }
                     startHook { AdBlockHook(lpparam.classLoader) }
                     startHook { EnvHook(lpparam.classLoader) }
                     startHook { DownloadThreadHook(lpparam.classLoader) }
-                    startHook { MusicNotificationHook(lpparam.classLoader) }
-                    startHook { DrawerHook(lpparam.classLoader) }
-                    startHook { CoverHook(lpparam.classLoader) }
+                    startHookDeferred { MusicNotificationHook(lpparam.classLoader) }
+                    startHookDeferred { DrawerHook(lpparam.classLoader) }
+                    startHookDeferred { CoverHook(lpparam.classLoader) }
                     startHook { SubtitleHook(lpparam.classLoader) }
+                    if (copyEnabled) {
                     startHook { CopyHook(lpparam.classLoader) }
-                    startHook { CopyCommentHook(lpparam.classLoader) }
+                    }
+                    if (copyEnabled) {
+                    startHookDeferred { CopyCommentHook(lpparam.classLoader) }
+                    }
                     startHook { LiveRoomHook(lpparam.classLoader) }
                     startHook { QualityHook(lpparam.classLoader) }
                     startHook { DynamicHook(lpparam.classLoader) }
@@ -122,7 +141,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { PlayerLongPressHook(lpparam.classLoader) }
                     startHook { BlockUpdateHook(lpparam.classLoader) }
                     startHook { VipSectionHook(lpparam.classLoader) }
-                    startHook { CommentImageHook(lpparam.classLoader) }
+                    startHookDeferred { CommentImageHook(lpparam.classLoader) }
                     startHook { WebViewHook(lpparam.classLoader) }
                     startHook { P2pHook(lpparam.classLoader) }
                     startHook { DanmakuHook(lpparam.classLoader) }
@@ -136,6 +155,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { StoryPlayerAdHook(lpparam.classLoader) }
                     startHook { LongPressSpeed(lpparam.classLoader) }
                     startHook { SkipVideoAd(lpparam.classLoader) }
+                    }
+                    Log.d("HookTime: 全部 hook 安装耗时 = " + (android.os.SystemClock.elapsedRealtime() - hooksBeginAt) + "ms")
                 }
 
                 lpparam.processName.endsWith(":web") -> {
@@ -167,15 +188,25 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
         startHook { hooker }
     }
 
-    private fun startHook(hookerCreater: () -> BaseHook) {
-        try {
-            val hooker = hookerCreater()
-            hookers.add(hooker)
-            hooker.startHook()
-        } catch (e: Throwable) {
+private fun startHook(hookerCreater: () -> BaseHook) {
+    try {
+        val beginAt = android.os.SystemClock.elapsedRealtime()
+        val hooker = hookerCreater()
+        hookers.add(hooker)
+        hooker.startHook()
+        val cost = android.os.SystemClock.elapsedRealtime() - beginAt
+        if (cost >= 10L) {
+            Log.d("HookTime: ${hooker.javaClass.simpleName} = ${cost}ms")
+        }
+    } catch (e: Throwable) {
             Log.e(e)
             Log.toast("出现错误\n${e.message}\n部分功能可能失效。${e.stackTrace.joinToString("\n")}")
         }
+    }
+
+    /** 延迟到首次 Activity.onResume 后再安装（减少启动期安装耗时）。 */
+    private fun startHookDeferred(hookerCreater: () -> BaseHook) {
+        deferredHookCreators.add(hookerCreater)
     }
 
     private fun startLateHook() {
@@ -187,6 +218,13 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 Log.toast("出现错误\n${e.message}\n部分功能可能失效。${e.stackTrace.joinToString("\n")}")
             }
         }
+
+    if (deferredHookCreators.isNotEmpty()) {
+        val pending = ArrayList(deferredHookCreators)
+        deferredHookCreators.clear()
+        pending.forEach { creator -> runCatching { startHook(creator) } }
+        Log.d("HookTime: 延迟安装 ${pending.size} 个 hook")
+    }
     }
 
     private fun startLog() = try {
@@ -201,6 +239,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
         logFile.delete()
         logFile.createNewFile()
         Log.fileLoggingEnabled = true
+        Log.startPeriodicFlush()
         XposedBridge.log("BiliRoaming log file: ${logFile.absolutePath}")
     } catch (e: Throwable) {
         Log.e(e)
@@ -213,6 +252,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
         lateinit var country: CompletableFuture<String>
 
         private val hookers = ArrayList<BaseHook>()
+        private val deferredHookCreators = ArrayList<() -> BaseHook>()
         private var lateInitHook: XC_MethodHook.Unhook? = null
 
 

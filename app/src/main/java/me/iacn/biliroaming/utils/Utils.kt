@@ -131,9 +131,37 @@ val logFile by lazy { File(currentContext.externalCacheDir, "log.txt") }
 
 val oldLogFile by lazy { File(currentContext.externalCacheDir, "old_log.txt") }
 
+/**
+ * [sPrefs] 的进程级实例缓存（**只缓存 SharedPreferences 对象，不缓存任何配置值**）。
+ *
+ * 性能（报告 S-08，P1）：[sPrefs] 原本是 getter，每次读取都调用
+ * `Context.getSharedPreferences()`；MODE_MULTI_PROCESS 下每次调用都会执行
+ * `startReloadIfChangedUnexpectedly()`（对 prefs 文件做 lastModified/length 两次 stat）。
+ * 启动期约 300 次读取、热路径日志里还有多次，累计可观。
+ *
+ * 这里改为「首次读取时取一次并持有」，仍然使用同一个 MODE_MULTI_PROCESS，行为不变；
+ * 设置值本身仍实时从 SharedPreferences 读取（同一进程内写入立即可见），因此不缓存配置值。
+ * 线程安全：@Volatile + 双重检查，读热路径只有一次 volatile 读。
+ *
+ * 注意：不再每次读取都做「跨进程文件是否变化」的检查；本模块的设置都在 B 站进程内读写，
+ * 且修改设置后本来就需要重启应用，因此这一差异可忽略（:web/:download 等子进程随重启更新）。
+ */
+private object SPrefsCache {
+    @Volatile
+    var instance: SharedPreferences? = null
+    val lock = Any()
+}
+
 @Suppress("DEPRECATION")
 val sPrefs: SharedPreferences
-    get() = currentContext.getSharedPreferences("biliroaming", Context.MODE_MULTI_PROCESS)
+    get() {
+        SPrefsCache.instance?.let { return it }
+        synchronized(SPrefsCache.lock) {
+            SPrefsCache.instance?.let { return it }
+            return currentContext.getSharedPreferences("biliroaming", Context.MODE_MULTI_PROCESS)
+                .also { SPrefsCache.instance = it }
+        }
+    }
 
 @Suppress("DEPRECATION")
 val sCaches: SharedPreferences

@@ -4,12 +4,14 @@ package me.iacn.biliroaming.utils
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import de.robv.android.xposed.XposedBridge
 import me.iacn.biliroaming.BiliBiliPackage
 import me.iacn.biliroaming.Constant.TAG
 import android.util.Log as ALog
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 object Log {
 
@@ -21,6 +23,9 @@ object Log {
 
     private val fileLock = Any()
     private var fileWriter: FileOutputStream? = null
+
+    /** [dThrottled] 每个调用点的上次输出时间（key 为固定调用点标识，因此有界）。 */
+    private val throttledLastAt = ConcurrentHashMap<Any, Long>()
 
     fun toast(msg: String, force: Boolean = false, duration: Int = Toast.LENGTH_SHORT, alsoLog: Boolean = true) {
         if (!force && !sPrefs.getBoolean("show_info", true)) return
@@ -46,28 +51,63 @@ object Log {
         if (alsoLog) w(msg)
     }
 
-    private fun writeToFile(level: String, str: String) {
-        if (!fileLoggingEnabled && !shouldSaveLog) return
-        runCatchingOrNull {
-            synchronized(fileLock) {
-                val file = logFile
-                if (!file.exists()) {
-                    file.parentFile?.mkdirs()
-                    file.createNewFile()
-                }
-                if (file.length() > MAX_LOG_FILE_SIZE) {
-                    val old = oldLogFile
-                    if (old.exists()) old.delete()
-                    file.renameTo(old)
-                    file.createNewFile()
-                    runCatching { fileWriter?.close() }
-                    fileWriter = null
-                }
-                val out = fileWriter ?: FileOutputStream(file, true).also { fileWriter = it }
-                out.write("[$level] ${System.currentTimeMillis()}: $str\n".toByteArray())
-                out.flush()
+private val pendingBuffer = StringBuilder()
+private var lastFlushAt = 0L
+
+private fun writeToFile(level: String, str: String) {
+    // 低成本判断：fileLoggingEnabled 在启动时一次性确定，热路径不再读 SharedPreferences
+    if (!fileLoggingEnabled) return
+    runCatchingOrNull {
+        synchronized(fileLock) {
+            pendingBuffer.append("[$level] ").append(System.currentTimeMillis()).append(": ")
+                .append(str).append("\n")
+            val now = System.currentTimeMillis()
+            // 攒到 16KB 或距上次落盘 1 秒再写，显著减少 I/O 次数
+            if (pendingBuffer.length < 16 * 1024 && now - lastFlushAt < 1000L) return@synchronized
+            flushBufferLocked()
+            lastFlushAt = now
+        }
+    }
+}
+
+private fun flushBufferLocked() {
+    if (pendingBuffer.isEmpty()) return
+    val data = pendingBuffer.toString()
+    pendingBuffer.setLength(0)
+    val file = logFile
+    if (!file.exists()) {
+        file.parentFile?.mkdirs()
+        file.createNewFile()
+    }
+    if (file.length() > MAX_LOG_FILE_SIZE) {
+        val old = oldLogFile
+        if (old.exists()) old.delete()
+        file.renameTo(old)
+        file.createNewFile()
+        runCatching { fileWriter?.close() }
+        fileWriter = null
+    }
+    val out = fileWriter ?: FileOutputStream(file, true).also { fileWriter = it }
+    out.write(data.toByteArray())
+    out.flush()
+}
+
+@JvmStatic
+fun flushPendingLog() = synchronized(fileLock) { runCatching { flushBufferLocked() } }
+
+    /** 定时把缓冲区落盘（防止进程被杀丢最后不到 1.5s 的日志）。 */
+    private var flushScheduled = false
+
+    fun startPeriodicFlush() {
+        if (flushScheduled) return
+        flushScheduled = true
+        val runnable = object : Runnable {
+            override fun run() {
+                runCatching { flushPendingLog() }
+                handler.postDelayed(this, 1500L)
             }
         }
+        handler.postDelayed(runnable, 1500L)
     }
 
     @JvmStatic
@@ -100,6 +140,27 @@ object Log {
     @JvmStatic
     fun d(obj: Any?) {
         doLog(ALog::d, "D", obj)
+    }
+
+    /**
+     * 仅在热路径可能被高频触发的调试日志使用：同一调用点 1 秒内只输出一次。
+     *
+     * 存在的意义：`writeToFile` 每条日志都会经 [shouldSaveLog] 读 2 次 sPrefs
+     * （MODE_MULTI_PROCESS 下还有文件 stat），高频日志即高频 IO。这里不改变全局日志行为，
+     * 也不静默任何日志，只做「同一位置的重复日志合并」。
+     *
+     * @param key 固定调用点标识（必须是常量/单例，例如字符串字面量）。**不要**传消息内容，
+     *            否则 [throttledLastAt] 会随内容增长；key 数量与调用点数量一致即有界。
+     * @param obj 日志对象（与 [d] 相同，字符串会在调用前拼好，故只用于低频日志点）。
+     * @param intervalMs 允许同一 key 输出的最小间隔，默认 1 秒。
+     */
+    @JvmStatic
+    fun dThrottled(key: Any, obj: Any?, intervalMs: Long = 1000L) {
+        val now = SystemClock.uptimeMillis()
+        val last = throttledLastAt[key]
+        if (last != null && now - last < intervalMs) return
+        throttledLastAt[key] = now
+        d(obj)
     }
 
     @JvmStatic

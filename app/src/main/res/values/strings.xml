@@ -19,7 +19,7 @@
     <string name="teenagers_mode_dialog_summary">仍可从侧滑菜单进入青少年模式</string>
     <string name="allow_download_title">允许下载版权番剧</string>
     <string name="allow_download_summary">使版权番剧可以缓存</string>
-    <string name="cdn_category">加速 CDN 设置</string>
+    <string name="cdn_category">播放与画质</string>
     <string name="hidden_title">启用隐藏功能</string>
     <string name="hidden_summary">打开后可以使用隐藏功能</string>
     <string name="purify_game_title">净化游戏中心</string>
@@ -27,7 +27,7 @@
     <string name="hidden_group">隐藏功能</string>
     <string name="show_info_summary">显示解锁版权、允许下载等状态信息</string>
     <string name="show_info_title">提示模块运行信息</string>
-    <string name="main_category">解锁番剧限制</string>
+    <string name="main_category">解锁与降级</string>
     <string name="miscellaneous_category">杂项</string>
     <string name="setting_category">设置</string>
     <string name="mini_program_title">去你大爷的小程序</string>
@@ -46,7 +46,7 @@
     <string name="custom_splash_summary">替换启动图为自定义图片（仅支持6.6.0及以上版本，不选择图片则隐藏）</string>
     <string name="custom_splash_logo_title">替换启动Logo</string>
     <string name="custom_splash_logo_summary">替换启动Logo为自定义图片（仅支持6.6.0及以上版本，不选择图片则隐藏，延迟生效）</string>
-    <string name="beautify_category">美化</string>
+    <string name="beautify_category">界面美化</string>
     <string name="auto_like_title">自动点赞视频</string>
     <string name="auto_like_summary">进入视频详情页时自动点赞</string>
     <string name="feature_title">功能设置</string>
@@ -97,7 +97,7 @@
     <string name="export_video_summary">只支持默认下载位置</string>
     <string name="customize_home_recommend_title">净化首页推荐内容</string>
     <string name="customize_home_recommend_summary">去除首页推荐页面的指定内容（某些旧版可能无效）</string>
-    <string name="pref_backup">备份和还原</string>
+    <string name="pref_backup">数据与备份</string>
     <string name="pref_export_title">导出配置</string>
     <string name="pref_import_title">导入配置</string>
     <string name="hide_low_play_count_recommend_title">隐藏低播放量视频</string>
@@ -339,4 +339,62 @@
     <string name="skip_video_ad_min_duration_summary">短于该时长的片段不处理，0 表示不过滤</string>
     <string name="skip_video_ad_countdown_title">自动跳过倒计时（秒）</string>
     <string name="skip_video_ad_countdown_summary">大于 0 时先提示再跳过，0 表示立即跳过</string>
+
+    <!-- Material Design 3 设置界面 -->
+    <string name="material_settings_title">哔哩漫游设置</string>
+    <string name="material_settings_subtitle">Material Design 3 · %1$s</string>
+    <string name="material_settings_search_hint">搜索设置项</string>
+    <string name="material_settings_close">关闭设置</string>
+    <string name="material_settings_restart">确定并重启客户端</string>
+    <string name="material_settings_back">返回</string>
+    <string name="material_settings_save_hint">修改会立即保存，重启客户端后生效</string>
+    <string name="material_settings_no_result">没有找到匹配的设置项</string>
+    <string name="material_settings_current_value">当前：%1$s</string>
+    <string name="material_settings_selected_count">已选 %1$d 项</string>
+
+    <!-- 设置分类（第二轮重排） -->
+    <string name="filter_category">内容过滤</string>
+    <string name="advanced_category">高级</string>
+    <string name="info_bottom_tab_entry_title">底部标签长按入口</string>
+    <string name="info_bottom_tab_entry_summary">长按底部「我的」标签即可打开本设置页；不同客户端版本可能失效</string>
+
+    <!-- 设置项标记 -->
+    <string name="material_badge_experimental">实验</string>
+    <string name="material_badge_known_issue">已知问题</string>
+    <string name="material_badge_deprecated">已废弃</string>
+    <string name="material_note_dynamic_copy">动态正文长按复制为实验功能，部分页面可能失效</string>
+    <string name="material_note_live_quality">标签显示为自动，实际清晰度可能不生效</string>
+    <string name="material_note_vip_section">实验功能，部分版本可能无效果</string>
+    <string name="material_note_bottom_tab">长按底部「我的」标签打开本设置页；不同客户端版本可能失效</string>
+    <string name="material_note_hidden_gate">开启后实验/隐藏功能才会生效</string>
+    <string name="material_note_revert_live">新版客户端已移除旧版直播样式，该功能仅旧版本可用</string>
+
+    <!-- Material 二级对话框 -->
+    <string name="material_dialog_ok">确定</string>
+    <string name="material_dialog_cancel">取消</string>
+    <string name="material_dialog_reset">重置</string>
+    <string name="material_dialog_clear">清空</string>
+    <string name="material_dialog_public_server">获取公共解析服务器</string>
+    <string name="material_parse_server_title">设置解析服务器</string>
+    <string name="material_settings_version">版本 %1$s</string>
+    <string name="material_settings_enable_first">请先开启「%1$s」</string>
+    <string name="material_settings_disabled">当前不可用</string>
+
+    <!-- Material UPOS 测速对话框 -->
+    <string name="material_speed_test_title">CDN 测速</string>
+    <string name="material_speed_test_testing">正在测速……</string>
+    <string name="material_speed_test_done">测速完成</string>
+    <string name="material_speed_test_failed">测速失败</string>
+    <string name="material_speed_test_hint">点击任意一行可启用该 UPOS</string>
+    <string name="material_speed_test_enabled">已启用 UPOS 服务器：%1$s</string>
+    <string name="material_dialog_close">关闭</string>
+
+    <!-- Material 过滤器（关键词/规则）编辑器 -->
+    <string name="material_filter_add">添加</string>
+    <string name="material_filter_add_hint">输入关键词，点「添加」加入列表</string>
+    <string name="material_filter_empty">暂无条目</string>
+    <string name="material_filter_regex_badge">正则</string>
+    <string name="material_filter_save">保存</string>
+    <string name="material_filter_level_off">关闭</string>
+    <string name="material_filter_switch_section">过滤开关</string>
 </resources>

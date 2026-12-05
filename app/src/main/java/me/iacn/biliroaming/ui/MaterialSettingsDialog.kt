@@ -1,0 +1,1119 @@
+@file:Suppress("DEPRECATION")
+
+package me.iacn.biliroaming.ui
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.os.Bundle
+import android.preference.EditTextPreference
+import android.preference.ListPreference
+import android.preference.MultiSelectListPreference
+import android.preference.Preference
+import android.preference.PreferenceCategory
+import android.preference.PreferenceGroup
+import android.preference.PreferenceScreen
+import android.preference.TwoStatePreference
+import android.text.Editable
+import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import me.iacn.biliroaming.BuildConfig
+import me.iacn.biliroaming.R
+import me.iacn.biliroaming.SettingDialog
+import me.iacn.biliroaming.utils.Log
+import me.iacn.biliroaming.utils.addModuleAssets
+
+/**
+ * Material Design 3 风格的模块设置界面。
+ *
+ * 说明（重要）：模块的实际设置保存在「B 站宿主进程」的私有 SharedPreferences
+ * （`AndroidAppHelper.currentApplication()` 的 `biliroaming` 偏好）里，模块自己的
+ * 独立 Activity 运行在 `me.iacn.biliroaming` 进程，无法读写宿主的私有数据。
+ * 因此新 UI 作为宿主 Activity 之上的全屏 Dialog 呈现（视觉与交互等价于一个独立设置页），
+ * 而不是模块 APK 里声明的 Activity；这样也能复用 [SettingDialog.PrefsFragment]，
+ * 保持所有设置项、点击回调、兼容性判断、搜索/导出等行为完全不变。
+ *
+ * 页面结构：大标题 + 搜索栏 + 分区卡片列表（标题/副标题/开关或箭头）+ 底部操作栏。
+ */
+class MaterialSettingsDialog private constructor(
+    private val hostActivity: Activity,
+) : Dialog(hostActivity, R.style.Theme_BiliRoaming_MaterialSettings) {
+
+    companion object {
+        private const val FRAGMENT_TAG = "BiliRoamingMaterialSetting"
+        private const val DISABLED_ALPHA = 0.38f
+
+        /**
+         * 在宿主 Activity 上展示新的 Material 设置界面。
+         * 必须在宿主进程（B 站进程）中调用。
+         */
+        @JvmStatic
+        fun show(context: Context) {
+            val activity = context as? Activity ?: return
+            // 把模块 APK 的资源合入宿主，才能解析模块的 theme / color / drawable
+            activity.addModuleAssets()
+            val dialog = MaterialSettingsDialog(activity)
+            try {
+                dialog.show()
+            } catch (t: Throwable) {
+                runCatching { dialog.dismiss() }
+                throw t
+            }
+        }
+    }
+
+    private val theme = MaterialThemeHelper(context)
+    private val rows = ArrayList<RowBinding>()
+    private val sections = ArrayList<SectionBinding>()
+
+    private lateinit var preferenceFragment: SettingDialog.PrefsFragment
+    private lateinit var preferenceScreen: PreferenceScreen
+    private lateinit var scrollView: ScrollView
+    private lateinit var contentColumn: LinearLayout
+    private lateinit var emptyView: TextView
+    private lateinit var searchInput: EditText
+    private lateinit var dialogFactory: MaterialDialogFactory
+    private lateinit var actions: MaterialSettingsActions
+    private var lastStructure: List<Preference> = emptyList()
+    private var engineReady = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        configureWindow()
+        attachPreferenceEngine()
+        dialogFactory = MaterialDialogFactory(hostActivity, theme)
+        actions = MaterialSettingsActions(hostActivity, dialogFactory)
+        setContentView(buildRootView())
+        renderPreferences()
+        // checkUpdate() 可能在几分钟后才往「关于」里插入“更新”项，延迟刷新一次
+        window?.decorView?.postDelayed({ refresh() }, 2000L)
+    }
+
+    // ---------------------------------------------------------------- window
+
+    private fun configureWindow() {
+        val window = window ?: return
+        val surface = theme.color(R.attr.mdColorSurface, R.color.md3_surface)
+        window.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        window.setBackgroundDrawable(ColorDrawable(surface))
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.statusBarColor = surface
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.navigationBarColor = surface
+        }
+        val night = isNightMode()
+        var flags = window.decorView.systemUiVisibility
+        val lightStatus = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        flags = if (night) flags and lightStatus.inv() else flags or lightStatus
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val lightNavigation = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            flags = if (night) flags and lightNavigation.inv() else flags or lightNavigation
+        }
+        window.decorView.systemUiVisibility = flags
+    }
+
+    private fun isNightMode(): Boolean =
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+
+    // ------------------------------------------------------ preference engine
+
+    /**
+     * 复用原有 [SettingDialog.PrefsFragment] 作为“设置数据 + 行为”的引擎：
+     * 设置项仍然来自 res/xml/prefs_setting.xml，点击仍然走原有
+     * onPreferenceClick / onPreferenceChange / onPreferenceClickListener 逻辑。
+     */
+    private fun attachPreferenceEngine() {
+        val fragmentManager = hostActivity.fragmentManager
+        preferenceFragment = SettingDialog.PrefsFragment()
+        fragmentManager.beginTransaction().add(preferenceFragment, FRAGMENT_TAG).commit()
+        fragmentManager.executePendingTransactions()
+        preferenceFragment.onActivityCreated(null)
+        preferenceScreen = preferenceFragment.preferenceScreen
+        engineReady = true
+        setOnDismissListener { detachPreferenceEngine() }
+    }
+
+    private fun detachPreferenceEngine() {
+        if (!engineReady) return
+        engineReady = false
+        hideKeyboard()
+        runCatching {
+            if (!hostActivity.isFinishing && !hostActivity.isDestroyed) {
+                hostActivity.fragmentManager.beginTransaction()
+                    .remove(preferenceFragment)
+                    .commitAllowingStateLoss()
+            }
+        }.onFailure { Log.e(it) }
+    }
+
+    // ------------------------------------------------------------- root view
+
+    private fun buildRootView(): View {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(theme.color(R.attr.mdColorSurface, R.color.md3_surface))
+        }
+        root.addView(buildHeader())
+        root.addView(buildSearchBar())
+        root.addView(
+            buildScrollArea(),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+        root.addView(buildFooter())
+        return root
+    }
+
+    private fun buildHeader(): View {
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(theme.dp(24), theme.dp(20), theme.dp(16), theme.dp(4))
+        }
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val title = TextView(context).apply {
+            text = theme.string(R.string.material_settings_title)
+            setTextColor(theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            typeface = theme.mediumTypeface()
+            maxLines = 2
+        }
+        titleColumn.addView(title)
+
+        val close = ImageView(context).apply {
+            setImageResource(R.drawable.ic_md3_close)
+            imageTintList = ColorStateList.valueOf(
+                theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            )
+            setPadding(theme.dp(12), theme.dp(12), theme.dp(12), theme.dp(12))
+            theme.selectableBackground(borderless = true)?.let { setBackground(it) }
+            contentDescription = theme.string(R.string.material_settings_close)
+            setOnClickListener { dismiss() }
+        }
+
+        topRow.addView(titleColumn)
+        topRow.addView(close, LinearLayout.LayoutParams(theme.dp(48), theme.dp(48)))
+        header.addView(topRow)
+        return header
+    }
+
+    private fun buildSearchBar(): View {
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = theme.outlined(
+                theme.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high),
+                theme.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant),
+                theme.dp(1),
+                theme.dp(28)
+            )
+            setPadding(theme.dp(16), 0, theme.dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                theme.dp(52)
+            ).apply {
+                marginStart = theme.dp(16)
+                marginEnd = theme.dp(16)
+                topMargin = theme.dp(8)
+                bottomMargin = theme.dp(8)
+            }
+        }
+
+        val searchIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_md3_search)
+            imageTintList = ColorStateList.valueOf(
+                theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            )
+            layoutParams = LinearLayout.LayoutParams(theme.dp(20), theme.dp(20))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        val clearButton = ImageView(context).apply {
+            setImageResource(R.drawable.ic_md3_close)
+            imageTintList = ColorStateList.valueOf(
+                theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            )
+            setPadding(theme.dp(8), theme.dp(8), theme.dp(8), theme.dp(8))
+            layoutParams = LinearLayout.LayoutParams(theme.dp(36), theme.dp(36))
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnClickListener {
+                searchInput.setText("")
+                hideKeyboard()
+            }
+        }
+
+        searchInput = EditText(context).apply {
+            background = null
+            setTextColor(theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface))
+            setHintTextColor(
+                theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            )
+            hint = theme.string(R.string.material_settings_search_hint)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            maxLines = 1
+            setSingleLine(true)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                .apply { marginStart = theme.dp(12) }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(
+                    s: CharSequence?, start: Int, count: Int, after: Int,
+                ) = Unit
+
+                override fun onTextChanged(
+                    s: CharSequence?, start: Int, before: Int, count: Int,
+                ) = Unit
+
+                override fun afterTextChanged(s: Editable?) {
+                    clearButton.visibility =
+                        if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                    applyFilter(s?.toString().orEmpty())
+                }
+            })
+            setOnEditorActionListener { v, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    hideKeyboard()
+                    applyFilter(v.text?.toString().orEmpty())
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
+        container.addView(searchIcon)
+        container.addView(searchInput)
+        container.addView(clearButton)
+        return container
+    }
+
+    private fun buildScrollArea(): View {
+        scrollView = ScrollView(context).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setPadding(theme.dp(16), theme.dp(4), theme.dp(16), theme.dp(8))
+            clipToPadding = false
+        }
+        contentColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scrollView.addView(
+            contentColumn,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        emptyView = TextView(context).apply {
+            text = theme.string(R.string.material_settings_no_result)
+            setTextColor(
+                theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            )
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(theme.dp(24), theme.dp(48), theme.dp(24), theme.dp(48))
+            visibility = View.GONE
+        }
+        val wrapper = FrameLayout(context)
+        wrapper.addView(
+            scrollView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        wrapper.addView(
+            emptyView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+        return wrapper
+    }
+
+    private fun buildFooter(): View {
+        val footer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(theme.dp(16), 0, theme.dp(16), theme.dp(16))
+            setBackgroundColor(theme.color(R.attr.mdColorSurface, R.color.md3_surface))
+        }
+        footer.addView(
+            View(context).apply {
+                setBackgroundColor(
+                    theme.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, theme.dp(1)
+                )
+            }
+        )
+        footer.addView(
+            TextView(context).apply {
+                text = theme.string(R.string.material_settings_save_hint)
+                setTextColor(
+                    theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                )
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, theme.dp(10), 0, 0)
+            }
+        )
+        val buttons = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, theme.dp(6), 0, 0)
+        }
+        buttons.addView(
+            md3Button(theme.string(R.string.material_settings_back), filled = false) { dismiss() }
+        )
+        buttons.addView(
+            md3Button(theme.string(R.string.material_settings_restart), filled = true) {
+                onRestartClicked()
+            }
+        )
+        footer.addView(buttons)
+        // 版本号放在页面底部小字（顶部只保留主标题）
+        footer.addView(
+            TextView(context).apply {
+                text = theme.string(R.string.material_settings_version, BuildConfig.VERSION_NAME)
+                setTextColor(
+                    theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                )
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                gravity = Gravity.CENTER
+                setPadding(0, theme.dp(10), 0, 0)
+            }
+        )
+        return footer
+    }
+
+    private fun md3Button(label: String, filled: Boolean, onClick: () -> Unit): TextView {
+        val primary = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+        return TextView(context).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = theme.mediumTypeface()
+            gravity = Gravity.CENTER
+            letterSpacing = 0.05f
+            setPadding(theme.dp(20), theme.dp(12), theme.dp(20), theme.dp(12))
+            isClickable = true
+            isFocusable = true
+            if (filled) {
+                background = theme.rounded(primary, theme.dp(20))
+                setTextColor(theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary))
+            } else {
+                setTextColor(primary)
+                theme.selectableBackground(borderless = true)?.let { setForeground(it) }
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = if (filled) theme.dp(8) else 0
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    // --------------------------------------------------------------- content
+
+    private fun renderPreferences() {
+        contentColumn.removeAllViews()
+        rows.clear()
+        sections.clear()
+
+        var pending = ArrayList<Preference>()
+        fun flushPending() {
+            if (pending.isNotEmpty()) {
+                addSection(null, pending)
+                pending = ArrayList()
+            }
+        }
+
+        for (i in 0 until preferenceScreen.preferenceCount) {
+            val preference = preferenceScreen.getPreference(i) ?: continue
+            if (preference is PreferenceCategory) {
+                flushPending()
+                val children = ArrayList<Preference>()
+                for (j in 0 until preference.preferenceCount) {
+                    val child = preference.getPreference(j) ?: continue
+                    children.add(child)
+                }
+                if (children.isNotEmpty()) {
+                    addSection(preference.title, children)
+                }
+            } else {
+                pending.add(preference)
+            }
+        }
+        flushPending()
+
+        lastStructure = flattenPreferences()
+        emptyView.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        updateRows()
+    }
+
+    private fun addSection(title: CharSequence?, preferences: List<Preference>) {
+        val headerView: TextView? = if (!title.isNullOrEmpty()) {
+            TextView(context).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = theme.mediumTypeface()
+                setTextColor(theme.color(R.attr.mdColorPrimary, R.color.md3_primary))
+                letterSpacing = 0.05f
+                setPadding(theme.dp(8), theme.dp(20), theme.dp(8), theme.dp(8))
+            }
+        } else {
+            null
+        }
+        headerView?.let {
+            contentColumn.addView(
+                it,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = theme.rounded(
+                theme.color(R.attr.mdColorSurfaceContainer, R.color.md3_surface_container),
+                theme.dp(16)
+            )
+            elevation = theme.dp(1).toFloat()
+            clipToOutline = true
+            setPadding(0, theme.dp(4), 0, theme.dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = theme.dp(8) }
+        }
+        val sectionRows = ArrayList<RowBinding>(preferences.size)
+        preferences.forEach { preference ->
+            val row = buildRow(preference)
+            card.addView(
+                row.content,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            sectionRows.add(row)
+        }
+        contentColumn.addView(card)
+        sections.add(SectionBinding(headerView, card, sectionRows))
+        rows.addAll(sectionRows)
+    }
+
+    private fun buildRow(preference: Preference): RowBinding {
+        val enabled = preference.isEnabled
+        val titleColor = theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface)
+        val summaryColor = theme.color(
+            R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
+        )
+
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(theme.dp(16), theme.dp(12), theme.dp(12), theme.dp(12))
+            minimumHeight = theme.dp(64)
+            isClickable = true
+            isFocusable = true
+            alpha = if (enabled) 1f else DISABLED_ALPHA
+            theme.selectableBackground()?.let { setForeground(it) }
+        }
+        val textColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val titleView = TextView(context).apply {
+            text = preference.title
+            setTextColor(titleColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val badgeView = badgeTypeFor(preference.key)?.let { createBadgeView(it) }
+        val summaryView = TextView(context).apply {
+            setTextColor(summaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, theme.dp(2), 0, 0)
+        }
+        textColumn.addView(titleView)
+        badgeView?.let {
+            textColumn.addView(
+                it,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    // 与标题文字间距 8dp
+                    topMargin = theme.dp(8)
+                    bottomMargin = theme.dp(2)
+                }
+            )
+        }
+        textColumn.addView(summaryView)
+        content.addView(textColumn)
+
+        var switchView: Switch? = null
+        var chevronView: ImageView? = null
+        if (preference is TwoStatePreference) {
+            val widget = Switch(context).apply {
+                isChecked = preference.isChecked
+                isClickable = false
+                isFocusable = false
+                isSaveEnabled = false
+                isEnabled = enabled
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = theme.dp(8) }
+            }
+            content.addView(widget)
+            switchView = widget
+        } else {
+            val widget = ImageView(context).apply {
+                setImageResource(R.drawable.ic_md3_chevron_right)
+                imageTintList = ColorStateList.valueOf(summaryColor)
+                layoutParams = LinearLayout.LayoutParams(theme.dp(20), theme.dp(20))
+                    .apply { marginStart = theme.dp(8) }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                if (!enabled) alpha = DISABLED_ALPHA
+            }
+            content.addView(widget)
+            chevronView = widget
+        }
+
+        content.setOnClickListener { onRowClick(preference, content) }
+        if (!enabled) content.isClickable = false
+        return RowBinding(
+            preference, content, titleView, badgeView, summaryView, switchView, chevronView
+        )
+    }
+
+    // ---------------------------------------------------------------- clicks
+
+    private fun onRowClick(preference: Preference, rowView: View) {
+        val key = preference.key.orEmpty()
+        val type = preference.javaClass.simpleName
+        if (!preference.isEnabled) {
+            val reason = disabledReason(preference)
+            Log.d(
+                "MaterialSettings: click key=${key.ifEmpty { "-" }} type=$type " +
+                        "via=disabled ok=false reason=$reason"
+            )
+            Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            when {
+                actions.handle(preference) -> logClick(key, type, "material-action", true)
+                preference is ListPreference -> showListPreferenceDialog(preference)
+                preference is MultiSelectListPreference -> showMultiSelectDialog(preference)
+                preference is EditTextPreference -> showEditTextDialog(preference)
+                preference is TwoStatePreference -> toggleTwoState(preference, key, type)
+                else -> dispatchPlainPreference(preference, key, type)
+            }
+        } catch (t: Throwable) {
+            logClick(key, type, "exception", false, t)
+            Log.e(t)
+            return
+        }
+        refresh()
+        rowView.postDelayed({ refresh() }, 350L)
+    }
+
+    /** ListPreference：Material 单选对话框，按原逻辑回调 OnPreferenceChangeListener 并写回 value。 */
+    private fun showListPreferenceDialog(preference: ListPreference) {
+        val key = preference.key.orEmpty()
+        val type = preference.javaClass.simpleName
+        val entries = preference.entries
+        val values = preference.entryValues
+        if (entries == null || values == null) {
+            logClick(key, type, "material-list", false)
+            return
+        }
+        val checked = preference.findIndexOfValue(preference.value).coerceAtLeast(0)
+        dialogFactory.singleChoice(preference.title ?: "", entries.toList(), checked) { index ->
+            val newValue = values.getOrNull(index)?.toString()
+            if (newValue != null) {
+                try {
+                    val listener = preference.onPreferenceChangeListener
+                    if (listener == null || listener.onPreferenceChange(preference, newValue)) {
+                        preference.value = newValue
+                        Log.d(
+                            "MaterialSettings: click key=$key type=$type " +
+                                    "via=material-list-save ok=true value=$newValue"
+                        )
+                    } else {
+                        Log.d(
+                            "MaterialSettings: click key=$key type=$type " +
+                                    "via=material-list-save ok=false reason=change-listener-rejected"
+                        )
+                    }
+                } catch (t: Throwable) {
+                    logClick(key, type, "material-list-save", false, t)
+                }
+                refresh()
+            }
+        }
+        logClick(key, type, "material-list", true)
+    }
+
+    /** MultiSelectListPreference：Material 多选对话框（取消 / 确定 / 可选重置）。 */
+    private fun showMultiSelectDialog(preference: MultiSelectListPreference) {
+        val key = preference.key.orEmpty()
+        val type = preference.javaClass.simpleName
+        val entries = preference.entries
+        val values = preference.entryValues
+        if (entries == null || values == null) {
+            logClick(key, type, "material-multi", false)
+            return
+        }
+        val current = preference.values ?: emptySet()
+        val checked = values.indices.filter { values[it].toString() in current }.toSet()
+        dialogFactory.multiChoice(
+            title = preference.title ?: "",
+            entries = entries.toList(),
+            checkedIndices = checked,
+            onConfirm = { selected ->
+                val newValues = selected.mapNotNull { values.getOrNull(it)?.toString() }.toSet()
+                try {
+                    val listener = preference.onPreferenceChangeListener
+                    if (listener == null || listener.onPreferenceChange(preference, newValues)) {
+                        preference.values = newValues
+                        Log.d(
+                            "MaterialSettings: click key=$key type=$type " +
+                                    "via=material-multi-save ok=true count=${newValues.size}"
+                        )
+                    }
+                } catch (t: Throwable) {
+                    logClick(key, type, "material-multi-save", false, t)
+                }
+                refresh()
+            },
+            onReset = {
+                preference.values = emptySet()
+                refresh()
+            },
+        )
+        logClick(key, type, "material-multi", true)
+    }
+
+    /** EditTextPreference：Material 输入框 + 确定/取消。 */
+    private fun showEditTextDialog(preference: EditTextPreference) {
+        val key = preference.key.orEmpty()
+        val type = preference.javaClass.simpleName
+        val inputType = when {
+            key.contains("duration") || key.contains("countdown") ->
+                InputType.TYPE_CLASS_NUMBER
+
+            else -> InputType.TYPE_CLASS_TEXT
+        }
+        dialogFactory.input(
+            title = preference.title ?: "",
+            value = preference.text ?: "",
+            inputType = inputType,
+        ) { text ->
+            try {
+                val listener = preference.onPreferenceChangeListener
+                if (listener == null || listener.onPreferenceChange(preference, text)) {
+                    preference.text = text
+                    Log.d("MaterialSettings: click key=$key type=$type via=material-input-save ok=true")
+                }
+            } catch (t: Throwable) {
+                logClick(key, type, "material-input-save", false, t)
+            }
+            refresh()
+        }
+        logClick(key, type, "material-input", true)
+    }
+
+    /** 开关类：等价 TwoStatePreference#onClick（先问 OnPreferenceChangeListener 再写回）。 */
+    private fun toggleTwoState(preference: TwoStatePreference, key: String, type: String) {
+        val newValue = !preference.isChecked
+        try {
+            val listener = preference.onPreferenceChangeListener
+            if (listener != null && !listener.onPreferenceChange(preference, newValue)) {
+                logClick(key, type, "two-state", false)
+                return
+            }
+            preference.isChecked = newValue
+            logClick(key, type, "two-state", true)
+        } catch (t: Throwable) {
+            logClick(key, type, "two-state", false, t)
+            Log.e(t)
+        }
+    }
+
+    /**
+     * 普通 Preference：优先调用它注册的 OnPreferenceClickListener（等价平台 onClick 行为），
+     * 其次处理 <intent>，最后才回退到反射 performClick()/onClick()。
+     */
+    private fun dispatchPlainPreference(preference: Preference, key: String, type: String) {
+        val listener = preference.onPreferenceClickListener
+        if (listener != null) {
+            try {
+                if (listener.onPreferenceClick(preference)) {
+                    logClick(key, type, "click-listener", true)
+                    return
+                }
+            } catch (t: Throwable) {
+                logClick(key, type, "click-listener", false, t)
+                Log.e(t)
+                return
+            }
+        }
+        val intent = preference.intent
+        if (intent != null) {
+            try {
+                hostActivity.startActivity(intent)
+                logClick(key, type, "intent", true)
+            } catch (t: Throwable) {
+                logClick(key, type, "intent", false, t)
+            }
+            return
+        }
+        tryPerformClick(preference, key, type)
+    }
+
+    private fun tryPerformClick(preference: Preference, key: String, type: String) {
+        val performClick = findZeroArgMethod(preference.javaClass, "performClick")
+        if (performClick != null) {
+            val error = invokeMethod(performClick, preference)
+            if (error == null) {
+                logClick(key, type, "performClick", true)
+                return
+            }
+            logClick(key, type, "performClick", false, error)
+        }
+        val onClick = findZeroArgMethod(preference.javaClass, "onClick")
+        if (onClick != null) {
+            val error = invokeMethod(onClick, preference)
+            if (error == null) {
+                logClick(key, type, "onClick", true)
+                return
+            }
+            logClick(key, type, "onClick", false, error)
+        }
+        val listener = preference.onPreferenceClickListener
+        if (listener != null) {
+            try {
+                listener.onPreferenceClick(preference)
+                logClick(key, type, "listener-field", true)
+            } catch (t: Throwable) {
+                logClick(key, type, "listener-field", false, t)
+            }
+            return
+        }
+        logClick(key, type, "none", false)
+    }
+
+    private fun findZeroArgMethod(clazz: Class<*>, name: String): java.lang.reflect.Method? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            current.declaredMethods.firstOrNull {
+                it.name == name && it.parameterTypes.isEmpty()
+            }?.let { return it }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun invokeMethod(method: java.lang.reflect.Method, target: Any): Throwable? = try {
+        method.isAccessible = true
+        method.invoke(target)
+        null
+    } catch (t: Throwable) {
+        t
+    }
+
+    private fun logClick(
+        key: String,
+        type: String,
+        via: String,
+        ok: Boolean,
+        error: Throwable? = null,
+    ) {
+        val keyPart = key.ifEmpty { "-" }
+        if (ok) {
+            Log.d("MaterialSettings: click key=$keyPart type=$type via=$via ok=true")
+        } else {
+            val errorPart = error?.let { " err=${it.javaClass.simpleName}: ${it.message}" } ?: ""
+            Log.e("MaterialSettings: click key=$keyPart type=$type via=$via ok=false$errorPart")
+        }
+    }
+
+    private fun disabledReason(preference: Preference): String {
+        val dependency = preference.dependency
+        if (!dependency.isNullOrEmpty()) {
+            val dependencyTitle = preferenceScreen.findPreference(dependency)?.title?.toString()
+            if (!dependencyTitle.isNullOrEmpty()) {
+                return theme.string(R.string.material_settings_enable_first, dependencyTitle)
+            }
+        }
+        val summary = preference.summary?.toString().orEmpty()
+        return summary.ifEmpty { theme.string(R.string.material_settings_disabled) }
+    }
+
+    // ------------------------------------------------------- 胶囊 Badge / 备注
+
+    /** 胶囊标签类型。优先级：已废弃 > 已知问题 > 实验。 */
+    private enum class BadgeType(
+        val labelRes: Int,
+        val containerAttr: Int,
+        val onContainerAttr: Int,
+        val containerFallback: Int,
+        val onContainerFallback: Int,
+    ) {
+        EXPERIMENT(
+            R.string.material_badge_experimental,
+            R.attr.mdColorPrimaryContainer,
+            R.attr.mdColorOnPrimaryContainer,
+            R.color.md3_primary_container,
+            R.color.md3_on_primary_container,
+        ),
+        KNOWN_ISSUE(
+            R.string.material_badge_known_issue,
+            R.attr.mdColorWarningContainer,
+            R.attr.mdColorOnWarningContainer,
+            R.color.md3_warning_container,
+            R.color.md3_on_warning_container,
+        ),
+        DEPRECATED(
+            R.string.material_badge_deprecated,
+            R.attr.mdColorErrorContainer,
+            R.attr.mdColorOnErrorContainer,
+            R.color.md3_error_container,
+            R.color.md3_on_error_container,
+        ),
+    }
+
+    // key -> badge 类型映射（调样式/加标记只改这里）
+    private val experimentalKeys = setOf(
+        "comment_copy", "comment_copy_enhance", "copy_comment",
+        "remove_vip_section", "info_bottom_tab_entry",
+        "purify_story_video_ad", "customize_dynamic", "auto_generate_subtitle",
+        "dialog_blur_background", "fake_non_multiwindow", "force_th_comment",
+        "add_custom_button",
+        "skip_video_ad", "skip_video_ad_auto", "skip_video_ad_mute",
+        "skip_video_ad_toast", "skip_video_ad_stats", "skip_video_ad_categories",
+        "skip_video_ad_server", "skip_video_ad_min_duration", "skip_video_ad_countdown",
+    )
+    private val knownIssueKeys = setOf("live_quality")
+    private val deprecatedKeys = setOf("revert_live_room_feed")
+
+    private fun badgeTypeFor(key: String?): BadgeType? = when {
+        key == null -> null
+        key in deprecatedKeys -> BadgeType.DEPRECATED
+        key in knownIssueKeys -> BadgeType.KNOWN_ISSUE
+        key in experimentalKeys -> BadgeType.EXPERIMENT
+        else -> null
+    }
+
+    /** 18dp 高、9dp 圆角、左右 8dp、10sp medium 的胶囊标签。 */
+    private fun createBadgeView(type: BadgeType): TextView {
+        val container = theme.color(type.containerAttr, type.containerFallback)
+        val onContainer = theme.color(type.onContainerAttr, type.onContainerFallback)
+        return TextView(context).apply {
+            text = theme.string(type.labelRes)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = theme.mediumTypeface()
+            setTextColor(onContainer)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            minHeight = theme.dp(18)
+            minimumHeight = theme.dp(18)
+            setPadding(theme.dp(8), 0, theme.dp(8), 0)
+            background = theme.rounded(container, theme.dp(9))
+        }
+    }
+
+    private fun noteRes(key: String?): Int? = when (key) {
+        "live_quality" -> R.string.material_note_live_quality
+        "revert_live_room_feed" -> R.string.material_note_revert_live
+        "hidden" -> R.string.material_note_hidden_gate
+        else -> null
+    }
+
+    private fun displaySummary(preference: Preference): String {
+        val base = summaryText(preference)
+        val note = noteRes(preference.key)?.let { theme.string(it) }
+        return when {
+            note.isNullOrEmpty() -> base
+            base.isEmpty() -> note
+            else -> "$base\n$note"
+        }
+    }
+
+    // --------------------------------------------------------------- refresh
+
+    private fun refresh() {
+        if (!engineReady || !this::contentColumn.isInitialized) return
+        if (flattenPreferences() != lastStructure) {
+            val scrollY = scrollView.scrollY
+            renderPreferences()
+            scrollView.post { scrollView.scrollTo(0, scrollY) }
+        } else {
+            updateRows()
+        }
+    }
+
+    private fun updateRows() {
+        rows.forEach { row ->
+            val preference = row.preference
+            row.titleView.text = preference.title
+            val summary = displaySummary(preference)
+            row.summaryView.text = summary
+            row.summaryView.visibility = if (summary.isEmpty()) View.GONE else View.VISIBLE
+            row.switchView?.let { widget ->
+                if (preference is TwoStatePreference) {
+                    widget.isChecked = preference.isChecked
+                }
+                widget.isEnabled = preference.isEnabled
+            }
+            val enabled = preference.isEnabled
+            row.content.alpha = if (enabled) 1f else DISABLED_ALPHA
+            row.content.isClickable = enabled
+            row.chevronView?.alpha = if (enabled) 1f else DISABLED_ALPHA
+        }
+        applyFilter(searchInput.text?.toString().orEmpty())
+    }
+
+    private fun summaryText(preference: Preference): String {
+        val base = preference.summary?.toString().orEmpty()
+        val extra = when (preference) {
+            is ListPreference -> preference.entry?.takeIf { it.isNotEmpty() }
+                ?.let { theme.string(R.string.material_settings_current_value, it) }
+
+            is MultiSelectListPreference -> preference.values?.takeIf { it.isNotEmpty() }
+                ?.let { theme.string(R.string.material_settings_selected_count, it.size) }
+
+            is EditTextPreference -> preference.text?.takeIf { it.isNotEmpty() }
+                ?.let { theme.string(R.string.material_settings_current_value, it) }
+
+            else -> null
+        }
+        return when {
+            extra.isNullOrEmpty() -> base
+            base.isEmpty() -> extra
+            else -> "$base · $extra"
+        }
+    }
+
+    private fun applyFilter(rawQuery: String) {
+        val query = rawQuery.trim()
+        var anyVisible = false
+        sections.forEach { section ->
+            var sectionVisible = false
+            section.rows.forEach { row ->
+                val badgeText =
+                    badgeTypeFor(row.preference.key)?.let { theme.string(it.labelRes) } ?: ""
+                val searchText =
+                    "${row.preference.title?.toString().orEmpty()} $badgeText " +
+                            displaySummary(row.preference)
+                val matched = query.isEmpty() || searchText.contains(query, ignoreCase = true)
+                row.content.visibility = if (matched) View.VISIBLE else View.GONE
+                if (matched) sectionVisible = true
+            }
+            section.headerView?.visibility = if (sectionVisible) View.VISIBLE else View.GONE
+            section.cardView.visibility = if (sectionVisible) View.VISIBLE else View.GONE
+            if (sectionVisible) anyVisible = true
+        }
+        emptyView.visibility = if (anyVisible) View.GONE else View.VISIBLE
+    }
+
+    private fun flattenPreferences(): List<Preference> {
+        if (!this::preferenceScreen.isInitialized) return emptyList()
+        val result = ArrayList<Preference>()
+        for (i in 0 until preferenceScreen.preferenceCount) {
+            val preference = preferenceScreen.getPreference(i) ?: continue
+            result.add(preference)
+            if (preference is PreferenceGroup) {
+                for (j in 0 until preference.preferenceCount) {
+                    preference.getPreference(j)?.let { result.add(it) }
+                }
+            }
+        }
+        return result
+    }
+
+    // --------------------------------------------------------------- footer
+
+    private fun onRestartClicked() {
+        runCatching {
+            SettingDialog.savePreferenceManager(preferenceFragment.preferenceManager)
+        }.onFailure { Log.e(it) }
+        hideKeyboard()
+        SettingDialog.restartApplication(hostActivity)
+    }
+
+    private fun hideKeyboard() {
+        runCatching {
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(searchInput.windowToken, 0)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && engineReady && this::contentColumn.isInitialized) {
+            contentColumn.post { refresh() }
+        }
+    }
+
+    private class RowBinding(
+        val preference: Preference,
+        val content: LinearLayout,
+        val titleView: TextView,
+        val badgeView: TextView?,
+        val summaryView: TextView,
+        val switchView: Switch?,
+        val chevronView: ImageView?,
+    )
+
+    private class SectionBinding(
+        val headerView: TextView?,
+        val cardView: LinearLayout,
+        val rows: List<RowBinding>,
+    )
+}

@@ -409,10 +409,10 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                         runCatchingOrNull { Configs.HookInfo.parseFrom(it) }
                             ?: Configs.HookInfo.newBuilder().build()
                     }
-                    if (info.lastUpdateTime >= lastUpdateTime && info.lastUpdateTime >= lastModuleUpdateTime
+                    if (info.lastUpdateTime >= lastUpdateTime
                         && getVersionCode(context.packageName) == info.clientVersionCode
-                        && BuildConfig.VERSION_CODE == info.moduleVersionCode
-                        && BuildConfig.VERSION_NAME == info.moduleVersionName
+                        && info.moduleVersionCode == HOOK_INFO_SCHEMA_VERSION_CODE
+                        && info.moduleVersionName == HOOK_INFO_SCHEMA_VERSION_NAME
                         && info.generation >= getModuleGeneration(context)
                         && info.biliAccounts.getAccessKey.orNull != null
                     )
@@ -435,6 +435,9 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     }
 
     companion object {
+        // hookinfo 缓存结构版本：仅当模块内部映射结构变化时才需要 +1（普通模块升级可复用缓存）
+        private const val HOOK_INFO_SCHEMA_VERSION_CODE = 1
+        private const val HOOK_INFO_SCHEMA_VERSION_NAME = "1"
         @JvmStatic
         fun findRealClassloader(classloader: BaseDexClassLoader): BaseDexClassLoader {
             val serviceField = classloader.javaClass.findFirstFieldByExactTypeOrNull(
@@ -498,21 +501,13 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                 composeGuard = method { name = guardMethod.name }
             }
 
-            lastUpdateTime = max(
-                context.packageManager.getPackageInfo(
-                    AndroidAppHelper.currentPackageName(),
-                    0
-                ).lastUpdateTime,
-                runCatchingOrNull {
-                    context.packageManager.getPackageInfo(
-                        BuildConfig.APPLICATION_ID,
-                        0
-                    )
-                }?.lastUpdateTime ?: 0
-            )
+            lastUpdateTime = context.packageManager.getPackageInfo(
+                AndroidAppHelper.currentPackageName(),
+                0
+            ).lastUpdateTime
             clientVersionCode = getVersionCode(context.packageName)
-            moduleVersionCode = BuildConfig.VERSION_CODE
-            moduleVersionName = BuildConfig.VERSION_NAME
+            moduleVersionCode = HOOK_INFO_SCHEMA_VERSION_CODE
+            moduleVersionName = HOOK_INFO_SCHEMA_VERSION_NAME
             generation = getModuleGeneration(context)
             mapIds = mapIds {
                 val reg = Regex("^tv\\.danmaku\\.bili\\.[^.]*$")

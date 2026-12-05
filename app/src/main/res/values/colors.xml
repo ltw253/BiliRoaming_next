@@ -2,4 +2,22 @@
 <resources>
     <color name="ic_launcher_background">#fff</color>
     <color name="text_search_hint">#fa6496</color>
+
+    <!-- Material 3 color roles（浅色） -->
+    <color name="md3_primary">#6750A4</color>
+    <color name="md3_on_primary">#FFFFFF</color>
+    <color name="md3_primary_container">#EADDFF</color>
+    <color name="md3_on_primary_container">#21005D</color>
+    <color name="md3_secondary_container">#E8DEF8</color>
+    <color name="md3_on_secondary_container">#1D192B</color>
+    <color name="md3_surface">#FEF7FF</color>
+    <color name="md3_on_surface">#1D1B20</color>
+    <color name="md3_surface_container">#F3EDF7</color>
+    <color name="md3_surface_container_high">#ECE6F0</color>
+    <color name="md3_on_surface_variant">#49454F</color>
+    <color name="md3_outline_variant">#CAC4D0</color>
+    <color name="md3_warning_container">#FFF4E5</color>
+    <color name="md3_on_warning_container">#B26A00</color>
+    <color name="md3_error_container">#F9DEDC</color>
+    <color name="md3_on_error_container">#410E0B</color>
 </resources>
