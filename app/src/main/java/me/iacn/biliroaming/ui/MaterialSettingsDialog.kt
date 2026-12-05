@@ -98,7 +98,7 @@ class MaterialSettingsDialog private constructor(
         }
     }
 
-    private val theme = MaterialThemeHelper(context)
+    private val theme = MaterialThemeHelper(context, hostActivity)
     private val rows = ArrayList<RowBinding>()
     private val sections = ArrayList<SectionBinding>()
 
@@ -550,33 +550,20 @@ class MaterialSettingsDialog private constructor(
         }
 
         val sectionRows = ArrayList<RowBinding>(preferences.size)
-        // 同组选项共用一个卡片容器（只有组的外沿是圆角），行之间用 1dp 分割线；
-        // 不同组之间是独立卡片（整张卡片 24dp 圆角 + 组间距），形成 Gboard/KernelSU 的层次。
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = theme.rounded(safeSurfaceContainer(), theme.dp(24))
-            clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = theme.dp(12) }
-        }
+        // 参考 Gboard：同组每一项是独立小卡片（16dp 圆角、4dp 间距），
+        // 组与组之间用更大的间距（12dp）+ 分类标题分隔。
+        val cardViews = ArrayList<LinearLayout>(preferences.size)
         preferences.forEachIndexed { index, preference ->
             val row = buildRow(preference)
-            if (index > 0) {
-                card.addView(
-                    View(context).apply {
-                        setBackgroundColor(
-                            theme.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
-                        )
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, theme.dp(1)
-                        ).apply {
-                            marginStart = theme.dp(16)
-                            marginEnd = theme.dp(16)
-                        }
-                    }
-                )
+            val isLast = index == preferences.size - 1
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = theme.rounded(safeSurfaceContainer(), theme.dp(16))
+                clipToOutline = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = theme.dp(if (isLast) 12 else 4) }
             }
             card.addView(
                 row.content,
@@ -585,10 +572,11 @@ class MaterialSettingsDialog private constructor(
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
+            contentColumn.addView(card)
+            cardViews.add(card)
             sectionRows.add(row)
         }
-        contentColumn.addView(card)
-        sections.add(SectionBinding(headerView, listOf(card), sectionRows))
+        sections.add(SectionBinding(headerView, cardViews, sectionRows))
         rows.addAll(sectionRows)
     }
 

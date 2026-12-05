@@ -51,7 +51,7 @@ internal class MaterialDialogFactory(
         val dialog = Dialog(hostActivity, R.style.Theme_BiliRoaming_MaterialDialog)
         dialog.setCanceledOnTouchOutside(true)
         val context = dialog.context
-        val t = MaterialThemeHelper(context)
+        val t = MaterialThemeHelper(context, hostActivity)
         val windowWidthPx = screenMetrics(context).first - t.dp(48)
 
         dialog.window?.let { window ->

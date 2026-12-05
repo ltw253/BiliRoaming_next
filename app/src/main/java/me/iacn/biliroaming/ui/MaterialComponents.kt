@@ -172,9 +172,13 @@ internal class M3Switch(context: Context) : View(context) {
         trackRect.set(left, top, left + trackW, top + trackH)
         val radius = trackH / 2f
 
-        // track 底色：未选中透明/表面色，选中为主色
+        // track 底色：未选中为透明（只画描边），选中为主色
         trackPaint.style = Paint.Style.FILL
-        trackPaint.color = blend(trackOffColor, trackOnColor, fraction)
+        trackPaint.color = if (fraction <= 0.001f) {
+            trackOffColor
+        } else {
+            blend(trackOffColor, trackOnColor, fraction)
+        }
         canvas.drawRoundRect(trackRect, radius, radius, trackPaint)
 
         // 未选中描边
