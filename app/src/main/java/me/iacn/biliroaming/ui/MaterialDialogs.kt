@@ -348,7 +348,8 @@ internal class MaterialDialogFactory(
             this.value = progress.coerceIn(0, max)
             activeColor = primary(t)
             thumbColor = primary(t)
-            inactiveColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
+            inactiveColor = t.color(R.attr.mdColorSecondaryContainer, R.color.md3_secondary_container)
+            tickColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             layoutParams = LinearLayout.LayoutParams(0, t.dp(40), 1f)
                 .apply { marginEnd = t.dp(12) }
             onProgressChanged = { size, _ -> valueView.text = formatter(size) }

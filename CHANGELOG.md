@@ -11,7 +11,7 @@
 
 - **从图片取色**：`设置 → 从图片取色` 选择一张图片，自动提取主色作为主题色；`设置 → 主题颜色` 可切换「默认 / 从图片取色 / 自定义」。
 - **自定义主题颜色**：16 个预设色 + 十六进制输入，应用于按钮、开关、选中态、标题等。
-- **Material 3 组件化重做**：Roboto + M3 type scale、28dp 圆角 Card、M3 Switch（52x32/28dp thumb/对勾/动画）、M3 Slider（6dp track/state layer）、Filled/Text Button、Chip、扩展 FAB、Outlined 搜索框。
+- **Material 3 组件化重做**：Roboto + M3 type scale、28dp 圆角 Card、M3 Switch（未选中描边+✕、选中填充+✓）、M3 Slider（8dp track + 刻度圆点 + 竖向胶囊 thumb）、Filled/Text Button、Chip、扩展 FAB、Outlined 搜索框。
 - **Material Symbols 图标**：设置项/分类使用 24dp outlined 矢量图标；列表行统一前置图标。
 - **M3 动效**：设置页容器入场（scale/fade，emphasized decelerate）、行/按钮 state layer + ripple、开关/滑块动画。
 

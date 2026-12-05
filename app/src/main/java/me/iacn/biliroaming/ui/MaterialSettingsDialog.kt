@@ -649,16 +649,17 @@ class MaterialSettingsDialog private constructor(
         var chevronView: ImageView? = null
         if (preference is TwoStatePreference) {
             val widget = M3Switch(context).apply {
-                onColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
-                trackOffColor = theme.color(
-                    R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high
-                )
-                offThumbColor = theme.color(
+                trackOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                thumbOnColor = theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
+                iconOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                trackOffColor = android.graphics.Color.TRANSPARENT
+                trackOutlineColor = theme.color(
                     R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
                 )
-                trackOutlineColor = theme.color(
-                    R.attr.mdColorOutlineVariant, R.color.md3_outline_variant
+                thumbOffColor = theme.color(
+                    R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
                 )
+                iconOffColor = theme.color(R.attr.mdColorSurface, R.color.md3_surface)
                 isChecked = preference.isChecked
                 isClickable = false
                 isFocusable = false

@@ -89,10 +89,13 @@ internal class MaterialKeywordGroup(
                 }
             )
             val switcher = M3Switch(context).apply {
-                onColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
-                trackOffColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
-                offThumbColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
-                trackOutlineColor = t.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
+                trackOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                thumbOnColor = t.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
+                iconOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                trackOffColor = android.graphics.Color.TRANSPARENT
+                trackOutlineColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                thumbOffColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                iconOffColor = t.color(R.attr.mdColorSurface, R.color.md3_surface)
                 isChecked = false
                 isClickable = false
                 isFocusable = false
@@ -686,10 +689,13 @@ internal object MaterialFilterDialogs {
             }
         )
         val switcher = M3Switch(context).apply {
-            onColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
-            trackOffColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
-            offThumbColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
-            trackOutlineColor = t.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
+            trackOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            thumbOnColor = t.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
+            iconOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            trackOffColor = android.graphics.Color.TRANSPARENT
+            trackOutlineColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            thumbOffColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            iconOffColor = t.color(R.attr.mdColorSurface, R.color.md3_surface)
             isChecked = checked
             isClickable = false
             isFocusable = false
@@ -787,7 +793,8 @@ internal object MaterialFilterDialogs {
             this.value = initial.coerceIn(0, max)
             activeColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
             thumbColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
-            inactiveColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
+            inactiveColor = t.color(R.attr.mdColorSecondaryContainer, R.color.md3_secondary_container)
+            tickColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             layoutParams = LinearLayout.LayoutParams(0, t.dp(40), 1f)
                 .apply { marginEnd = t.dp(12) }
             onProgressChanged = { value, _ -> valueView.text = formatter(value) }

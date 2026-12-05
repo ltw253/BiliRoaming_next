@@ -19,13 +19,7 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 /**
- * Material 3 基础组件与排版辅助。
- *
- * 没有 AppCompat / Material 库可用，这里用 framework 自绘实现：
- * - M3 type scale（Roboto，display/headline/title/body/label）
- * - M3Switch（52x32 track + 28dp thumb + check 图标 + 动画）
- * - M3Slider（6dp track + 20dp thumb + state layer）
- * - M3 按钮 / 卡片 / Chip / Ripple / 动效曲线
+ * Material 3 基础组件与排版辅助（无 AppCompat / Material 库，framework 自绘）。
  */
 internal object M3 {
 
@@ -45,7 +39,6 @@ internal object M3 {
     const val LABEL_MEDIUM = 12f
     const val LABEL_SMALL = 11f
 
-    /** Roboto（Android 默认 sans-serif）；weight: 400 normal / 500 medium / 700 bold。 */
     fun typeface(weight: Int): Typeface = when (weight) {
         500 -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
         700 -> Typeface.create("sans-serif", Typeface.BOLD)
@@ -67,11 +60,9 @@ internal object M3 {
 
     // ------------------------------------------------------------ animation
 
-    /** M3 emphasized decelerate / standard easing。 */
     fun emphasizedDecelerate(): PathInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
     fun standard(): PathInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
 
-    /** 给容器 View 播放“共享轴/容器变换”入场动效。 */
     fun playEntrance(view: View) {
         view.alpha = 0f
         view.scaleX = 0.94f
@@ -93,46 +84,49 @@ internal object M3 {
                 setColor(Color.TRANSPARENT)
                 cornerRadius = radiusPx
             }
-        } else {
-            null
-        }
+        } else null
         val mask = if (radiusPx > 0f) {
             GradientDrawable().apply {
                 setColor(Color.WHITE)
                 cornerRadius = radiusPx
             }
-        } else {
-            null
-        }
+        } else null
         return RippleDrawable(ColorStateList.valueOf(color), content, mask)
     }
 }
 
-/** Material 3 Switch：52x32dp track，28dp thumb，选中时 thumb 上显示对勾。 */
+/**
+ * Material 3 Switch。
+ *
+ * 选中：浅色 track + 深色 thumb（带浅色 ✓）
+ * 未选中：描边 track + 灰色 thumb（带深色 ✕）
+ */
 internal class M3Switch(context: Context) : View(context) {
 
-    var onColor: Int = 0xFF6750A4.toInt()
-    var offThumbColor: Int = 0xFFCAC4D0.toInt()
-    var trackOffColor: Int = 0xFFE6E0E9.toInt()
+    var trackOnColor: Int = 0xFFD0BCFF.toInt()
+    var thumbOnColor: Int = 0xFF381E72.toInt()
+    var iconOnColor: Int = 0xFFD0BCFF.toInt()
+    var trackOffColor: Int = 0x00000000
     var trackOutlineColor: Int = 0xFF79747E.toInt()
+    var thumbOffColor: Int = 0xFF8E8E93.toInt()
+    var iconOffColor: Int = 0xFF2B2930.toInt()
+
+    var onCheckedChange: ((Boolean) -> Unit)? = null
     private var checkedState = false
     private var fraction = 0f
-
-    /** 用户点击开关时回调（代码 setChecked 不触发）。 */
-    var onCheckedChange: ((Boolean) -> Unit)? = null
     private var animator: ValueAnimator? = null
     private var pressedLayer = false
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(2f)
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
     private val trackRect = RectF()
-    private val checkPath = Path()
+    private val iconPath = Path()
 
     var isChecked: Boolean
         get() = checkedState
@@ -149,7 +143,7 @@ internal class M3Switch(context: Context) : View(context) {
             return
         }
         animator = ValueAnimator.ofFloat(fraction, target).apply {
-            duration = 200L
+            duration = 220L
             interpolator = M3.standard()
             addUpdateListener {
                 fraction = it.animatedValue as Float
@@ -159,8 +153,7 @@ internal class M3Switch(context: Context) : View(context) {
         }
     }
 
-    private fun dp(value: Float): Float =
-        value * resources.displayMetrics.density
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(
@@ -170,54 +163,64 @@ internal class M3Switch(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val h = height.toFloat()
         val w = width.toFloat()
-        val trackH = dp(32f)
+        val h = height.toFloat()
         val trackW = dp(52f)
+        val trackH = dp(32f)
         val left = (w - trackW) / 2f
         val top = (h - trackH) / 2f
         trackRect.set(left, top, left + trackW, top + trackH)
+        val radius = trackH / 2f
 
-        // track 颜色在选中/未选中之间插值
-        val trackColor = blend(trackOffColor, onColor, fraction)
+        // track 底色：未选中透明/表面色，选中为主色
         trackPaint.style = Paint.Style.FILL
-        trackPaint.color = trackColor
-        canvas.drawRoundRect(trackRect, trackH / 2f, trackH / 2f, trackPaint)
-        if (fraction < 0.5f) {
+        trackPaint.color = blend(trackOffColor, trackOnColor, fraction)
+        canvas.drawRoundRect(trackRect, radius, radius, trackPaint)
+
+        // 未选中描边
+        val outlineAlpha = (1f - fraction).coerceIn(0f, 1f)
+        if (outlineAlpha > 0.02f) {
             trackPaint.style = Paint.Style.STROKE
             trackPaint.strokeWidth = dp(2f)
-            trackPaint.color = trackOutlineColor
-            val inset = dp(1f)
+            trackPaint.color = withAlpha(trackOutlineColor, outlineAlpha)
             val r = RectF(trackRect)
-            r.inset(inset, inset)
+            r.inset(dp(1f), dp(1f))
             canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, trackPaint)
         }
 
-        // state layer
         if (pressedLayer) {
             trackPaint.style = Paint.Style.FILL
-            trackPaint.color = withAlpha(onColor, 0.12f)
-            canvas.drawRoundRect(trackRect, trackH / 2f, trackH / 2f, trackPaint)
+            trackPaint.color = withAlpha(trackOnColor, 0.12f)
+            canvas.drawRoundRect(trackRect, radius, radius, trackPaint)
         }
 
-        // thumb：未选中 16dp，选中 24dp
-        val thumbRadius = dp(8f) + (dp(4f) * fraction)
+        // thumb 24dp
+        val thumbRadius = dp(12f)
         val thumbCx = left + trackH / 2f + (trackW - trackH) * fraction
         val thumbCy = h / 2f
-        thumbPaint.color = blend(offThumbColor, onColor, fraction)
+        thumbPaint.color = blend(thumbOffColor, thumbOnColor, fraction)
         canvas.drawCircle(thumbCx, thumbCy, thumbRadius, thumbPaint)
 
-        // 选中时的对勾
-        if (fraction > 0.6f) {
-            checkPaint.alpha = ((fraction - 0.6f) / 0.4f * 255).toInt().coerceIn(0, 255)
-            checkPaint.color = Color.WHITE
-            val r = thumbRadius * 0.55f
-            checkPath.reset()
-            checkPath.moveTo(thumbCx - r * 0.9f, thumbCy)
-            checkPath.lineTo(thumbCx - r * 0.15f, thumbCy + r * 0.7f)
-            checkPath.lineTo(thumbCx + r, thumbCy - r * 0.75f)
-            canvas.drawPath(checkPath, checkPaint)
+        // 图标：✕ / ✓
+        iconPaint.color = blend(iconOffColor, iconOnColor, fraction)
+        iconPath.reset()
+        val r = thumbRadius * 0.42f
+        if (fraction < 0.5f) {
+            // ✕
+            val a = 1f - fraction * 2f
+            iconPaint.alpha = (a * 255).toInt().coerceIn(0, 255)
+            iconPath.moveTo(thumbCx - r, thumbCy - r)
+            iconPath.lineTo(thumbCx + r, thumbCy + r)
+            iconPath.moveTo(thumbCx + r, thumbCy - r)
+            iconPath.lineTo(thumbCx - r, thumbCy + r)
+        } else {
+            val a = (fraction - 0.5f) * 2f
+            iconPaint.alpha = (a * 255).toInt().coerceIn(0, 255)
+            iconPath.moveTo(thumbCx - r, thumbCy + r * 0.1f)
+            iconPath.lineTo(thumbCx - r * 0.2f, thumbCy + r)
+            iconPath.lineTo(thumbCx + r, thumbCy - r * 0.8f)
         }
+        canvas.drawPath(iconPath, iconPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -265,7 +268,12 @@ internal class M3Switch(context: Context) : View(context) {
     )
 }
 
-/** Material 3 Slider：6dp track，20dp thumb，支持拖动与 state layer。 */
+/**
+ * Material 3 / Gboard 风格 Slider：
+ * - 8dp 圆角 track：激活段为主色，未激活段为 surfaceContainerHighest；
+ * - 未激活段带圆点刻度；
+ * - thumb 为 6x30dp 竖向胶囊（主色）。
+ */
 internal class M3Slider(context: Context) : View(context) {
 
     var max: Int = 100
@@ -279,16 +287,17 @@ internal class M3Slider(context: Context) : View(context) {
             invalidate()
         }
 
-    var activeColor: Int = 0xFF6750A4.toInt()
-    var inactiveColor: Int = 0xFFE7E0EC.toInt()
-    var thumbColor: Int = 0xFF6750A4.toInt()
+    var activeColor: Int = 0xFFD0BCFF.toInt()
+    var inactiveColor: Int = 0xFF36343B.toInt()
+    var thumbColor: Int = 0xFFD0BCFF.toInt()
+    var tickColor: Int = 0xFF938F99.toInt()
+
     var onProgressChanged: ((Int, Boolean) -> Unit)? = null
     var onStartTracking: (() -> Unit)? = null
     var onStopTracking: (() -> Unit)? = null
 
     private var pressed = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var trackTop = 0f
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
 
@@ -305,22 +314,47 @@ internal class M3Slider(context: Context) : View(context) {
         val left = padding
         val right = width - padding
         val cy = h / 2f
-        trackTop = cy - dp(3f)
+        val trackH = dp(8f)
         val fraction = if (max == 0) 0f else value.toFloat() / max
         val thumbX = left + (right - left) * fraction
 
         paint.style = Paint.Style.FILL
-        paint.color = inactiveColor
-        canvas.drawRoundRect(left, trackTop, right, trackTop + dp(6f), dp(3f), dp(3f), paint)
-        paint.color = activeColor
-        canvas.drawRoundRect(left, trackTop, thumbX, trackTop + dp(6f), dp(3f), dp(3f), paint)
 
-        if (pressed) {
-            paint.color = Color.argb(31, Color.red(activeColor), Color.green(activeColor), Color.blue(activeColor))
-            canvas.drawCircle(thumbX, cy, dp(20f), paint)
+        // 未激活 track
+        paint.color = inactiveColor
+        canvas.drawRoundRect(left, cy - trackH / 2f, right, cy + trackH / 2f,
+            trackH / 2f, trackH / 2f, paint)
+
+        // 未激活段圆点刻度
+        paint.color = tickColor
+        val tickRadius = dp(1.6f)
+        for (tick in 0..4) {
+            val tx = left + (right - left) * (0.2f * tick)
+            if (tx > thumbX + dp(8f)) {
+                canvas.drawCircle(tx, cy, tickRadius, paint)
+            }
         }
-        paint.color = thumbColor
-        canvas.drawCircle(thumbX, cy, dp(10f), paint)
+
+        // 激活 track
+        paint.color = activeColor
+        canvas.drawRoundRect(left, cy - trackH / 2f, thumbX, cy + trackH / 2f,
+            trackH / 2f, trackH / 2f, paint)
+
+        // pressed state layer
+        if (pressed) {
+            paint.color = withAlpha(activeColor, 0.12f)
+            canvas.drawCircle(thumbX, cy, dp(22f), paint)
+        }
+
+        // thumb：竖向胶囊 6x30
+        paint.color = activeColor
+        val thumbW = dp(6f)
+        val thumbH = dp(30f)
+        canvas.drawRoundRect(
+            thumbX - thumbW / 2f, cy - thumbH / 2f,
+            thumbX + thumbW / 2f, cy + thumbH / 2f,
+            thumbW / 2f, thumbW / 2f, paint
+        )
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -366,4 +400,8 @@ internal class M3Slider(context: Context) : View(context) {
         super.performClick()
         return true
     }
+
+    private fun withAlpha(color: Int, alpha: Float): Int = Color.argb(
+        (alpha * 255).toInt(), Color.red(color), Color.green(color), Color.blue(color)
+    )
 }
