@@ -323,7 +323,7 @@ class MainActivity : Activity() {
         }
         if (iconRes != 0) {
             outer.addView(ImageView(this).apply {
-                setImageResource(iconRes)
+                setImageDrawable(theme.drawable(iconRes))
                 imageTintList = ColorStateList.valueOf(
                     theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
                 )
@@ -380,7 +380,7 @@ class MainActivity : Activity() {
             )
         }
         container.addView(ImageView(this).apply {
-            setImageResource(iconRes)
+            setImageDrawable(theme.drawable(iconRes))
             imageTintList = ColorStateList.valueOf(
                 theme.color(R.attr.mdColorOnPrimaryContainer, R.color.md3_on_primary_container)
             )
@@ -411,7 +411,7 @@ class MainActivity : Activity() {
         }
         if (iconRes != 0) {
             container.addView(ImageView(this).apply {
-                setImageResource(iconRes)
+                setImageDrawable(theme.drawable(iconRes))
                 imageTintList = ColorStateList.valueOf(
                     theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
                 )

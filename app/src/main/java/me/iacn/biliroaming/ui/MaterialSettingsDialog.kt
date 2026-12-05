@@ -228,7 +228,7 @@ class MaterialSettingsDialog private constructor(
         titleColumn.addView(title)
 
         val close = ImageView(context).apply {
-            setImageResource(R.drawable.ic_md3_close)
+            setImageDrawable(theme.drawable(R.drawable.ic_md3_close))
             imageTintList = ColorStateList.valueOf(
                 theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             )
@@ -267,7 +267,7 @@ class MaterialSettingsDialog private constructor(
         }
 
         val searchIcon = ImageView(context).apply {
-            setImageResource(R.drawable.ic_md3_search)
+            setImageDrawable(theme.drawable(R.drawable.ic_md3_search))
             imageTintList = ColorStateList.valueOf(
                 theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             )
@@ -276,7 +276,7 @@ class MaterialSettingsDialog private constructor(
         }
 
         val clearButton = ImageView(context).apply {
-            setImageResource(R.drawable.ic_md3_close)
+            setImageDrawable(theme.drawable(R.drawable.ic_md3_close))
             imageTintList = ColorStateList.valueOf(
                 theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             )
@@ -518,7 +518,7 @@ class MaterialSettingsDialog private constructor(
                 if (iconRes != 0) {
                     addView(
                         ImageView(context).apply {
-                            setImageResource(iconRes)
+                            setImageDrawable(theme.drawable(iconRes))
                             imageTintList = ColorStateList.valueOf(
                                 theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
                             )
@@ -647,7 +647,7 @@ class MaterialSettingsDialog private constructor(
         var iconView: ImageView? = null
         if (leadingIconRes != 0) {
             val icon = ImageView(context).apply {
-                setImageResource(leadingIconRes)
+                setImageDrawable(theme.drawable(leadingIconRes))
                 imageTintList = ColorStateList.valueOf(summaryColor)
                 layoutParams = LinearLayout.LayoutParams(theme.dp(24), theme.dp(24))
                     .apply { marginEnd = theme.dp(16) }
@@ -681,7 +681,7 @@ class MaterialSettingsDialog private constructor(
             switchView = widget
         } else {
             val widget = ImageView(context).apply {
-                setImageResource(R.drawable.ic_md3_chevron_right)
+                setImageDrawable(theme.drawable(R.drawable.ic_md3_chevron_right))
                 imageTintList = ColorStateList.valueOf(summaryColor)
                 layoutParams = LinearLayout.LayoutParams(theme.dp(20), theme.dp(20))
                     .apply { marginStart = theme.dp(8) }
@@ -1077,7 +1077,7 @@ class MaterialSettingsDialog private constructor(
             row.summaryView.visibility = if (summary.isEmpty()) View.GONE else View.VISIBLE
             row.iconView?.let { icon ->
                 val res = rowIconRes(preference.key.orEmpty())
-                if (res != 0) icon.setImageResource(res)
+                if (res != 0) icon.setImageDrawable(theme.drawable(res))
                 icon.imageTintList = ColorStateList.valueOf(
                     theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
                 )

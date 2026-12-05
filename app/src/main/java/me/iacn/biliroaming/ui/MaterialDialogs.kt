@@ -569,7 +569,7 @@ internal class MaterialDialogFactory(
                 cornerRadius = t.dp(4).toFloat()
                 setColor(primary(t))
             }
-            view.setImageResource(R.drawable.ic_md3_check)
+            view.setImageDrawable(t.drawable(R.drawable.ic_md3_check))
             view.imageTintList = ColorStateList.valueOf(
                 t.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
             )

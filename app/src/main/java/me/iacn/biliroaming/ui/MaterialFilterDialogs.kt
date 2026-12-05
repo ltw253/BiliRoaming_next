@@ -251,7 +251,7 @@ internal class MaterialKeywordGroup(
         row.addView(textColumn)
         row.addView(
             ImageView(context).apply {
-                setImageResource(R.drawable.ic_md3_close)
+                setImageDrawable(t.drawable(R.drawable.ic_md3_close))
                 imageTintList = android.content.res.ColorStateList.valueOf(
                     t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
                 )

@@ -205,6 +205,11 @@ internal class MaterialThemeHelper(
         else XposedInit.moduleRes.getString(id, *args)
     }.getOrNull()
 
+    /** 读取模块 drawable：宿主进程走 moduleRes，模块 App 进程走自身资源。 */
+    fun drawable(id: Int): android.graphics.drawable.Drawable? =
+        runCatching { XposedInit.moduleRes.getDrawable(id, null) }.getOrNull()
+            ?: runCatching { context.getDrawable(id) }.getOrNull()
+
     fun dp(value: Int): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
