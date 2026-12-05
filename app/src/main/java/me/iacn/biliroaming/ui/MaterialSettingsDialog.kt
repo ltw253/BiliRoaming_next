@@ -550,20 +550,33 @@ class MaterialSettingsDialog private constructor(
         }
 
         val sectionRows = ArrayList<RowBinding>(preferences.size)
-        // 参考 Gboard：同组每一项是独立小卡片（16dp 圆角、4dp 间距），
-        // 组与组之间用更大的间距（12dp）+ 分类标题分隔。
-        val cardViews = ArrayList<LinearLayout>(preferences.size)
+        // 参考 Gboard：同组共用一张 24dp 圆角卡片，行之间用 1dp 横线分割；
+        // 组与组之间是独立卡片，靠分类标题 + 间距区分。
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = theme.rounded(theme.cardColor(), theme.dp(24))
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = theme.dp(12) }
+        }
         preferences.forEachIndexed { index, preference ->
             val row = buildRow(preference)
-            val isLast = index == preferences.size - 1
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = theme.rounded(theme.cardColor(), theme.dp(24))
-                clipToOutline = true
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = theme.dp(if (isLast) 12 else 6) }
+            if (index > 0) {
+                card.addView(
+                    View(context).apply {
+                        setBackgroundColor(
+                            theme.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
+                        )
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, theme.dp(1)
+                        ).apply {
+                            marginStart = theme.dp(16)
+                            marginEnd = theme.dp(16)
+                        }
+                    }
+                )
             }
             card.addView(
                 row.content,
@@ -572,11 +585,10 @@ class MaterialSettingsDialog private constructor(
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
-            contentColumn.addView(card)
-            cardViews.add(card)
             sectionRows.add(row)
         }
-        sections.add(SectionBinding(headerView, cardViews, sectionRows))
+        contentColumn.addView(card)
+        sections.add(SectionBinding(headerView, listOf(card), sectionRows))
         rows.addAll(sectionRows)
     }
 
@@ -649,9 +661,9 @@ class MaterialSettingsDialog private constructor(
         var chevronView: ImageView? = null
         if (preference is TwoStatePreference) {
             val widget = M3Switch(context).apply {
-                trackOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
-                thumbOnColor = theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
-                iconOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                trackOnColor = theme.switchOnTrack()
+                thumbOnColor = theme.switchOnThumb()
+                iconOnColor = theme.switchOnIcon()
                 trackOffColor = android.graphics.Color.TRANSPARENT
                 trackOutlineColor = theme.switchOffOutline()
                 thumbOffColor = theme.switchOffThumb()

@@ -424,9 +424,9 @@ class MainActivity : Activity() {
         })
         container.addView(texts)
         val switch = M3Switch(this).apply {
-            trackOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
-            thumbOnColor = theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
-            iconOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            trackOnColor = theme.switchOnTrack()
+            thumbOnColor = theme.switchOnThumb()
+            iconOnColor = theme.switchOnIcon()
             trackOffColor = android.graphics.Color.TRANSPARENT
             trackOutlineColor = theme.switchOffOutline()
             thumbOffColor = theme.switchOffThumb()

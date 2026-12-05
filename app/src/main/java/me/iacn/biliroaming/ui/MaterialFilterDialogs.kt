@@ -89,9 +89,9 @@ internal class MaterialKeywordGroup(
                 }
             )
             val switcher = M3Switch(context).apply {
-                trackOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
-                thumbOnColor = t.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
-                iconOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                trackOnColor = t.switchOnTrack()
+                thumbOnColor = t.switchOnThumb()
+                iconOnColor = t.switchOnIcon()
                 trackOffColor = android.graphics.Color.TRANSPARENT
                 trackOutlineColor = t.switchOffOutline()
                 thumbOffColor = t.switchOffThumb()
@@ -689,9 +689,9 @@ internal object MaterialFilterDialogs {
             }
         )
         val switcher = M3Switch(context).apply {
-            trackOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
-            thumbOnColor = t.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
-            iconOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            trackOnColor = t.switchOnTrack()
+            thumbOnColor = t.switchOnThumb()
+            iconOnColor = t.switchOnIcon()
             trackOffColor = android.graphics.Color.TRANSPARENT
             trackOutlineColor = t.switchOffOutline()
             thumbOffColor = t.switchOffThumb()
