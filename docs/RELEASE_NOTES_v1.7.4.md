@@ -36,6 +36,23 @@
 - 作者列表移除「（适配新版）」后缀。
 - 应用内更新检查适配本仓库 Release 的 `v` 前缀标签。
 
+## 界面预览
+
+<table>
+<tr>
+<td><img src="https://github.com/ltw253/BiliRoaming_next/blob/main/imgs/ui_1.7.4_settings.jpg?raw=true" width="230" /></td>
+<td><img src="https://github.com/ltw253/BiliRoaming_next/blob/main/imgs/ui_1.7.4_palette.jpg?raw=true" width="230" /></td>
+<td><img src="https://github.com/ltw253/BiliRoaming_next/blob/main/imgs/ui_1.7.4_module_dark.jpg?raw=true" width="230" /></td>
+<td><img src="https://github.com/ltw253/BiliRoaming_next/blob/main/imgs/ui_1.7.4_module_light.jpg?raw=true" width="230" /></td>
+</tr>
+<tr>
+<td align="center">设置页（暗色）</td>
+<td align="center">HSV 调色板</td>
+<td align="center">模块 App（暗色）</td>
+<td align="center">模块 App（日间）</td>
+</tr>
+</table>
+
 ## 注意
 
 - 1.7.3 起使用新签名证书，从 1.7.2 及更早版本升级请**先卸载旧模块**。

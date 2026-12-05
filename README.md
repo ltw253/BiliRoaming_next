@@ -29,9 +29,26 @@
 
 > 免 root 版与官方版签名不同，安装前请先卸载官方哔哩哔哩或旧版整合包，否则会提示签名冲突。
 
+## 界面预览
+
+<table>
+<tr>
+<td><img src="imgs/ui_1.7.4_settings.jpg" width="230" /></td>
+<td><img src="imgs/ui_1.7.4_palette.jpg" width="230" /></td>
+<td><img src="imgs/ui_1.7.4_module_dark.jpg" width="230" /></td>
+<td><img src="imgs/ui_1.7.4_module_light.jpg" width="230" /></td>
+</tr>
+<tr>
+<td align="center">设置页（暗色）</td>
+<td align="center">HSV 调色板</td>
+<td align="center">模块 App（暗色）</td>
+<td align="center">模块 App（日间）</td>
+</tr>
+</table>
+
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)；最新版本 1.7.3 的详细说明见 [RELEASE_NOTES_v1.7.3.md](docs/RELEASE_NOTES_v1.7.3.md)。
+见 [CHANGELOG.md](CHANGELOG.md)；最新版本 1.7.4 的详细说明见 [RELEASE_NOTES_v1.7.4.md](docs/RELEASE_NOTES_v1.7.4.md)。
 
 最近一次性能优化（同一设备实测中位数）：
 
