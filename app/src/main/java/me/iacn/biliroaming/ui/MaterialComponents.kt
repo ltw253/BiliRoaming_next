@@ -279,8 +279,25 @@ internal class M3Slider(context: Context) : View(context) {
     var max: Int = 100
         set(value) {
             field = value.coerceAtLeast(1)
+            updateTicks()
             invalidate()
         }
+
+    /** 最小步长（1 表示整数步）。 */
+    var step: Int = 1
+        set(value) {
+            field = value.coerceAtLeast(1)
+            updateTicks()
+            invalidate()
+        }
+
+    /** 离散刻度数：0 表示连续滑条（不画点），>0 表示只能落在刻度上。 */
+    private var tickCount = 0
+
+    private fun updateTicks() {
+        val count = max / step
+        tickCount = if (step > 1 || count <= 8) count else 0
+    }
     var value: Int = 0
         set(value) {
             field = value.coerceIn(0, max)
@@ -325,13 +342,15 @@ internal class M3Slider(context: Context) : View(context) {
         canvas.drawRoundRect(left, cy - trackH / 2f, right, cy + trackH / 2f,
             trackH / 2f, trackH / 2f, paint)
 
-        // 未激活段圆点刻度
-        paint.color = tickColor
-        val tickRadius = dp(1.6f)
-        for (tick in 0..4) {
-            val tx = left + (right - left) * (0.2f * tick)
-            if (tx > thumbX + dp(8f)) {
-                canvas.drawCircle(tx, cy, tickRadius, paint)
+        // 离散刻度：只有步长较大（可选值少）时才画点，并限制只能落在刻度上
+        if (tickCount > 1) {
+            paint.color = tickColor
+            val tickRadius = dp(2f)
+            for (i in 1 until tickCount) {
+                val tx = left + (right - left) * (i.toFloat() / tickCount)
+                if (tx > thumbX + dp(10f)) {
+                    canvas.drawCircle(tx, cy, tickRadius, paint)
+                }
             }
         }
 
@@ -388,7 +407,10 @@ internal class M3Slider(context: Context) : View(context) {
         val left = padding
         val right = width - padding
         if (right <= left) return
-        val fraction = ((x - left) / (right - left)).coerceIn(0f, 1f)
+        var fraction = ((x - left) / (right - left)).coerceIn(0f, 1f)
+        if (tickCount > 1) {
+            fraction = (fraction * tickCount).roundToInt().toFloat() / tickCount
+        }
         val newValue = (fraction * max).roundToInt().coerceIn(0, max)
         if (newValue != value) {
             value = newValue

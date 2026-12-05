@@ -129,7 +129,7 @@ class MaterialSettingsDialog private constructor(
 
     private fun configureWindow() {
         val window = window ?: return
-        val surface = theme.color(R.attr.mdColorSurface, R.color.md3_surface)
+        val surface = safeSurface()
         window.setLayout(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT
@@ -193,7 +193,7 @@ class MaterialSettingsDialog private constructor(
     private fun buildRootView(): View {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(theme.color(R.attr.mdColorSurface, R.color.md3_surface))
+            setBackgroundColor(safeSurface())
         }
         root.addView(buildHeader())
         root.addView(buildSearchBar())
@@ -387,7 +387,7 @@ class MaterialSettingsDialog private constructor(
             orientation = LinearLayout.VERTICAL
             setPadding(theme.dp(16), 0, theme.dp(16),
                 theme.dp(16) + systemBarHeight("navigation_bar_height"))
-            setBackgroundColor(theme.color(R.attr.mdColorSurface, R.color.md3_surface))
+            setBackgroundColor(safeSurface())
         }
         footer.addView(
             View(context).apply {
@@ -549,23 +549,20 @@ class MaterialSettingsDialog private constructor(
             )
         }
 
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = theme.rounded(
-                theme.color(R.attr.mdColorSurfaceContainer, R.color.md3_surface_container),
-                theme.dp(28)
-            )
-            elevation = theme.dp(1).toFloat()
-            clipToOutline = true
-            setPadding(0, theme.dp(4), 0, theme.dp(4))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = theme.dp(12) }
-        }
         val sectionRows = ArrayList<RowBinding>(preferences.size)
+        val cardViews = ArrayList<LinearLayout>(preferences.size)
         preferences.forEach { preference ->
             val row = buildRow(preference)
+            // M3：每个选项是独立卡片
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = theme.rounded(safeSurfaceContainer(), theme.dp(20))
+                clipToOutline = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = theme.dp(8) }
+            }
             card.addView(
                 row.content,
                 LinearLayout.LayoutParams(
@@ -573,10 +570,11 @@ class MaterialSettingsDialog private constructor(
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
+            contentColumn.addView(card)
+            cardViews.add(card)
             sectionRows.add(row)
         }
-        contentColumn.addView(card)
-        sections.add(SectionBinding(headerView, card, sectionRows))
+        sections.add(SectionBinding(headerView, cardViews, sectionRows))
         rows.addAll(sectionRows)
     }
 
@@ -1116,7 +1114,9 @@ class MaterialSettingsDialog private constructor(
                 if (matched) sectionVisible = true
             }
             section.headerView?.visibility = if (sectionVisible) View.VISIBLE else View.GONE
-            section.cardView.visibility = if (sectionVisible) View.VISIBLE else View.GONE
+            section.cardViews.forEach {
+                it.visibility = if (sectionVisible) View.VISIBLE else View.GONE
+            }
             if (sectionVisible) anyVisible = true
         }
         emptyView.visibility = if (anyVisible) View.GONE else View.VISIBLE
@@ -1173,9 +1173,31 @@ class MaterialSettingsDialog private constructor(
 
     private class SectionBinding(
         val headerView: View?,
-        val cardView: LinearLayout,
+        val cardViews: List<LinearLayout>,
         val rows: List<RowBinding>,
     )
+
+    /** 页面底色：解析失败时按深浅色回退。 */
+    private fun safeSurface(): Int {
+        val resolved = theme.color(R.attr.mdColorSurface, R.color.md3_surface)
+        if (resolved != 0 && android.graphics.Color.alpha(resolved) != 0) return resolved
+        val night = (context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return if (night) 0xFF141218.toInt() else 0xFFFEF7FF.toInt()
+    }
+
+    /** 卡片容器色：解析失败时按深浅色回退，避免切换主题后出现白/透明卡片。 */
+    private fun safeSurfaceContainer(): Int {
+        val resolved = theme.color(
+            R.attr.mdColorSurfaceContainer, R.color.md3_surface_container
+        )
+        if (resolved != 0 && android.graphics.Color.alpha(resolved) != 0) return resolved
+        val night = (context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return if (night) 0xFF211F26.toInt() else 0xFFF3EDF7.toInt()
+    }
 
     private fun sectionIconRes(title: String): Int = when {
         title.contains("解锁") || title.contains("降级") -> R.drawable.ic_m3_lock
