@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.AndroidAppHelper
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Resources
 import android.content.pm.PackageManager.GET_META_DATA
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,6 +18,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.google.protobuf.GeneratedMessageLite
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.Constant
+import me.iacn.biliroaming.R
 import me.iacn.biliroaming.XposedInit
 import org.json.JSONArray
 import org.json.JSONObject
@@ -476,8 +478,24 @@ fun Context.inflateLayout(
     attachToRoot: Boolean = root != null
 ): View = LayoutInflater.from(this).inflate(resource, root, attachToRoot)
 
+private val moduleAssetsLock = Any()
+
+/**
+ * 把模块 APK 的资源合入宿主 Resources（模块 theme/color/drawable 依赖它）。
+ *
+ * 每次先检查目标 Resources 能否解析模块样式：能解析就直接返回，避免重复
+ * addAssetPath 造成资源随机 NotFound（快速打开设置闪退的根因）；不能解析才注入。
+ */
 fun Context.addModuleAssets() {
-    resources.assets.callMethod("addAssetPath", XposedInit.modulePath)
+    synchronized(moduleAssetsLock) {
+        val resolved = runCatching {
+            resources.getResourceName(R.style.Theme_BiliRoaming_MaterialDialog)
+        }.isSuccess
+        if (resolved) return
+        runCatching {
+            resources.assets.callMethod("addAssetPath", XposedInit.modulePath)
+        }.onFailure { Log.e("addModuleAssets 失败 $it") }
+    }
 }
 
 @OptIn(ExperimentalStdlibApi::class)

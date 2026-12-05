@@ -241,7 +241,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             val url = URL(XposedInit.moduleRes.getString(R.string.version_url))
             scope.launch {
                 val result = fetchJson(url) ?: return@launch
-                val newestVer = result.optString("name")
+                val newestVer = result.optString("tag_name").removePrefix("v").ifEmpty { result.optString("name").removePrefix("v") }
                 val versionName = BuildConfig.VERSION_NAME
                 if (newestVer.isNotEmpty() && versionName != newestVer) {
                     searchItems.forEach { it.restore() }
@@ -250,7 +250,10 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                         Preference(activity).apply {
                             key = "update"
                             title = XposedInit.moduleRes.getString(R.string.update_title)
-                            summary = result.optString("body").substringAfterLast("更新日志\r\n")
+                            summary = result.optString("body").lineSequence()
+                                .firstOrNull { it.isNotBlank() }
+                                ?.trimStart('#', ' ')
+                                .orEmpty()
                                 .ifEmpty { XposedInit.moduleRes.getString(R.string.update_summary) }
                             onPreferenceClickListener = this@PrefsFragment
                             order = 1

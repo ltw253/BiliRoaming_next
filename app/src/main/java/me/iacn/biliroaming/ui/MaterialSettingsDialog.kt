@@ -106,7 +106,7 @@ class MaterialSettingsDialog private constructor(
         setContentView(buildRootView())
         renderPreferences()
         // checkUpdate() 可能在几分钟后才往「关于」里插入“更新”项，延迟刷新一次
-        window?.decorView?.postDelayed({ refresh() }, 2000L)
+        window?.decorView?.postDelayed({ runCatching { refresh() }.onFailure { Log.e("MaterialSettingsDialog: refresh 失败 $it") } }, 2000L)
     }
 
     // ---------------------------------------------------------------- window
@@ -608,6 +608,7 @@ class MaterialSettingsDialog private constructor(
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = theme.dp(8) }
             }
+            theme.tintSwitch(widget)
             content.addView(widget)
             switchView = widget
         } else {
@@ -659,7 +660,7 @@ class MaterialSettingsDialog private constructor(
             return
         }
         refresh()
-        rowView.postDelayed({ refresh() }, 350L)
+        rowView.postDelayed({ runCatching { refresh() }.onFailure { Log.e("MaterialSettingsDialog: refresh 失败 $it") } }, 350L)
     }
 
     /** ListPreference：Material 单选对话框，按原逻辑回调 OnPreferenceChangeListener 并写回 value。 */

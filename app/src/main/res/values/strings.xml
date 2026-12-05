@@ -397,4 +397,10 @@
     <string name="material_filter_save">保存</string>
     <string name="material_filter_level_off">关闭</string>
     <string name="material_filter_switch_section">过滤开关</string>
+    <string name="theme_color_mode_title">主题颜色</string>
+    <string name="theme_color_mode_summary">跟随系统（Material You）/ 默认 / 自定义颜色</string>
+    <string name="theme_custom_color_title">自定义主题颜色</string>
+    <string name="theme_custom_color_summary">点击选择基色，应用于按钮、开关、选中态等</string>
+    <string name="theme_custom_color_dialog_title">选择主题颜色</string>
+    <string name="theme_custom_color_hex_hint">输入颜色值，如 #6750A4</string>
 </resources>

@@ -79,8 +79,11 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
         instance.mainActivityClass?.hookAfterMethod("onResume") { param ->
             val activity = param.thisObject as? Activity ?: return@hookAfterMethod
-            if (startSetting) {
+            // 冷启动时由 splash 捕获标记；部分机型/场景 splash 不会创建，
+            // 这里再检查主 Activity 的 Intent，保证从模块 App 跳转一定能打开设置。
+            if (startSetting || activity.intent?.hasExtra(START_SETTING_KEY) == true) {
                 startSetting = false
+                activity.intent?.removeExtra(START_SETTING_KEY)
                 SettingDialog.show(activity)
             }
             // 底部「我的」标签长按入口：原先在同一个 onResume 上又单独挂了一个 hook（报告 D-08），

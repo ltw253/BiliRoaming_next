@@ -94,6 +94,7 @@ internal class MaterialKeywordGroup(
                 isFocusable = false
                 isSaveEnabled = false
             }
+            t.tintSwitch(switcher)
             regexSwitch = switcher
             header.addView(switcher)
             header.setOnClickListener {
@@ -688,6 +689,7 @@ internal object MaterialFilterDialogs {
             isFocusable = false
             isSaveEnabled = false
         }
+        t.tintSwitch(switcher)
         row.addView(switcher)
         row.setOnClickListener { switcher.isChecked = !switcher.isChecked }
         card.addView(row)
