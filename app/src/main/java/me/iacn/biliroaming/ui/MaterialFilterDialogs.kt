@@ -93,9 +93,9 @@ internal class MaterialKeywordGroup(
                 thumbOnColor = t.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
                 iconOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
                 trackOffColor = android.graphics.Color.TRANSPARENT
-                trackOutlineColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
-                thumbOffColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
-                iconOffColor = t.color(R.attr.mdColorSurface, R.color.md3_surface)
+                trackOutlineColor = t.switchOffOutline()
+                thumbOffColor = t.switchOffThumb()
+                iconOffColor = t.switchOffIcon()
                 isChecked = false
                 isClickable = false
                 isFocusable = false
@@ -693,9 +693,9 @@ internal object MaterialFilterDialogs {
             thumbOnColor = t.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
             iconOnColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
             trackOffColor = android.graphics.Color.TRANSPARENT
-            trackOutlineColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
-            thumbOffColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
-            iconOffColor = t.color(R.attr.mdColorSurface, R.color.md3_surface)
+            trackOutlineColor = t.switchOffOutline()
+            thumbOffColor = t.switchOffThumb()
+            iconOffColor = t.switchOffIcon()
             isChecked = checked
             isClickable = false
             isFocusable = false

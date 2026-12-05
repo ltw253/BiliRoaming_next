@@ -156,6 +156,14 @@ internal class MaterialThemeHelper(
         }
     }
 
+    /** 卡片色：深色用 surfaceContainerHigh（比背景亮一档），浅色用纯白卡片。 */
+    fun cardColor(): Int = if (isNight) palette().surfaceContainerHigh else 0xFFFFFFFF.toInt()
+
+    /** 关闭态开关：thumb / 描边 / 图标（参考 Gboard：灰底、深色描边、深色图标）。 */
+    fun switchOffThumb(): Int = if (isNight) 0xFF8E8A94.toInt() else 0xFF6E6A73.toInt()
+    fun switchOffOutline(): Int = if (isNight) 0xFF8B8792.toInt() else 0xFF5A5660.toInt()
+    fun switchOffIcon(): Int = if (isNight) 0xFF141218.toInt() else 0xFFFFFFFF.toInt()
+
     private fun dynamicColor(attr: Int): Int? {
         val mode = themeMode()
         val base = when (mode) {

@@ -558,12 +558,12 @@ class MaterialSettingsDialog private constructor(
             val isLast = index == preferences.size - 1
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = theme.rounded(safeSurfaceContainer(), theme.dp(16))
+                background = theme.rounded(theme.cardColor(), theme.dp(24))
                 clipToOutline = true
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = theme.dp(if (isLast) 12 else 4) }
+                ).apply { bottomMargin = theme.dp(if (isLast) 12 else 6) }
             }
             card.addView(
                 row.content,
@@ -591,7 +591,7 @@ class MaterialSettingsDialog private constructor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(theme.dp(16), theme.dp(14), theme.dp(16), theme.dp(14))
-            minimumHeight = theme.dp(72)
+            minimumHeight = theme.dp(76)
             isClickable = true
             isFocusable = true
             alpha = if (enabled) 1f else DISABLED_ALPHA
@@ -653,13 +653,9 @@ class MaterialSettingsDialog private constructor(
                 thumbOnColor = theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
                 iconOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
                 trackOffColor = android.graphics.Color.TRANSPARENT
-                trackOutlineColor = theme.color(
-                    R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
-                )
-                thumbOffColor = theme.color(
-                    R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
-                )
-                iconOffColor = theme.color(R.attr.mdColorSurface, R.color.md3_surface)
+                trackOutlineColor = theme.switchOffOutline()
+                thumbOffColor = theme.switchOffThumb()
+                iconOffColor = theme.switchOffIcon()
                 isChecked = preference.isChecked
                 isClickable = false
                 isFocusable = false

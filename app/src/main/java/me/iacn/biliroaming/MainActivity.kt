@@ -276,9 +276,7 @@ class MainActivity : Activity() {
 
     private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = theme.rounded(
-            theme.color(R.attr.mdColorSurfaceContainer, R.color.md3_surface_container), dp(28)
-        )
+        background = theme.rounded(theme.cardColor(), dp(24))
         setPadding(dp(4), dp(4), dp(4), dp(4))
     }
 
@@ -430,13 +428,9 @@ class MainActivity : Activity() {
             thumbOnColor = theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
             iconOnColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
             trackOffColor = android.graphics.Color.TRANSPARENT
-            trackOutlineColor = theme.color(
-                R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
-            )
-            thumbOffColor = theme.color(
-                R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
-            )
-            iconOffColor = theme.color(R.attr.mdColorSurface, R.color.md3_surface)
+            trackOutlineColor = theme.switchOffOutline()
+            thumbOffColor = theme.switchOffThumb()
+            iconOffColor = theme.switchOffIcon()
             isChecked = checked
             onCheckedChange = { onChanged(it) }
             layoutParams = LinearLayout.LayoutParams(dp(52), dp(32))
