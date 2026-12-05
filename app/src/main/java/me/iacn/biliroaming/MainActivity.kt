@@ -28,6 +28,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import me.iacn.biliroaming.hook.SettingHook
+import me.iacn.biliroaming.ui.M3
+import me.iacn.biliroaming.ui.M3Switch
 import me.iacn.biliroaming.ui.MaterialThemeHelper
 import me.iacn.biliroaming.utils.fetchJson
 import org.json.JSONObject
@@ -133,6 +135,21 @@ class MainActivity : Activity() {
 
         column.addView(sectionTitle("关于"))
         column.addView(buildAboutCard())
+        column.addView(space(20))
+        column.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                addView(extendedFab(
+                    getString(R.string.setting_title),
+                    R.drawable.ic_m3_settings_filled
+                ) { openModuleSetting() })
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
         column.addView(space(24))
 
         column.addView(TextView(this).apply {
@@ -168,13 +185,12 @@ class MainActivity : Activity() {
         }
         texts.addView(TextView(this).apply {
             text = getString(R.string.app_name) + "（漫游模块）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            typeface = theme.mediumTypeface()
+            M3.style(this, M3.HEADLINE_SMALL, weight = 400)
             setTextColor(theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface))
         })
         versionSummary = TextView(this).apply {
             text = "版本 ${BuildConfig.VERSION_NAME}"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            M3.style(this, M3.BODY_MEDIUM, weight = 400)
             setTextColor(theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant))
             setPadding(0, dp(4), 0, 0)
         }
@@ -199,34 +215,33 @@ class MainActivity : Activity() {
 
     private fun sectionTitle(title: String): View = TextView(this).apply {
         text = title
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        setTextColor(theme.color(R.attr.mdColorPrimary, R.color.md3_primary))
-        letterSpacing = 0.05f
+        M3.style(
+            this, M3.LABEL_LARGE, weight = 500, letterSpacing = 0.05f,
+            color = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+        )
         setPadding(dp(8), dp(20), dp(8), dp(8))
-        typeface = theme.mediumTypeface()
     }
 
     private fun buildUsageCard(): View {
         val card = cardContainer()
         card.addView(row(
             getString(R.string.feature_title),
-            getString(R.string.feature_summary)
+            getString(R.string.feature_summary),
+            R.drawable.ic_m3_info
         ) { showMessage(getString(R.string.feature_title), getString(R.string.feature_dialog)) })
         card.addView(divider())
-        card.addView(row(
-            getString(R.string.setting_title),
-            getString(R.string.setting_summary)
-        ) { openModuleSetting() })
         card.addView(divider())
         card.addView(switchRow(
             getString(R.string.hide_icon_title),
             getString(R.string.hide_icon_summary),
-            isIconHidden()
+            isIconHidden(),
+            R.drawable.ic_m3_visibility
         ) { toggleHideIcon(it) })
         card.addView(divider())
         card.addView(row(
             getString(R.string.clear_hook_cache_title),
-            getString(R.string.clear_hook_cache_summary)
+            getString(R.string.clear_hook_cache_summary),
+            R.drawable.ic_m3_update
         ) { clearHookCache() })
         card.addView(divider())
         updateSummary = TextView(this).apply {
@@ -234,7 +249,8 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant))
         }
-        card.addView(row(getString(R.string.update_title), "点击检查最新版本") {
+        card.addView(row(getString(R.string.update_title), "点击检查最新版本",
+            R.drawable.ic_m3_update) {
             onClickUpdate()
         }.also {
             (it as LinearLayout).addView(updateSummary)
@@ -244,15 +260,15 @@ class MainActivity : Activity() {
 
     private fun buildAboutCard(): View {
         val card = cardContainer()
-        card.addView(row("项目主页", getString(R.string.github_url)) {
+        card.addView(row("项目主页", getString(R.string.github_url), R.drawable.ic_m3_open) {
             openUrl(getString(R.string.github_url))
         })
         card.addView(divider())
-        card.addView(row("反馈问题", "GitHub Issues") {
+        card.addView(row("反馈问题", "GitHub Issues", R.drawable.ic_m3_bug) {
             openUrl(getString(R.string.github_url) + "/issues")
         })
         card.addView(divider())
-        card.addView(row(getString(R.string.author), getString(R.string.author_list)) {
+        card.addView(row(getString(R.string.author), getString(R.string.author_list), R.drawable.ic_m3_info) {
             openUrl(getString(R.string.github_url))
         })
         return card
@@ -277,26 +293,95 @@ class MainActivity : Activity() {
         ).apply { marginStart = dp(16); marginEnd = dp(16) }
     }
 
-    private fun row(title: String, summary: String, onClick: () -> Unit): View {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+    private fun row(
+        title: String,
+        summary: String,
+        iconRes: Int = 0,
+        onClick: () -> Unit,
+    ): View {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             minimumHeight = dp(72)
             isClickable = true
             isFocusable = true
-            theme.selectableBackground()?.let { setBackground(it) }
+            background = M3.ripple(this@MainActivity, withAlpha(
+                theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface), 0.10f
+            ))
             setOnClickListener { onClick() }
+        }
+        if (iconRes != 0) {
+            outer.addView(ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(
+                    theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                )
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                    .apply { marginEnd = dp(16) }
+            })
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         container.addView(TextView(this).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface))
+            M3.style(
+                this, M3.BODY_LARGE, weight = 500,
+                color = theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface)
+            )
         })
         container.addView(TextView(this).apply {
             text = summary
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant))
-            setPadding(0, dp(3), 0, 0)
+            M3.style(
+                this, M3.BODY_MEDIUM, weight = 400, letterSpacing = 0.2f,
+                color = theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            )
+            setPadding(0, dp(2), 0, 0)
+        })
+        outer.addView(container)
+        return outer
+    }
+
+    private fun extendedFab(label: String, iconRes: Int, onClick: () -> Unit): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), 0, dp(20), 0)
+            minimumHeight = dp(56)
+            val onContainer = theme.color(
+                R.attr.mdColorOnPrimaryContainer, R.color.md3_on_primary_container
+            )
+            background = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(withAlpha(onContainer, 0.12f)),
+                theme.rounded(
+                    theme.color(R.attr.mdColorPrimaryContainer, R.color.md3_primary_container),
+                    dp(16)
+                ),
+                null
+            )
+            elevation = dp(3).toFloat()
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)
+            )
+        }
+        container.addView(ImageView(this).apply {
+            setImageResource(iconRes)
+            imageTintList = ColorStateList.valueOf(
+                theme.color(R.attr.mdColorOnPrimaryContainer, R.color.md3_on_primary_container)
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) }
+        })
+        container.addView(TextView(this).apply {
+            text = label
+            M3.style(
+                this, M3.LABEL_LARGE, weight = 500,
+                color = theme.color(R.attr.mdColorOnPrimaryContainer, R.color.md3_on_primary_container)
+            )
         })
         return container
     }
@@ -305,6 +390,7 @@ class MainActivity : Activity() {
         title: String,
         summary: String,
         checked: Boolean,
+        iconRes: Int = 0,
         onChanged: (Boolean) -> Unit
     ): View {
         val container = LinearLayout(this).apply {
@@ -312,6 +398,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
             minimumHeight = dp(72)
+        }
+        if (iconRes != 0) {
+            container.addView(ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(
+                    theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                )
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                    .apply { marginEnd = dp(16) }
+            })
         }
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -329,18 +425,21 @@ class MainActivity : Activity() {
             setPadding(0, dp(3), 0, 0)
         })
         container.addView(texts)
-        val primary = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
-        val switch = Switch(this).apply {
+        val switch = M3Switch(this).apply {
+            onColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            trackOffColor = theme.color(
+                R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high
+            )
+            offThumbColor = theme.color(
+                R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
+            )
+            trackOutlineColor = theme.color(
+                R.attr.mdColorOutlineVariant, R.color.md3_outline_variant
+            )
             isChecked = checked
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(primary, Color.GRAY)
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(withAlpha(primary, 0.5f), Color.LTGRAY)
-            )
-            setOnCheckedChangeListener { _, value -> onChanged(value) }
+            onCheckedChange = { onChanged(it) }
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(32))
+                .apply { marginStart = dp(12) }
         }
         container.addView(switch)
         return container

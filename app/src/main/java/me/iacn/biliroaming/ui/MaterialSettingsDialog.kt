@@ -89,6 +89,7 @@ class MaterialSettingsDialog private constructor(
             activeDialog = java.lang.ref.WeakReference(dialog)
             try {
                 dialog.show()
+                dialog.window?.decorView?.let { M3.playEntrance(it) }
             } catch (t: Throwable) {
                 activeDialog = null
                 runCatching { dialog.dismiss() }
@@ -221,8 +222,7 @@ class MaterialSettingsDialog private constructor(
         val title = TextView(context).apply {
             text = theme.string(R.string.material_settings_title)
             setTextColor(theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-            typeface = theme.mediumTypeface()
+            M3.style(this, M3.HEADLINE_MEDIUM, weight = 400, letterSpacing = 0f)
             maxLines = 2
         }
         titleColumn.addView(title)
@@ -257,7 +257,7 @@ class MaterialSettingsDialog private constructor(
             setPadding(theme.dp(16), 0, theme.dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                theme.dp(52)
+                theme.dp(56)
             ).apply {
                 marginStart = theme.dp(16)
                 marginEnd = theme.dp(16)
@@ -271,7 +271,7 @@ class MaterialSettingsDialog private constructor(
             imageTintList = ColorStateList.valueOf(
                 theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             )
-            layoutParams = LinearLayout.LayoutParams(theme.dp(20), theme.dp(20))
+            layoutParams = LinearLayout.LayoutParams(theme.dp(24), theme.dp(24))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
@@ -297,7 +297,7 @@ class MaterialSettingsDialog private constructor(
                 theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             )
             hint = theme.string(R.string.material_settings_search_hint)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            M3.style(this, M3.BODY_LARGE, weight = 400)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             maxLines = 1
@@ -442,23 +442,27 @@ class MaterialSettingsDialog private constructor(
         val primary = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
         return TextView(context).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = theme.mediumTypeface()
+            M3.style(this, M3.LABEL_LARGE, weight = 500, letterSpacing = 0.02f)
             gravity = Gravity.CENTER
-            letterSpacing = 0.05f
-            setPadding(theme.dp(20), theme.dp(12), theme.dp(20), theme.dp(12))
+            setPadding(theme.dp(24), 0, theme.dp(24), 0)
+            minimumHeight = theme.dp(40)
             isClickable = true
             isFocusable = true
             if (filled) {
-                background = theme.rounded(primary, theme.dp(20))
+                background = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(
+                        theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary)
+                    ),
+                    theme.rounded(primary, theme.dp(20)),
+                    null
+                )
                 setTextColor(theme.color(R.attr.mdColorOnPrimary, R.color.md3_on_primary))
             } else {
                 setTextColor(primary)
-                theme.selectableBackground(borderless = true)?.let { setForeground(it) }
+                foreground = M3.ripple(context, primary, theme.dp(20).toFloat())
             }
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.WRAP_CONTENT, theme.dp(40)
             ).apply {
                 marginStart = if (filled) theme.dp(8) else 0
             }
@@ -505,14 +509,32 @@ class MaterialSettingsDialog private constructor(
     }
 
     private fun addSection(title: CharSequence?, preferences: List<Preference>) {
-        val headerView: TextView? = if (!title.isNullOrEmpty()) {
-            TextView(context).apply {
-                text = title
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                typeface = theme.mediumTypeface()
-                setTextColor(theme.color(R.attr.mdColorPrimary, R.color.md3_primary))
-                letterSpacing = 0.05f
+        val headerView: View? = if (!title.isNullOrEmpty()) {
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(theme.dp(8), theme.dp(20), theme.dp(8), theme.dp(8))
+                val iconRes = sectionIconRes(title.toString())
+                if (iconRes != 0) {
+                    addView(
+                        ImageView(context).apply {
+                            setImageResource(iconRes)
+                            imageTintList = ColorStateList.valueOf(
+                                theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                            )
+                            layoutParams = LinearLayout.LayoutParams(theme.dp(18), theme.dp(18))
+                                .apply { marginEnd = theme.dp(8) }
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        }
+                    )
+                }
+                addView(TextView(context).apply {
+                    text = title
+                    M3.style(
+                        this, M3.LABEL_LARGE, weight = 500, letterSpacing = 0.05f,
+                        color = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                    )
+                })
             }
         } else {
             null
@@ -582,14 +604,14 @@ class MaterialSettingsDialog private constructor(
         val titleView = TextView(context).apply {
             text = preference.title
             setTextColor(titleColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            M3.style(this, M3.BODY_LARGE, weight = 500)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
         val badgeView = badgeTypeFor(preference.key)?.let { createBadgeView(it) }
         val summaryView = TextView(context).apply {
             setTextColor(summaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            M3.style(this, M3.BODY_MEDIUM, weight = 400, letterSpacing = 0.2f)
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, theme.dp(2), 0, 0)
@@ -609,23 +631,42 @@ class MaterialSettingsDialog private constructor(
             )
         }
         textColumn.addView(summaryView)
+        val leadingIconRes = rowIconRes(preference.key.orEmpty())
+        if (leadingIconRes != 0) {
+            content.addView(
+                ImageView(context).apply {
+                    setImageResource(leadingIconRes)
+                    imageTintList = ColorStateList.valueOf(summaryColor)
+                    layoutParams = LinearLayout.LayoutParams(theme.dp(24), theme.dp(24))
+                        .apply { marginEnd = theme.dp(16) }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+            )
+        }
         content.addView(textColumn)
 
-        var switchView: Switch? = null
+        var switchView: M3Switch? = null
         var chevronView: ImageView? = null
         if (preference is TwoStatePreference) {
-            val widget = Switch(context).apply {
+            val widget = M3Switch(context).apply {
+                onColor = theme.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                trackOffColor = theme.color(
+                    R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high
+                )
+                offThumbColor = theme.color(
+                    R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant
+                )
+                trackOutlineColor = theme.color(
+                    R.attr.mdColorOutlineVariant, R.color.md3_outline_variant
+                )
                 isChecked = preference.isChecked
                 isClickable = false
                 isFocusable = false
-                isSaveEnabled = false
                 isEnabled = enabled
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = theme.dp(8) }
+                    theme.dp(52), theme.dp(32)
+                ).apply { marginStart = theme.dp(12) }
             }
-            theme.tintSwitch(widget)
             content.addView(widget)
             switchView = widget
         } else {
@@ -1125,15 +1166,58 @@ class MaterialSettingsDialog private constructor(
         val titleView: TextView,
         val badgeView: TextView?,
         val summaryView: TextView,
-        val switchView: Switch?,
+        val switchView: M3Switch?,
         val chevronView: ImageView?,
     )
 
     private class SectionBinding(
-        val headerView: TextView?,
+        val headerView: View?,
         val cardView: LinearLayout,
         val rows: List<RowBinding>,
     )
+
+    private fun sectionIconRes(title: String): Int = when {
+        title.contains("解锁") || title.contains("降级") -> R.drawable.ic_m3_lock
+        title.contains("播放") || title.contains("画质") -> R.drawable.ic_m3_speed
+        title.contains("美化") || title.contains("界面") -> R.drawable.ic_m3_palette
+        title.contains("过滤") -> R.drawable.ic_m3_filter
+        title.contains("备份") -> R.drawable.ic_m3_backup
+        title.contains("高级") -> R.drawable.ic_m3_tune
+        title.contains("设置") -> R.drawable.ic_m3_settings
+        title.contains("关于") -> R.drawable.ic_m3_info
+        else -> 0
+    }
+
+    private fun rowIconRes(key: String): Int = when {
+        key.startsWith("main_func") -> R.drawable.ic_m3_lock
+        key.startsWith("custom_server") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_lock
+        key.startsWith("upos") || key.startsWith("test_upos") || key.startsWith("force_upos") -> R.drawable.ic_m3_speed
+        key.startsWith("block_pcdn") -> R.drawable.ic_m3_block
+        key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") -> R.drawable.ic_m3_speed
+        key.startsWith("default_speed") || key.startsWith("long_press_speed") -> R.drawable.ic_m3_speed
+        key.startsWith("custom_subtitle") || key.startsWith("auto_generate_subtitle") -> R.drawable.ic_m3_subtitles
+        key.startsWith("custom_theme") || key.startsWith("theme_") -> R.drawable.ic_m3_palette
+        key.startsWith("purify") || key.startsWith("customize_") || key.startsWith("keywords_") -> R.drawable.ic_m3_filter
+        key.startsWith("pref_backup") || key.startsWith("backup") -> R.drawable.ic_m3_backup
+        key.startsWith("share_log") || key.startsWith("save_log") -> R.drawable.ic_m3_save
+        key.startsWith("show_info") -> R.drawable.ic_m3_info
+        key.startsWith("danmaku_filter") -> R.drawable.ic_m3_filter_list
+        key.startsWith("author") -> R.drawable.ic_m3_info
+        key.startsWith("update") || key.startsWith("version") -> R.drawable.ic_m3_update
+        key.startsWith("help") -> R.drawable.ic_m3_info
+        key.startsWith("github") -> R.drawable.ic_m3_open
+        key.startsWith("author") || key.startsWith("help") || key.startsWith("tg") ||
+                key.startsWith("group") || key.startsWith("support") -> R.drawable.ic_m3_info
+        key.startsWith("custom_link") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_open
+        key.startsWith("teenagers") || key.startsWith("revert_") || key.startsWith("disable_") -> R.drawable.ic_m3_block
+        key.startsWith("allow_") || key.startsWith("fix_download") || key.startsWith("add_") -> R.drawable.ic_m3_download
+        key.startsWith("play_") || key.startsWith("forbid_") || key.startsWith("replace_") -> R.drawable.ic_m3_play
+        key.startsWith("customize_") || key.startsWith("keyword") -> R.drawable.ic_m3_widgets
+        key.startsWith("hide_") -> R.drawable.ic_m3_visibility
+        key.startsWith("show_") -> R.drawable.ic_m3_visibility
+        key.startsWith("search_") -> R.drawable.ic_m3_filter_list
+        else -> R.drawable.ic_m3_tune
+    }
 
     private fun systemBarHeight(name: String): Int {
         val id = context.resources.getIdentifier(name, "dimen", "android")

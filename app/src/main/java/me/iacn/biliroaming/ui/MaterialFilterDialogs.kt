@@ -42,7 +42,7 @@ internal class MaterialKeywordGroup(
     private val entriesContainer: LinearLayout
     private val emptyView: TextView
     private val addInput: EditText
-    private var regexSwitch: Switch? = null
+    private var regexSwitch: M3Switch? = null
 
     init {
         val card = LinearLayout(context).apply {
@@ -88,13 +88,15 @@ internal class MaterialKeywordGroup(
                     setPadding(0, 0, t.dp(8), 0)
                 }
             )
-            val switcher = Switch(context).apply {
+            val switcher = M3Switch(context).apply {
+                onColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+                trackOffColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
+                offThumbColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+                trackOutlineColor = t.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
                 isChecked = false
                 isClickable = false
                 isFocusable = false
-                isSaveEnabled = false
             }
-            t.tintSwitch(switcher)
             regexSwitch = switcher
             header.addView(switcher)
             header.setOnClickListener {
@@ -500,7 +502,7 @@ internal object MaterialFilterDialogs {
                     putStringSet("comment_filter_keyword_at_uid", uidGroup.getKeywords())
                     putBoolean("comment_filter_content_regex_mode", contentGroup.isRegexEnabled())
                     putBoolean("comment_filter_block_at_comment", blockAt.isChecked)
-                    putLong("target_comment_author_level", levelBar.progress.toLong())
+                    putLong("target_comment_author_level", levelBar.value.toLong())
                 }.apply()
                 Log.toast(factory.string(R.string.prefs_save_success_and_reboot))
                 shell.dialog.dismiss()
@@ -510,7 +512,7 @@ internal object MaterialFilterDialogs {
             neutralText = factory.string(R.string.material_dialog_reset),
             onNeutral = {
                 blockAt.isChecked = false
-                levelBar.progress = 0
+                levelBar.value = 0
                 levelValueView.text = factory.string(R.string.material_filter_level_off)
                 listOf(contentGroup, upGroup, uidGroup).forEach { it.reset() }
             },
@@ -659,7 +661,7 @@ internal object MaterialFilterDialogs {
         t: MaterialThemeHelper,
         title: CharSequence,
         checked: Boolean,
-    ): Switch {
+    ): M3Switch {
         if (card.childCount > 1) card.addView(divider(context, t))
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -683,13 +685,15 @@ internal object MaterialFilterDialogs {
                     .apply { marginEnd = t.dp(12) }
             }
         )
-        val switcher = Switch(context).apply {
+        val switcher = M3Switch(context).apply {
+            onColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            trackOffColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
+            offThumbColor = t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
+            trackOutlineColor = t.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
             isChecked = checked
             isClickable = false
             isFocusable = false
-            isSaveEnabled = false
         }
-        t.tintSwitch(switcher)
         row.addView(switcher)
         row.setOnClickListener { switcher.isChecked = !switcher.isChecked }
         card.addView(row)
@@ -753,7 +757,7 @@ internal object MaterialFilterDialogs {
         max: Int,
         initial: Int,
         formatter: (Int) -> CharSequence,
-    ): Triple<View, TextView, SeekBar> {
+    ): Triple<View, TextView, M3Slider> {
         val wrapper = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, t.dp(4), 0, t.dp(4))
@@ -778,26 +782,15 @@ internal object MaterialFilterDialogs {
             gravity = Gravity.END
             text = formatter(initial)
         }
-        val bar = SeekBar(context).apply {
+        val bar = M3Slider(context).apply {
             this.max = max
-            progress = initial.coerceIn(0, max)
-            progressTintList = android.content.res.ColorStateList.valueOf(
-                t.color(R.attr.mdColorPrimary, R.color.md3_primary)
-            )
-            thumbTintList = android.content.res.ColorStateList.valueOf(
-                t.color(R.attr.mdColorPrimary, R.color.md3_primary)
-            )
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            this.value = initial.coerceIn(0, max)
+            activeColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            thumbColor = t.color(R.attr.mdColorPrimary, R.color.md3_primary)
+            inactiveColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
+            layoutParams = LinearLayout.LayoutParams(0, t.dp(40), 1f)
                 .apply { marginEnd = t.dp(12) }
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                    valueView.text = formatter(value)
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
+            onProgressChanged = { value, _ -> valueView.text = formatter(value) }
         }
         row.addView(bar)
         row.addView(valueView)

@@ -337,31 +337,21 @@ internal class MaterialDialogFactory(
             setPadding(t.dp(24), 0, t.dp(24), t.dp(12))
         }
         val valueView = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            M3.style(this, M3.BODY_LARGE, weight = 500)
             setTextColor(t.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant))
             minWidth = t.dp(48)
             gravity = Gravity.END
             text = formatter(progress.coerceIn(0, max))
         }
-        val bar = SeekBar(context).apply {
+        val bar = M3Slider(context).apply {
             this.max = max
-            this.progress = progress.coerceIn(0, max)
-            progressTintList = ColorStateList.valueOf(primary(t))
-            thumbTintList = ColorStateList.valueOf(primary(t))
-            progressBackgroundTintList = ColorStateList.valueOf(
-                t.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
-            )
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            this.value = progress.coerceIn(0, max)
+            activeColor = primary(t)
+            thumbColor = primary(t)
+            inactiveColor = t.color(R.attr.mdColorSurfaceContainerHigh, R.color.md3_surface_container_high)
+            layoutParams = LinearLayout.LayoutParams(0, t.dp(40), 1f)
                 .apply { marginEnd = t.dp(12) }
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, size: Int, fromUser: Boolean) {
-                    valueView.text = formatter(size)
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
+            onProgressChanged = { size, _ -> valueView.text = formatter(size) }
         }
         row.addView(bar)
         row.addView(valueView)
@@ -369,7 +359,7 @@ internal class MaterialDialogFactory(
         shell.addButtons(
             positiveText = string(R.string.material_dialog_ok),
             onPositive = {
-                val value = bar.progress
+                val value = bar.value
                 shell.dialog.dismiss()
                 onConfirm(value)
             },
