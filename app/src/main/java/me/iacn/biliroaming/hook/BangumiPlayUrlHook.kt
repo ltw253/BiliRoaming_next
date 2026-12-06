@@ -87,8 +87,8 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (!sPrefs.getBoolean("main_func", false)) return
         Log.d("startHook: BangumiPlayUrl")
         val blockBangumiPageAds = sPrefs.getBoolean("block_view_page_ads", false)
-        val halfScreenQuality = sPrefs.getString("half_screen_quality", "0")?.toInt() ?: 0
-        val fullScreenQuality = sPrefs.getString("full_screen_quality", "0")?.toInt() ?: 0
+        val halfScreenQuality = qualityPrefValue("half_screen_quality")
+        val fullScreenQuality = qualityPrefValue("full_screen_quality")
 
         instance.signQueryName()?.let {
             instance.libBiliClass?.hookBeforeMethod(it, Map::class.java) { param ->

@@ -23,7 +23,8 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     override fun startHook() {
-        val liveQuality = sPrefs.getString("live_quality", "0")?.toIntOrNull() ?: 0
+        fun liveQn(): Int = qualityPrefValue("live_quality")
+        val liveQuality = liveQn()
         if (liveQuality <= 0) {
             return
         }
@@ -177,7 +178,7 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                     }
                         )
                     }
-                    val target = findStreamOfQuality(streams, liveQuality) ?: run {
+                    val target = findStreamOfQuality(streams, liveQn()) ?: run {
                         Log.d("LiveQuality: 未在流列表中找到目标 qn=$liveQuality")
                         return@runCatching
                     }
@@ -209,7 +210,7 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             } else {
                 newQn = findQuality(
                     JSONArray(originalUri.getQueryParameter("accept_quality")),
-                    liveQuality
+                    liveQn()
                 ).toString()
 
                 param.args[0] = originalUri.modified(
@@ -250,11 +251,11 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                         masterUrl?.let { android.net.Uri.parse(it).host }
                             )
                         }
-                        if (liveQuality > 0 && qnInt != liveQuality) {
-                            val forced = forceDataQn(data, liveQuality)
+                        if (liveQn() > 0 && qnInt != liveQn()) {
+                            val forced = forceDataQn(data, liveQn())
                             if (forced != null) {
                                 param.result = forced
-                                Log.d("LiveQuality: tianma 结果已强制改为 qn=$liveQuality")
+                                Log.d("LiveQuality: tianma 结果已强制改为 qn=${liveQn()}")
                             } else {
                                 Log.d(
                                     "LiveQuality: tianma 清晰度不符 当前=$qnInt 期望=$liveQuality"
@@ -279,9 +280,9 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                 bundleLogs++
                                 Log.d("LiveQuality: bundle keys=${bundle.keySet()}")
                             }
-                            if (liveQuality > 0 && bundle.containsKey("qn")) {
-                                bundle.putInt("qn", liveQuality)
-                                Log.d("LiveQuality: bundle qn 已改写为 $liveQuality")
+                            if (liveQn() > 0 && bundle.containsKey("qn")) {
+                                bundle.putInt("qn", liveQn())
+                                Log.d("LiveQuality: bundle qn 已改写为 ${liveQn()}")
                             }
                         }
                     }
@@ -298,7 +299,7 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                             masterUrl?.let { android.net.Uri.parse(it).host }
                                 )
                             }
-                            if (liveQuality > 0 && qnInt != liveQuality) {
+                            if (liveQn() > 0 && qnInt != liveQn()) {
                                 forceDataQn(data, liveQuality)?.let { forced ->
                                     param.result = forced
                                     Log.d("LiveQuality: bundle 结果已强制改为 qn=$liveQuality")

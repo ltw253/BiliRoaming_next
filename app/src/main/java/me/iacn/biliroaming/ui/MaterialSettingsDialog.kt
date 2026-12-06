@@ -564,19 +564,19 @@ class MaterialSettingsDialog private constructor(
         preferences.forEachIndexed { index, preference ->
             val row = buildRow(preference)
             if (index > 0) {
-                card.addView(
-                    View(context).apply {
-                        setBackgroundColor(
-                            theme.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
-                        )
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, theme.dp(1)
-                        ).apply {
-                            marginStart = theme.dp(16)
-                            marginEnd = theme.dp(16)
-                        }
+                val divider = View(context).apply {
+                    setBackgroundColor(
+                        theme.color(R.attr.mdColorOutlineVariant, R.color.md3_outline_variant)
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, theme.dp(1)
+                    ).apply {
+                        marginStart = theme.dp(16)
+                        marginEnd = theme.dp(16)
                     }
-                )
+                }
+                row.dividerView = divider
+                card.addView(divider)
             }
             card.addView(
                 row.content,
@@ -1122,6 +1122,7 @@ class MaterialSettingsDialog private constructor(
         var anyVisible = false
         sections.forEach { section ->
             var sectionVisible = false
+            var previousVisible = false
             section.rows.forEach { row ->
                 val badgeText =
                     badgeTypeFor(row.preference.key)?.let { theme.string(it.labelRes) } ?: ""
@@ -1130,7 +1131,12 @@ class MaterialSettingsDialog private constructor(
                             displaySummary(row.preference)
                 val matched = query.isEmpty() || searchText.contains(query, ignoreCase = true)
                 row.content.visibility = if (matched) View.VISIBLE else View.GONE
-                if (matched) sectionVisible = true
+                row.dividerView?.visibility =
+                    if (matched && previousVisible) View.VISIBLE else View.GONE
+                if (matched) {
+                    sectionVisible = true
+                    previousVisible = true
+                }
             }
             section.headerView?.visibility = if (sectionVisible) View.VISIBLE else View.GONE
             section.cardViews.forEach {
@@ -1189,7 +1195,9 @@ class MaterialSettingsDialog private constructor(
         val switchView: M3Switch?,
         val chevronView: ImageView?,
         val iconView: ImageView?,
-    )
+    ) {
+        var dividerView: View? = null
+    }
 
     private class SectionBinding(
         val headerView: View?,

@@ -410,4 +410,16 @@
     <string name="theme_pick_image_done">已从图片取色并保存，重新打开设置生效</string>
     <string name="theme_pick_image_failed">取色失败，请换一张图片试试</string>
     <string name="theme_image_picker_title">选择图片</string>
+    <string name="full_screen_quality_wifi_title">全屏清晰度（WiFi）</string>
+    <string name="full_screen_quality_wifi_summary">WiFi 下的全屏清晰度；跟随默认时使用上方设置</string>
+    <string name="full_screen_quality_cell_title">全屏清晰度（流量）</string>
+    <string name="full_screen_quality_cell_summary">移动网络下的全屏清晰度；跟随默认时使用上方设置</string>
+    <string name="half_screen_quality_wifi_title">半屏清晰度（WiFi）</string>
+    <string name="half_screen_quality_wifi_summary">WiFi 下的半屏清晰度；跟随默认时使用上方设置</string>
+    <string name="half_screen_quality_cell_title">半屏清晰度（流量）</string>
+    <string name="half_screen_quality_cell_summary">移动网络下的半屏清晰度；跟随默认时使用上方设置</string>
+    <string name="live_quality_wifi_title">直播清晰度（WiFi）</string>
+    <string name="live_quality_wifi_summary">WiFi 下的直播清晰度；跟随默认时使用上方设置</string>
+    <string name="live_quality_cell_title">直播清晰度（流量）</string>
+    <string name="live_quality_cell_summary">移动网络下的直播清晰度；跟随默认时使用上方设置</string>
 </resources>

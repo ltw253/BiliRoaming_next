@@ -7,12 +7,13 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
         if (!sPrefs.getBoolean("main_func", false)) return
 
-        val halfScreenQuality = sPrefs.getString("half_screen_quality", "0")?.toInt() ?: 0
-        val fullScreenQuality = sPrefs.getString("full_screen_quality", "0")?.toInt() ?: 0
+        fun halfQnRaw() = qualityPrefValue("half_screen_quality")
+        fun fullQnRaw() = qualityPrefValue("full_screen_quality")
         // half_screen_quality == 1 是"跟随全屏/默认"的哨兵值，不是真实 qn。
-        // 直接当 qn=1 用会把半屏缩略图和自动画质压到最低画质。
-        val effectiveHalfQuality =
-            if (halfScreenQuality == 1) fullScreenQuality else halfScreenQuality
+        fun effectiveHalfQn(): Int = halfQnRaw().let { if (it == 1) fullQnRaw() else it }
+        val halfScreenQuality = halfQnRaw()
+        val fullScreenQuality = fullQnRaw()
+        val effectiveHalfQuality = effectiveHalfQn()
         Log.d(
             "startHook: VideoQuality half=$halfScreenQuality full=$fullScreenQuality " +
                     "effectiveHalf=$effectiveHalfQuality"
@@ -35,7 +36,8 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 .findClassOrNull(mClassLoader)
             Log.d("VideoQuality ABRManagerKt=${abrClass != null}")
             abrClass?.hookBeforeMethod("setUserQn", Int::class.java) { param ->
-                if (param.args[0] == 0) param.args[0] = desiredQn
+                val desired = fullQnRaw().takeIf { it != 0 } ?: effectiveHalfQn()
+                if (param.args[0] == 0) param.args[0] = desired
             }
             val settingCompanion = "tv.danmaku.biliplayerv2.service.setting.IPlayerSettingService\$Companion"
                 .findClassOrNull(mClassLoader)
@@ -52,10 +54,6 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             // 改由 bp.video.default_quality_max_qn(_small) 控制。
             // 这里不持久化改写 B 站设置，只覆盖播放器设置服务的读取结果，
             // 禁用模块后立即恢复原值。
-            val qualityMaxQn = mapOf(
-                "bp.video.default_quality_max_qn" to fullScreenQuality,
-                "bp.video.default_quality_max_qn_small" to effectiveHalfQuality,
-            )
             val overriddenMaxQnKeys = HashSet<String>()
             if (settingCompanion == null) {
                 Log.d("VideoQuality: IPlayerSettingService Companion 缺失，跳过 default_quality_max_qn 覆盖")
@@ -65,7 +63,10 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         "getInt", String::class.java, Int::class.javaPrimitiveType
                     ) { param ->
                         val key = param.args[0] as? String ?: return@hookAfterMethod
-                        val qn = qualityMaxQn[key]?.takeIf { it > 0 } ?: return@hookAfterMethod
+                        val qn = if (key == "bp.video.default_quality_max_qn") fullQnRaw()
+                        else if (key == "bp.video.default_quality_max_qn_small") effectiveHalfQn()
+                        else 0
+                        if (qn <= 0) return@hookAfterMethod
                         param.result = qn
                         if (overriddenMaxQnKeys.add(key)) {
                             Log.d("VideoQuality: 已覆盖 $key 的读取值 = $qn")
@@ -75,7 +76,10 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         "getLong", String::class.java, Long::class.javaPrimitiveType
                     ) { param ->
                         val key = param.args[0] as? String ?: return@hookAfterMethod
-                        val qn = qualityMaxQn[key]?.takeIf { it > 0 } ?: return@hookAfterMethod
+                        val qn = if (key == "bp.video.default_quality_max_qn") fullQnRaw()
+                        else if (key == "bp.video.default_quality_max_qn_small") effectiveHalfQn()
+                        else 0
+                        if (qn <= 0) return@hookAfterMethod
                         param.result = qn.toLong()
                         if (overriddenMaxQnKeys.add(key)) {
                             Log.d("VideoQuality: 已覆盖 $key 的读取值 = $qn(long)")
@@ -85,7 +89,10 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         "getString", String::class.java, String::class.java
                     ) { param ->
                         val key = param.args[0] as? String ?: return@hookAfterMethod
-                        val qn = qualityMaxQn[key]?.takeIf { it > 0 } ?: return@hookAfterMethod
+                        val qn = if (key == "bp.video.default_quality_max_qn") fullQnRaw()
+                        else if (key == "bp.video.default_quality_max_qn_small") effectiveHalfQn()
+                        else 0
+                        if (qn <= 0) return@hookAfterMethod
                         param.result = qn.toString()
                         if (overriddenMaxQnKeys.add(key)) {
                             Log.d("VideoQuality: 已覆盖 $key 的读取值 = $qn(string)")

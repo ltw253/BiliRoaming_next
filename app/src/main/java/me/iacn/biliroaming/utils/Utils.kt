@@ -155,6 +155,21 @@ private object SPrefsCache {
 }
 
 @Suppress("DEPRECATION")
+fun isWifiConnected(): Boolean = runCatching {
+    val cm = currentContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return false
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+}.getOrDefault(false)
+
+/** WiFi/流量下分别读取清晰度；-1 表示跟随默认清晰度。 */
+fun qualityPrefValue(baseKey: String, default: Int = 0): Int {
+    val suffix = if (isWifiConnected()) "_wifi" else "_cell"
+    val specific = sPrefs.getString(baseKey + suffix, "-1")?.toIntOrNull() ?: -1
+    if (specific > 0) return specific
+    return sPrefs.getString(baseKey, default.toString())?.toIntOrNull() ?: default
+}
+
 val sPrefs: SharedPreferences
     get() {
         SPrefsCache.instance?.let { return it }
