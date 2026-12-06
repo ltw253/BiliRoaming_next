@@ -365,7 +365,7 @@
     <string name="material_badge_known_issue">已知问题</string>
     <string name="material_badge_deprecated">已废弃</string>
     <string name="material_note_dynamic_copy">动态正文长按复制，部分页面可能失效</string>
-    <string name="material_note_live_quality">标签显示为自动，实际清晰度可能不生效</string>
+    <string name="material_note_live_quality">清晰度会按设置生效，客户端界面可能显示为「自动」</string>
     <string name="material_note_vip_section">部分客户端版本可能无效果</string>
     <string name="material_note_bottom_tab">长按底部「我的」标签打开本设置页；不同客户端版本可能失效</string>
     <string name="material_note_hidden_gate">开启后实验/隐藏功能才会生效</string>
@@ -419,7 +419,7 @@
     <string name="half_screen_quality_cell_title">半屏清晰度（流量）</string>
     <string name="half_screen_quality_cell_summary">移动网络下半屏播放时使用的清晰度</string>
     <string name="live_quality_wifi_title">直播清晰度（WiFi）</string>
-    <string name="live_quality_wifi_summary">WiFi 下进入直播间时使用的清晰度</string>
+    <string name="live_quality_wifi_summary">WiFi 下进入直播间时使用的清晰度（生效后界面可能显示为「自动」）</string>
     <string name="live_quality_cell_title">直播清晰度（流量）</string>
-    <string name="live_quality_cell_summary">移动网络下进入直播间时使用的清晰度</string>
+    <string name="live_quality_cell_summary">移动网络下进入直播间时使用的清晰度（生效后界面可能显示为「自动」）</string>
 </resources>

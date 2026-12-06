@@ -55,6 +55,7 @@ internal class MaterialDialogFactory(
         val windowWidthPx = screenMetrics(context).first - t.dp(48)
 
         dialog.window?.let { window ->
+            window.setWindowAnimations(R.style.M3DialogWindowAnimation)
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             // 窗口铺满屏幕，避免 WRAP_CONTENT 时窗口高度随内容超屏；
             // 卡片高度在 show() 里显式钳制，所有内容都在卡片内布局/裁剪。
@@ -825,7 +826,21 @@ internal class MaterialDialogShell(
         val cardHeightPx = minOf(childrenHeightPx, maxCardHeightPx)
             .coerceAtLeast(t.dp(80))
         card.layoutParams?.let { it.height = cardHeightPx }
+        val settingsDialog = MaterialSettingsDialog.activeInstance()
+        if (settingsDialog != null) {
+            dialog.window?.setDimAmount(0f)
+            dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
         dialog.show()
+        if (settingsDialog != null) {
+            settingsDialog.acquireScrim()
+            dialog.window?.decorView?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) {
+                    settingsDialog.releaseScrim()
+                }
+            })
+        }
         // 铺满屏幕的窗口 + 显式卡片高度：内容不会超出屏幕，也不会压住标题
         runCatching {
             dialog.window?.setLayout(

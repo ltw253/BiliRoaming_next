@@ -65,6 +65,10 @@ class MaterialSettingsDialog private constructor(
 
         private var activeDialog: java.lang.ref.WeakReference<MaterialSettingsDialog>? = null
 
+        /** 当前设置页实例（二级菜单用来给主菜单加遮罩）。 */
+        @JvmStatic
+        fun activeInstance(): MaterialSettingsDialog? = activeDialog?.get()
+
         /** 主题变化后重建设置界面（旧界面颜色已固化）。 */
         @JvmStatic
         fun reopen(activity: android.app.Activity) {
@@ -202,7 +206,55 @@ class MaterialSettingsDialog private constructor(
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         )
         root.addView(buildFooter())
-        return root
+
+        // 打开二级菜单时，在主菜单上盖一层可淡入淡出的遮罩
+        val scrim = View(context).apply {
+            setBackgroundColor(0x99000000.toInt())
+            alpha = 0f
+            visibility = View.GONE
+            isClickable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        scrimView = scrim
+        val wrapper = FrameLayout(context)
+        wrapper.addView(
+            root,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        wrapper.addView(
+            scrim,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        return wrapper
+    }
+
+    private var scrimView: View? = null
+    private var scrimCount = 0
+
+    /** 二级菜单打开时调用（可嵌套）。 */
+    fun acquireScrim() {
+        scrimCount++
+        val scrim = scrimView ?: return
+        scrim.visibility = View.VISIBLE
+        scrim.animate().cancel()
+        scrim.animate().alpha(1f).setDuration(180L).start()
+    }
+
+    /** 二级菜单关闭时调用。 */
+    fun releaseScrim() {
+        scrimCount = (scrimCount - 1).coerceAtLeast(0)
+        if (scrimCount > 0) return
+        val scrim = scrimView ?: return
+        scrim.animate().cancel()
+        scrim.animate().alpha(0f).setDuration(160L)
+            .withEndAction { scrim.visibility = View.GONE }
+            .start()
     }
 
     private fun buildHeader(): View {
@@ -1007,7 +1059,7 @@ class MaterialSettingsDialog private constructor(
         "skip_video_ad_toast", "skip_video_ad_stats", "skip_video_ad_categories",
         "skip_video_ad_server", "skip_video_ad_min_duration", "skip_video_ad_countdown",
     )
-    private val knownIssueKeys = setOf("live_quality_wifi", "live_quality_cell")
+    private val knownIssueKeys = emptySet<String>()
     private val deprecatedKeys = setOf("revert_live_room_feed")
 
     private fun badgeTypeFor(key: String?): BadgeType? = when {

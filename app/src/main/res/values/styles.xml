@@ -79,4 +79,9 @@
         <item name="mdColorOnErrorContainer">@color/md3_on_error_container</item>
     </style>
 
+
+    <style name="M3DialogWindowAnimation">
+        <item name="android:windowEnterAnimation">@anim/m3_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/m3_dialog_exit</item>
+    </style>
 </resources>
