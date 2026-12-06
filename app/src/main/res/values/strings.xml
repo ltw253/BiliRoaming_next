@@ -364,9 +364,9 @@
     <string name="material_badge_experimental">实验</string>
     <string name="material_badge_known_issue">已知问题</string>
     <string name="material_badge_deprecated">已废弃</string>
-    <string name="material_note_dynamic_copy">动态正文长按复制为实验功能，部分页面可能失效</string>
+    <string name="material_note_dynamic_copy">动态正文长按复制，部分页面可能失效</string>
     <string name="material_note_live_quality">标签显示为自动，实际清晰度可能不生效</string>
-    <string name="material_note_vip_section">实验功能，部分版本可能无效果</string>
+    <string name="material_note_vip_section">部分客户端版本可能无效果</string>
     <string name="material_note_bottom_tab">长按底部「我的」标签打开本设置页；不同客户端版本可能失效</string>
     <string name="material_note_hidden_gate">开启后实验/隐藏功能才会生效</string>
     <string name="material_note_revert_live">新版客户端已移除旧版直播样式，该功能仅旧版本可用</string>
