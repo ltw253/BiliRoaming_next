@@ -314,6 +314,8 @@
     <string name="copy_access_key_toast">已复制</string>
     <string name="auto_dark_splash_title">启动屏背景适配深色</string>
     <string name="auto_dark_splash_summary">防瞎眼</string>
+    <string name="hide_live_watermark_title">隐藏直播间水印</string>
+    <string name="hide_live_watermark_summary">去除直播间画面左上角的「bilibili直播」与房间号水印</string>
     <string name="no_live_mask_title">隐藏直播模糊遮罩</string>
     <string name="no_live_mask_summary">隐藏部分直播的模糊遮罩</string>
     <string name="skip_reward_ad_title">跳过视频激励广告</string>
