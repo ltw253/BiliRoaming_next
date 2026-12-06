@@ -165,8 +165,10 @@ fun isWifiConnected(): Boolean = runCatching {
 /** WiFi/流量下分别读取清晰度；-1 表示跟随默认清晰度。 */
 fun qualityPrefValue(baseKey: String, default: Int = 0): Int {
     val suffix = if (isWifiConnected()) "_wifi" else "_cell"
-    val specific = sPrefs.getString(baseKey + suffix, "-1")?.toIntOrNull() ?: -1
-    if (specific > 0) return specific
+    val raw = sPrefs.getString(baseKey + suffix, null)
+    val specific = raw?.toIntOrNull()
+    if (specific != null && specific >= 0) return specific
+    // 迁移：旧版本用户/尚未设置过网络专属值时，沿用原清晰度设置
     return sPrefs.getString(baseKey, default.toString())?.toIntOrNull() ?: default
 }
 

@@ -1007,7 +1007,7 @@ class MaterialSettingsDialog private constructor(
         "skip_video_ad_toast", "skip_video_ad_stats", "skip_video_ad_categories",
         "skip_video_ad_server", "skip_video_ad_min_duration", "skip_video_ad_countdown",
     )
-    private val knownIssueKeys = setOf("live_quality")
+    private val knownIssueKeys = setOf("live_quality_wifi", "live_quality_cell")
     private val deprecatedKeys = setOf("revert_live_room_feed")
 
     private fun badgeTypeFor(key: String?): BadgeType? = when {
@@ -1037,7 +1037,7 @@ class MaterialSettingsDialog private constructor(
     }
 
     private fun noteRes(key: String?): Int? = when (key) {
-        "live_quality" -> R.string.material_note_live_quality
+        "live_quality", "live_quality_wifi", "live_quality_cell" -> R.string.material_note_live_quality
         "revert_live_room_feed" -> R.string.material_note_revert_live
         "hidden" -> R.string.material_note_hidden_gate
         else -> null
