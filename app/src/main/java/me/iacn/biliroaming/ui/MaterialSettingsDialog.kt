@@ -1065,7 +1065,7 @@ class MaterialSettingsDialog private constructor(
         "skip_video_ad_server", "skip_video_ad_min_duration", "skip_video_ad_countdown",
     )
     private val knownIssueKeys = emptySet<String>()
-    private val deprecatedKeys = setOf("revert_live_room_feed")
+    private val deprecatedKeys = emptySet<String>()
 
     private fun badgeTypeFor(key: String?): BadgeType? = when {
         key == null -> null
@@ -1095,7 +1095,6 @@ class MaterialSettingsDialog private constructor(
 
     private fun noteRes(key: String?): Int? = when (key) {
         "live_quality", "live_quality_wifi", "live_quality_cell" -> R.string.material_note_live_quality
-        "revert_live_room_feed" -> R.string.material_note_revert_live
         "hidden" -> R.string.material_note_hidden_gate
         else -> null
     }
@@ -1337,7 +1336,7 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("author") || key.startsWith("help") || key.startsWith("tg") ||
                 key.startsWith("group") || key.startsWith("support") -> R.drawable.ic_m3_info
         key.startsWith("custom_link") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_open
-        key.startsWith("teenagers") || key.startsWith("revert_") || key.startsWith("disable_") -> R.drawable.ic_m3_block
+        key.startsWith("teenagers") || key.startsWith("disable_") -> R.drawable.ic_m3_block
         key.startsWith("allow_") || key.startsWith("fix_download") || key.startsWith("add_") -> R.drawable.ic_m3_download
         key.startsWith("play_") || key.startsWith("forbid_") || key.startsWith("replace_") -> R.drawable.ic_m3_play
         key.startsWith("customize_") || key.startsWith("keyword") -> R.drawable.ic_m3_widgets

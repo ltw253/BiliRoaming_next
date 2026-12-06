@@ -14,7 +14,6 @@
         <SwitchPreference android:key="add_korea" android:summary="@string/add_korea_summary" android:title="@string/add_korea_title" />
         <SwitchPreference android:key="search_area_bangumi" android:summary="@string/search_area_summary" android:title="@string/search_area_title" />
         <SwitchPreference android:key="search_area_movie" android:summary="@string/search_area_movie_summary" android:title="@string/search_area_movie_title" />
-        <SwitchPreference android:key="revert_live_room_feed" android:summary="@string/revert_live_room_feed_summary" android:title="@string/revert_live_room_feed_title" />
         <SwitchPreference android:key="disable_try_watch_vip_quality" android:summary="@string/disable_try_watch_vip_quality_desc" android:title="@string/disable_try_watch_vip_quality_title" />
     </PreferenceCategory>
 
