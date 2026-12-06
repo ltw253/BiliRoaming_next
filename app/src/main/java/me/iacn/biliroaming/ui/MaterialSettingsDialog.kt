@@ -725,6 +725,11 @@ class MaterialSettingsDialog private constructor(
                 isClickable = false
                 isFocusable = false
                 isEnabled = enabled
+                // M3Switch 自己消费触摸并只改视觉状态；这里把它接回设置项逻辑，
+                // 否则点击开关不会写入 Preference（LSPatch 下尤为明显）。
+                onCheckedChange = {
+                    onRowClick(preference, this)
+                }
                 layoutParams = LinearLayout.LayoutParams(
                     theme.dp(52), theme.dp(32)
                 ).apply { marginStart = theme.dp(12) }
@@ -1144,7 +1149,9 @@ class MaterialSettingsDialog private constructor(
             row.chevronView?.alpha = if (enabled) 1f else DISABLED_ALPHA
         }
         applyFilter(searchInput.text?.toString().orEmpty())
-    }
+    
+        runCatching { persistPreferences() }
+}
 
     private fun summaryText(preference: Preference): String {
         val base = preference.summary?.toString().orEmpty()
@@ -1160,11 +1167,31 @@ class MaterialSettingsDialog private constructor(
 
             else -> null
         }
+
         return when {
             extra.isNullOrEmpty() -> base
             base.isEmpty() -> extra
             else -> "$base · $extra"
         }
+    }
+
+    /** 显式把编辑后的偏好写回 SharedPreferences。
+     *  LSPatch 整合包环境下 PreferenceManager 的自动持久化可能不生效，这里兜底。 */
+    private fun persistPreferences() {
+        if (!this::preferenceFragment.isInitialized) return
+        val sp = runCatching { preferenceFragment.preferenceManager.sharedPreferences }.getOrNull() ?: return
+        val editor = sp.edit()
+        rows.forEach { row ->
+            val p = row.preference
+            val key = p.key ?: return@forEach
+            when (p) {
+                is TwoStatePreference -> editor.putBoolean(key, p.isChecked)
+                is ListPreference -> p.value?.let { editor.putString(key, it) }
+                is MultiSelectListPreference -> p.values?.let { editor.putStringSet(key, it) }
+                is EditTextPreference -> p.text?.let { editor.putString(key, it) }
+            }
+        }
+        editor.apply()
     }
 
     private fun applyFilter(rawQuery: String) {
