@@ -7,7 +7,6 @@ import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.graphics.Point
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
@@ -27,7 +26,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -126,7 +124,6 @@ class MaterialSettingsDialog private constructor(
         dialogFactory = MaterialDialogFactory(hostActivity, theme)
         actions = MaterialSettingsActions(hostActivity, dialogFactory)
         setContentView(buildRootView())
-        applySystemBarSafeArea()
         renderPreferences()
         // checkUpdate() 可能在几分钟后才往「关于」里插入“更新”项，延迟刷新一次
         window?.decorView?.postDelayed({ runCatching { refresh() }.onFailure { Log.e("MaterialSettingsDialog: refresh 失败 $it") } }, 2000L)
@@ -202,7 +199,6 @@ class MaterialSettingsDialog private constructor(
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(safeSurface())
         }
-        rootView = root
         root.addView(buildHeader())
         root.addView(buildSearchBar())
         root.addView(
@@ -238,8 +234,6 @@ class MaterialSettingsDialog private constructor(
         return wrapper
     }
 
-    /** 页面根容器（页头 + 搜索栏 + 列表 + 底栏），系统栏安全区补在它身上。 */
-    private var rootView: View? = null
     private var scrimView: View? = null
     private var scrimCount = 0
 
@@ -266,9 +260,8 @@ class MaterialSettingsDialog private constructor(
     private fun buildHeader(): View {
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            // 状态栏高度不再写死在这里：窗口可能已经让出状态栏，
-            // 交给 applySystemBarSafeArea() 按窗口真实位置补差，避免重复留白。
-            setPadding(theme.dp(24), theme.dp(16), theme.dp(16), theme.dp(4))
+            // 顶部不在状态栏方向预留任何空间：标题直接贴窗口上沿。
+            setPadding(theme.dp(24), 0, theme.dp(16), theme.dp(4))
         }
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -444,8 +437,8 @@ class MaterialSettingsDialog private constructor(
     private fun buildFooter(): View {
         val footer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            // 导航栏同样交由 applySystemBarSafeArea() 补差，这里只留视觉间距。
-            setPadding(theme.dp(16), 0, theme.dp(16), theme.dp(8))
+            // 底部不在导航栏/屏幕底边方向预留任何空间：版本号直接贴窗口下沿。
+            setPadding(theme.dp(16), 0, theme.dp(16), 0)
             setBackgroundColor(safeSurface())
         }
         footer.addView(
@@ -1357,50 +1350,5 @@ class MaterialSettingsDialog private constructor(
     override fun dismiss() {
         runCatching { me.iacn.biliroaming.ThemeSync.send(hostActivity) }
         super.dismiss()
-    }
-
-    // ------------------------------------------------------------ system bars
-
-    /**
-     * 给页面根容器补上「系统还没有让出」的状态栏 / 导航栏高度。
-     *
-     * 这个设置页是全屏 Dialog。多数设备上系统已经把 Dialog 窗口放在状态栏下方
-     * （窗口顶边 = 状态栏高度），此时若再按 status_bar_height 加页头内边距，
-     * 上方就会同时空出「状态栏」和「一份状态栏高度的内边距」，看起来留白过多；
-     * 底部导航栏同理。这里不猜，等第一帧布局完成后按窗口在屏幕上的真实位置补差：
-     * 窗口已经让出的部分（例如顶边已经等于状态栏高度）不再重复补。
-     */
-    private fun applySystemBarSafeArea() {
-        val decorView = window?.decorView ?: return
-        val root = rootView ?: return
-        decorView.viewTreeObserver.addOnGlobalLayoutListener(
-            object : ViewTreeObserver.OnGlobalLayoutListener {
-                override fun onGlobalLayout() {
-                    if (!isShowing || decorView.height <= 0) return
-                    decorView.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                    val location = IntArray(2)
-                    decorView.getLocationOnScreen(location)
-                    val windowTop = location[1]
-                    val windowBottom = windowTop + decorView.height
-                    val statusBar = systemBarHeight("status_bar_height")
-                    val navigationBar = systemBarHeight("navigation_bar_height")
-                    val topInset = (statusBar - windowTop).coerceIn(0, statusBar)
-                    val bottomInset = (navigationBar - (screenHeight() - windowBottom))
-                        .coerceIn(0, navigationBar)
-                    root.setPadding(0, topInset, 0, bottomInset)
-                }
-            }
-        )
-    }
-
-    private fun screenHeight(): Int {
-        val point = Point()
-        hostActivity.windowManager.defaultDisplay.getRealSize(point)
-        return point.y
-    }
-
-    private fun systemBarHeight(name: String): Int {
-        val id = context.resources.getIdentifier(name, "dimen", "android")
-        return if (id > 0) context.resources.getDimensionPixelSize(id) else theme.dp(24)
     }
 }
