@@ -323,24 +323,6 @@
     <string name="purify_story_video_ad_title">净化竖屏模式广告/推广</string>
     <string name="purify_story_video_ad_summary">有了这个，连第一关都看不到了😭</string>
     <string name="long_press_speed">长按播放速度设置</string>
-    <string name="skip_video_ad_title">跳过视频广告（空降助手）</string>
-    <string name="skip_video_ad_summary">使用 SponsorBlock 社区数据跳过恰饭/片头等片段</string>
-    <string name="skip_video_ad_auto_title">自动跳过</string>
-    <string name="skip_video_ad_auto_summary">命中片段时自动跳转；关闭后仅静音生效</string>
-    <string name="skip_video_ad_mute_title">片段静音</string>
-    <string name="skip_video_ad_mute_summary">对标记为静音的片段做静音播放（不跳转）</string>
-    <string name="skip_video_ad_toast_title">跳过提示</string>
-    <string name="skip_video_ad_toast_summary">跳过成功时弹出提示</string>
-    <string name="skip_video_ad_stats_title">跳过统计</string>
-    <string name="skip_video_ad_stats_summary">累计跳过次数与节省时长（保存在本地）</string>
-    <string name="skip_video_ad_categories_title">跳过类别</string>
-    <string name="skip_video_ad_categories_summary">选择需要处理的片段类别</string>
-    <string name="skip_video_ad_server_title">服务器地址</string>
-    <string name="skip_video_ad_server_summary">SponsorBlock 兼容服务地址，默认 https://bsbsb.top</string>
-    <string name="skip_video_ad_min_duration_title">最小片段时长（秒）</string>
-    <string name="skip_video_ad_min_duration_summary">短于该时长的片段不处理，0 表示不过滤</string>
-    <string name="skip_video_ad_countdown_title">自动跳过倒计时（秒）</string>
-    <string name="skip_video_ad_countdown_summary">大于 0 时先提示再跳过，0 表示立即跳过</string>
 
     <!-- Material Design 3 设置界面 -->
     <string name="material_settings_title">哔哩漫游设置</string>
