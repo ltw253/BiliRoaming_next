@@ -109,6 +109,13 @@ class VipSectionHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
+        // 大会员模块的点击监听挂在 include 根布局（或其后代）上，只把子 View 置为
+        // INVISIBLE 并不会摘掉监听器，所以点击渐变遮罩区域仍会跳转大会员页。
+        // 这里递归清掉点击/长按/触摸监听，并让容器自己消费点击，使点按不再有任何响应。
+        disableVipClicks(vipContainer)
+        vipContainer.setOnClickListener { /* 吞掉点击，避免跳转大会员页 */ }
+        Log.d("VipSection: 已移除大会员模块区域的点击跳转")
+
         val resources = vipContainer.resources
 
         val isNight =
@@ -124,6 +131,28 @@ class VipSectionHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             "VipSection: 已应用平滑渐变遮盖 night=$isNight " +
                     "color=#${Integer.toHexString(backgroundColor)}"
         )
+    }
+
+    /**
+     * 递归移除点击/长按/触摸监听并关闭可点击状态。
+     *
+     * 大会员模块往往把「跳转大会员页」的监听挂在 include 根布局或某个子 View 上，
+     * 单纯隐藏子 View 不会移除这些监听，遮罩区域被点按时仍会触发跳转。
+     * 先全部摘掉监听，再交由调用方给容器挂空点击，把点击事件吃掉。
+     */
+    private fun disableVipClicks(view: View) {
+        view.setOnClickListener(null)
+        view.setOnLongClickListener(null)
+        view.setOnTouchListener(null)
+        view.isClickable = false
+        view.isLongClickable = false
+        view.isFocusable = false
+        view.isFocusableInTouchMode = false
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                disableVipClicks(view.getChildAt(index))
+            }
+        }
     }
 
     /**
