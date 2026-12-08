@@ -35,6 +35,33 @@ val Configs.Method.orNull get() = if (hasName()) name else null
 val Configs.Field.orNull get() = if (hasName()) name else null
 val Configs.Class.orNull get() = if (hasName()) name else null
 
+// 混淆后局部/匿名类的 getDeclaringClass() 会返回 null（9.8.0 的 KingPositionComponent$c$c 即是），
+// 因此反射走不到顶层类时，按 `$` 逐层裁剪类名兜底查找外层类。
+private fun outerClassByName(name: String, classLoader: ClassLoader): Class<*>? {
+    var outerName = name
+    while ('$' in outerName) {
+        outerName = outerName.substringBeforeLast('$')
+        outerName.findClassOrNull(classLoader)?.let { return it }
+    }
+    return null
+}
+
+// 从锚点类逐层向外查找声明了 Map 字段的组件类（即 holding componentMap 的 KingPositionComponent）
+private fun Class<*>.findOuterClassWithMapField(classLoader: ClassLoader): Class<*>? {
+    var cls: Class<*>? = this
+    while (cls != null) {
+        val componentClass = cls
+        val hasMapField = try {
+            componentClass.declaredFields.any { it.type == Map::class.java }
+        } catch (e: Throwable) {
+            false
+        }
+        if (hasMapField) return componentClass
+        cls = componentClass.declaringClass ?: outerClassByName(componentClass.name, classLoader)
+    }
+    return null
+}
+
 class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContext: Context) {
     init {
         instance = this
@@ -436,8 +463,9 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
 
     companion object {
         // hookinfo 缓存结构版本：仅当模块内部映射结构变化时才需要 +1（普通模块升级可复用缓存）
-        private const val HOOK_INFO_SCHEMA_VERSION_CODE = 1
-        private const val HOOK_INFO_SCHEMA_VERSION_NAME = "1"
+        // 2: 自动点赞改为按 kingPosition 组件 + 绑定方法签名定位，旧缓存里的 autoLike 映射不再适用
+        private const val HOOK_INFO_SCHEMA_VERSION_CODE = 2
+        private const val HOOK_INFO_SCHEMA_VERSION_NAME = "2"
         @JvmStatic
         fun findRealClassloader(classloader: BaseDexClassLoader): BaseDexClassLoader {
             val serviceField = classloader.javaClass.findFirstFieldByExactTypeOrNull(
@@ -926,13 +954,8 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                         null,
                         true
                     ).asSequence().firstNotNullOfOrNull {
-                        dexHelper.decodeMethodIndex(it)?.declaringClass?.run {
-                            var outerClass = this
-                            while (outerClass.declaringClass != null) {
-                                outerClass = outerClass.declaringClass!!
-                            }
-                            outerClass
-                        }
+                        dexHelper.decodeMethodIndex(it)?.declaringClass
+                            ?.findOuterClassWithMapField(classloader)
                     } ?: return@kingPositionComponent
                     val componentMapField = kingPositionComponentClass.declaredFields.firstOrNull {
                         it.type == Map::class.java

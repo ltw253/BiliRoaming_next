@@ -108,10 +108,11 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { GsonHook(lpparam.classLoader) }
                     startHook { KotlinxJsonHook(lpparam.classLoader) }
                     startHookDeferred { ShareHook(lpparam.classLoader) }
-                    startHookDeferred { AutoLikeHook(lpparam.classLoader) }
                     }
                     
                     startHook { SettingHook(lpparam.classLoader) }
+                    // 自动点赞是独立开关（高级设置里），不跟主功能开关绑定
+                    startHookDeferred { AutoLikeHook(lpparam.classLoader) }
                     
                     if (mainEnabled) {
                     startHook { SplashHook(lpparam.classLoader) }
