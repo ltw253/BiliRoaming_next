@@ -156,7 +156,8 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     /**
-     * 只做净化：去掉分享链接里的追踪参数，保留有用的 p / t / start_progress，
+     * 只做净化：去掉分享链接里的追踪参数，保留有用的 p / t / start_progress。
+     * p=1 是默认分P，等价于不带 p，直接丢弃；其他分P保留。
      */
     private fun transformUrl(url: String, transformAv: Boolean): String {
         val base = url.substringBefore('?').substringBefore('#')
@@ -175,7 +176,9 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             it.size == 2
         }.mapNotNull {
             when {
-                it[0] == "p" || it[0] == "t" -> "${it[0]}=${it[1]}"
+                // p=1 是默认分P，直接丢弃；非数字或非 1 的 p 原样保留
+                it[0] == "p" -> if (it[1].toIntOrNull() == 1) null else "p=${it[1]}"
+                it[0] == "t" -> "t=${it[1]}"
                 it[0] == "start_progress" -> it[1].toLongOrNull()?.let { t ->
                     "start_progress=${it[1]}&t=${t / 1000}"
                 }
@@ -221,11 +224,16 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         arrayOf("params_target_url", "share_content_url").forEach { key ->
             val value = runCatchingOrNull { bundle.getString(key) } ?: return@forEach
-            if (!value.isShortLink()) return@forEach
-            val resolved = resolveShortLink(value.trim())
-            if (resolved.isShortLink()) return@forEach
-            bundle.putString(key, resolved)
-            Log.d("ShareHook: 已转换 $key -> $resolved")
+            val resolved = if (value.isShortLink()) {
+                val r = resolveShortLink(value.trim())
+                if (r.isShortLink()) return@forEach
+                r
+            } else value
+            val purified = transformUrl(resolved, miniProgramEnabled)
+            if (purified != value) {
+                bundle.putString(key, purified)
+                Log.d("ShareHook: 已净化 $key -> $purified")
+            }
         }
     }
 
@@ -233,12 +241,16 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         instance.shareClickResultClass?.apply {
             hookAfterMethod("getLink") { param ->
                 val link = param.result as? String ?: return@hookAfterMethod
-                if (!link.isShortLink()) return@hookAfterMethod
-                val resolved = resolveShortLink(link)
-                if (resolved.isShortLink()) return@hookAfterMethod
-                param.result = resolved
-                param.thisObject.setObjectField("link", resolved)
-                Log.d("ShareHook: 已转换分享链接 -> $resolved")
+                val resolved = if (link.isShortLink()) {
+                    val r = resolveShortLink(link.trim())
+                    if (r.isShortLink()) return@hookAfterMethod
+                    r
+                } else link
+                val purified = transformUrl(resolved, miniProgramEnabled)
+                if (purified == link) return@hookAfterMethod
+                param.result = purified
+                param.thisObject.setObjectField("link", purified)
+                Log.d("ShareHook: 已净化分享链接 -> $purified")
             }
 
             hookAfterMethod("getContent") { param ->
