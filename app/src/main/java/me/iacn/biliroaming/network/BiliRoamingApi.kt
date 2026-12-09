@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.BuildConfig
+import me.iacn.biliroaming.UGCPlayViewReply
 import me.iacn.biliroaming.XposedInit
 import me.iacn.biliroaming.hook.BangumiSeasonHook.Companion.lastSeasonInfo
 import me.iacn.biliroaming.utils.*
@@ -55,6 +56,10 @@ object BiliRoamingApi {
         "cid=120453316&ep_id=285145&otype=json&fnval=16&module=pgc&platform=android&test=true"
     const val mainlandTestParams =
         "cid=13073143&ep_id=100615&otype=json&fnval=16&module=pgc&platform=android&test=true"
+
+    // 测速取样用的公开稿件：B 站 8K 演示片，无需解析服务器即可取流
+    private const val TEST_UGC_AID = 355749246L
+    private const val TEST_UGC_CID = 1115447032L
 
     private val seasonCache: AtomicReference<Triple<Int, AtomicReference<String?>, CountDownLatch>?> =
         AtomicReference(null)
@@ -410,6 +415,152 @@ object BiliRoamingApi {
             } ?: errors.putIfAbsent(area, "服务器不可用")
         }
         throw CustomServerException(errors)
+    }
+
+    /**
+     * 获取 UPOS / CDN 测速用的播放地址。
+     *
+     * 旧实现只从自有解析服务器取地址：未配置解析服务器、或解析服务器对测试剧集返回错误时，
+     * 测速会直接失败。这里按可用性依次回退，任一来源失败都不会中断整个测速：
+     * 1. 客户端内 playView（gRPC），复用 App 自身登录态，不依赖解析服务器；
+     * 2. 官方 playurl 接口；
+     * 3. 自有解析服务器（与原行为一致，优先用与当前地区相反的服务器）。
+     *
+     * 各来源拿到的都是 upgcxcode 直链，路径与签名与 host 无关，替换 authority 即可测各镜像服务器。
+     */
+    @JvmStatic
+    fun getSpeedTestUrl(): String? {
+        // 1. 客户端内 playView，无需解析服务器，通常也是最快的一条
+        runCatchingOrNull { getPlayViewTestUrl() }?.let {
+            Log.d("测速地址来源: 客户端 playView")
+            return it
+        }
+
+        // 2. 官方 playurl 接口
+        runCatchingOrNull { getOfficialTestUrl() }?.let {
+            Log.d("测速地址来源: 官方 playurl 接口")
+            return it
+        }
+
+        // 3. 自有解析服务器
+        runCatchingOrNull {
+            val cn = runCatchingOrNull { XposedInit.country.get(5L, TimeUnit.SECONDS) } == "cn"
+            val json = if (cn) {
+                getPlayUrl(overseaTestParams, arrayOf("hk", "tw"))
+            } else {
+                getPlayUrl(mainlandTestParams, arrayOf("cn"))
+            }
+            json?.toJSONObject()?.extractSpeedTestUrl()
+        }?.let {
+            Log.d("测速地址来源: 解析服务器")
+            return it
+        }
+
+        Log.w("获取测速地址失败：playView / 官方接口 / 解析服务器均不可用")
+        return null
+    }
+
+    /** 直连官方接口取一条直链，不依赖解析服务器。 */
+    private fun getOfficialTestUrl(): String? {
+        val cn = runCatchingOrNull { XposedInit.country.get(5L, TimeUnit.SECONDS) } == "cn"
+        val testParams = if (cn) mainlandTestParams else overseaTestParams
+
+        // PGC 播放接口：返回结构里 dash 直接在顶层
+        runCatchingOrNull {
+            val uri = Uri.Builder()
+                .scheme("https")
+                .encodedAuthority("api.bilibili.com")
+                .encodedPath(PATH_PLAYURL)
+                .encodedQuery(signQuery(testParams))
+                .toString()
+            getContent(uri)?.toJSONObject()?.extractSpeedTestUrl()
+        }?.let { return it }
+
+        // UGC 播放接口：dash 在 data 里
+        runCatchingOrNull {
+            val uri = Uri.Builder()
+                .scheme("https")
+                .encodedAuthority("api.bilibili.com")
+                .encodedPath("/x/player/playurl")
+                .encodedQuery(
+                    signQuery(
+                        mapOf(
+                            "avid" to TEST_UGC_AID.toString(),
+                            "cid" to TEST_UGC_CID.toString(),
+                            "qn" to "64",
+                            "fnval" to "16",
+                            "fnver" to "0",
+                            "fourk" to "1",
+                        )
+                    )
+                )
+                .toString()
+            getContent(uri)?.toJSONObject()?.optJSONObject("data")?.extractSpeedTestUrl()
+        }?.let { return it }
+
+        return null
+    }
+
+    /** 走客户端内部的 gRPC 播放接口，复用 App 自身的登录态，无需解析服务器。 */
+    private fun getPlayViewTestUrl(): String? {
+        val request = instance.playViewReqClass?.new()?.apply {
+            callMethod("setAid", TEST_UGC_AID)
+            callMethod("setCid", TEST_UGC_CID)
+            callMethod("setQn", 64)
+            callMethod("setFnval", 16)
+            callMethod("setFourk", true)
+            callMethod("setForceHost", 2)
+        } ?: return null
+        val data = instance.playURLMossClass?.new()
+            ?.callMethod("playView", request)
+            ?.callMethodAs<ByteArray>("toByteArray") ?: return null
+        val info = UGCPlayViewReply.parseFrom(data).videoInfo ?: return null
+        // 优先音频：文件小，测速快且省流量；没有音频（如纯 BGM 片段）时退回低码率视频
+        for (item in info.dashAudioList.sortedBy { it.bandwidth }) {
+            normalizeTestUrl(item.baseUrl)?.let { return it }
+        }
+        val streams = info.streamListList.orEmpty()
+            .sortedBy { it.dashVideo.bandwidth }
+        for (stream in streams) {
+            normalizeTestUrl(stream.dashVideo.baseUrl)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * 兼容 audio / dolby / flac / video 等不同返回结构。
+     * 优先取码率最低的音频：文件小、测速耗时短，流量占用也少。
+     */
+    private fun JSONObject.extractSpeedTestUrl(): String? {
+        val dash = optJSONObject("dash") ?: return null
+        val audios = mutableListOf<JSONObject>()
+        for (item in dash.optJSONArray("audio") ?: JSONArray()) audios.add(item)
+        dash.optJSONObject("dolby")?.optJSONArray("audio")?.let { array ->
+            for (item in array) audios.add(item)
+        }
+        dash.optJSONObject("flac")?.optJSONObject("audio")?.let { audios.add(it) }
+
+        audios.sortedBy { it.optInt("bandwidth", Int.MAX_VALUE) }.forEach { item ->
+            normalizeTestUrl(item.optString("base_url"))?.let { return it }
+        }
+        val videos = dash.optJSONArray("video")?.asSequence<JSONObject>()?.toList().orEmpty()
+            .sortedBy { it.optInt("id", Int.MAX_VALUE) }
+        for (item in videos) {
+            normalizeTestUrl(item.optString("base_url"))?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * 归一化为可测速的地址：
+     * UPOS 镜像只提供 http 服务，这里仅降级协议头；
+     * PCDN（IP:Port）地址无法替换成镜像域名，直接跳过。
+     */
+    private fun normalizeTestUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val authority = runCatchingOrNull { Uri.parse(url).authority }.orEmpty()
+        if (Regex("""^\d{1,3}(\.\d{1,3}){3}""").containsMatchIn(authority)) return null
+        return url.replaceFirst("https://", "http://")
     }
 
     @JvmStatic

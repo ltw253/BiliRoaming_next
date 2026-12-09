@@ -17,14 +17,16 @@ import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import me.iacn.biliroaming.network.BiliRoamingApi
-import me.iacn.biliroaming.network.BiliRoamingApi.getPlayUrl
-import me.iacn.biliroaming.network.BiliRoamingApi.mainlandTestParams
-import me.iacn.biliroaming.network.BiliRoamingApi.overseaTestParams
 import me.iacn.biliroaming.utils.*
-import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+
+/** 单个服务器最多下载的字节数，避免测速占用过多流量 */
+private const val TEST_BYTES_LIMIT = 6 * 1024 * 1024L
+
+/** 单个服务器最长取样时间，超过即按已下载量计算速度 */
+private const val TEST_DURATION_LIMIT_MS = 4000L
 
 data class SpeedTestResult(val name: String, val value: String, var speed: String)
 
@@ -96,6 +98,7 @@ class SpeedTestDialog(activity: Activity, prefs: SharedPreferences) :
             dialog.setTitle("正在测速……")
             val url = getTestUrl() ?: run {
                 dialog.setTitle("测速失败")
+                Log.toast("无法获取测试地址，请检查网络或解析服务器设置", force = true)
                 return@launch
             }
             XposedInit.moduleRes.getStringArray(R.array.upos_entries)
@@ -117,26 +120,38 @@ class SpeedTestDialog(activity: Activity, prefs: SharedPreferences) :
     @Suppress("BlockingMethodInNonBlockingContext") // Fuck JetBrain
     private suspend fun speedTest(upos: String, rawUrl: String) = try {
         withContext(speedTestDispatcher) {
-            withTimeout(5000) {
+            withTimeout(10000) {
                 val url = if (upos == "\$1") URL(rawUrl) else {
                     URL(Uri.parse(rawUrl).buildUpon().authority(upos).build().toString())
                 }
-                val connection = url.openConnection()
-                connection.connectTimeout = 5000
-                connection.readTimeout = 5000
-                connection.setRequestProperty("User-Agent", "Bilibili Freedoooooom/MarkII")
-                connection.connect()
-                val buffer = ByteArray(2048)
-                var size = 0
-                val start = System.currentTimeMillis()
-                connection.getInputStream().use { stream ->
-                    while (isActive) {
-                        val read = stream.read(buffer)
-                        if (read <= 0) break
-                        size += read
-                    }
+                val connection = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    useCaches = false
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Bilibili Freedoooooom/MarkII")
+                    setRequestProperty("Accept-Encoding", "identity")
                 }
-                size / (System.currentTimeMillis() - start) // KB/s
+                try {
+                    connection.connect()
+                    val buffer = ByteArray(2048)
+                    var size = 0L
+                    val start = System.currentTimeMillis()
+                    connection.inputStream.use { stream ->
+                        while (isActive) {
+                            val read = stream.read(buffer)
+                            if (read <= 0) break
+                            size += read
+                            if (size >= TEST_BYTES_LIMIT ||
+                                System.currentTimeMillis() - start >= TEST_DURATION_LIMIT_MS
+                            ) break
+                        }
+                    }
+                    // 字节 / 毫秒 恰好等于 KB/s
+                    size / (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                } finally {
+                    runCatching { connection.disconnect() }
+                }
             }
         }
     } catch (e: Throwable) {
@@ -145,21 +160,12 @@ class SpeedTestDialog(activity: Activity, prefs: SharedPreferences) :
 
     private suspend fun getTestUrl() = try {
         withContext(speedTestDispatcher) {
-            withTimeout(5000) {
-                val cn = runCatchingOrNull { XposedInit.country.get(5L, TimeUnit.SECONDS) } == "cn"
-                val json = if (cn) {
-                    getPlayUrl(overseaTestParams, arrayOf("hk", "tw"))
-                } else getPlayUrl(mainlandTestParams, arrayOf("cn"))
-                json?.toJSONObject()?.optJSONObject("dash")?.getJSONArray("audio")
-                    ?.asSequence<JSONObject>()
-                    ?.minWithOrNull { a, b -> a.optInt("bandwidth") - b.optInt("bandwidth") }
-                    ?.optString("base_url")?.replace("https", "http")
+            withTimeout(30000) {
+                BiliRoamingApi.getSpeedTestUrl()
             }
         }
-    } catch (e: BiliRoamingApi.CustomServerException) {
-        Log.w("请求解析服务器发生错误: ${e.message}")
-        null
     } catch (e: Throwable) {
+        Log.w("获取测速地址失败: $e")
         null
     }
 }
