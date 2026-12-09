@@ -103,7 +103,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     val popularClass by Weak { mHookInfo.popular.class_ from mClassLoader }
     val subtitleSpanClass by Weak { mHookInfo.subtitleSpan from mClassLoader }
     val chronosSwitchClass by Weak { mHookInfo.chronosSwitch from mClassLoader }
-    val biliSpaceClass by Weak { "com.bilibili.app.authorspace.api.BiliSpace" from mClassLoader }
     val biliVideoDetailClass by Weak {
         ("tv.danmaku.bili.ui.video.api.BiliVideoDetail" from mClassLoader)
             ?: ("tv.danmaku.bili.videopage.data.view.model.BiliVideoDetail" from mClassLoader)

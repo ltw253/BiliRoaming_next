@@ -151,8 +151,6 @@
     <string name="add_custom_button_summary">指定修改其中一個項目</string>
     <string name="add_korea_title">新增其他地區韓綜</string>
     <string name="add_korea_summary">在首頁標籤新增港澳台韓綜分頁</string>
-    <string name="fix_space_title">修復UP主空間</string>
-    <string name="fix_space_summary">修復部份被封鎖的UP主空間</string>
     <string name="play_arc_conf_title">解除播放限制</string>
     <string name="play_arc_conf_summary">解除部分版權影片禁止後台播放、小窗播放、投屏、聽影片等限制</string>
     <string name="customize_dynamic_title">淨化動態</string>

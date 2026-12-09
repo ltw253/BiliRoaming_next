@@ -22,7 +22,6 @@ import me.iacn.biliroaming.network.BiliRoamingApi
 import me.iacn.biliroaming.network.BiliRoamingApi.getAreaSearchBangumi
 import me.iacn.biliroaming.network.BiliRoamingApi.getContent
 import me.iacn.biliroaming.network.BiliRoamingApi.getSeason
-import me.iacn.biliroaming.network.BiliRoamingApi.getSpace
 import me.iacn.biliroaming.utils.*
 import org.json.JSONObject
 import java.io.InputStream
@@ -349,15 +348,6 @@ class BangumiSeasonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         fixView(data, url)?.let {
                             body.setObjectField(dataField, it)
                             body.setIntField("code", 0)
-                        }
-                    } else if (url.startsWith("https://app.bilibili.com/x/v2/space?")) {
-                        val code = body.getIntFieldOrNull("code")
-                        val mid = Uri.parse(url).getQueryParameter("vmid")?.toLongOrNull()
-                        if (code != 0 && sPrefs.getBoolean("fix_space", false)) {
-                            fixSpace(mid)?.let {
-                                body.setObjectField(dataField, it)
-                                body.setIntField("code", 0)
-                            }
                         }
                     }
                 }
@@ -704,18 +694,6 @@ class BangumiSeasonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 pagination = paginationReply { next = (++page).toString() }
         }
         return response
-    }
-
-    private fun fixSpace(mid: Long?): Any? {
-        mid ?: return null
-        instance.biliSpaceClass ?: return null
-        return getSpace(mid)?.let {
-            instance.fastJsonClass?.callStaticMethodOrNull(
-                instance.fastJsonParse(),
-                it,
-                instance.biliSpaceClass
-            )
-        }
     }
 
     private fun retrieveAreaSearchV2(data: Any?, url: String, area: String, type: String): Any? {
