@@ -46,14 +46,6 @@
         <item>@string/hwov_host</item>
         <item>@string/hk_bcache_host</item>
     </string-array>
-    <string-array name="overseas_accel_region_entries">
-        <item>大陆节点（推荐）</item>
-        <item>海外节点</item>
-    </string-array>
-    <string-array name="overseas_accel_region_values">
-        <item>mainland</item>
-        <item>overseas</item>
-    </string-array>
     <string-array name="tab_entries">
         <item>直播</item>
         <item>推荐</item>

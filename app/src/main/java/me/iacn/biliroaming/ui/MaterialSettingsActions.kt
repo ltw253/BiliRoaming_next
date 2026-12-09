@@ -29,8 +29,6 @@ import java.io.File
 internal class MaterialSettingsActions(
     private val hostActivity: Activity,
     private val factory: MaterialDialogFactory,
-    /** 二级菜单里改过设置后，让主页刷新一次（开关状态、摘要）。 */
-    private val onSettingsChanged: () -> Unit = {},
 ) {
 
     fun handle(preference: Preference): Boolean = when (preference.key) {
@@ -76,21 +74,6 @@ internal class MaterialSettingsActions(
                 factory,
                 preference.sharedPreferences,
             ) { value -> uposHost?.value = value }.show()
-            true
-        }
-
-        // 实验「海外卡顿优化」入口：就挂在 UPOS 测速下面，具体开关收在二级菜单里。
-        "overseas_accel_entry" -> {
-            val manager = preference.preferenceManager
-            MaterialOverseasAccelDialog(
-                factory = factory,
-                entry = preference,
-                forceUpos = manager?.findPreference("force_upos") as? TwoStatePreference,
-                blockPcdn = manager?.findPreference("block_pcdn") as? TwoStatePreference,
-                blockPcdnLive = manager?.findPreference("block_pcdn_live") as? TwoStatePreference,
-                uposHost = manager?.findPreference("upos_host") as? ListPreference,
-                onChanged = onSettingsChanged,
-            ).show()
             true
         }
 

@@ -23,22 +23,9 @@ object UposReplaceHelper {
         (runCatchingOrNull { XposedInit.country.get(5L, TimeUnit.SECONDS) } ?: "cn") == "cn"
     }
 
-    /**
-     * 实验「海外卡顿优化」总开关。打开后由 [OverseasAccel] 独占播放地址改写：
-     * 按实测速度挑节点、生成备用节点链、并顺带屏蔽 PCDN 中继。
-     */
-    val overseasAccelEnabled = sPrefs.getBoolean("overseas_accel", false)
-    val overseasAccelLiveEnabled = sPrefs.getBoolean("overseas_accel_live", false)
-
-    // 这三项在实验开启时被强制关闭：它们和实验写的是同一批播放地址，但只会换成
-    // upos_host 里那一个固定节点，正好把实验的“实测最快节点 + 备用链”覆盖掉。
-    // 设置界面在打开实验时也会主动把它们写回关闭，这里再兜一层，防止导入配置或
-    // 旧版本残留的值让两套逻辑同时生效。
-    val forceUpos = !overseasAccelEnabled && sPrefs.getBoolean("force_upos", false)
-    val enablePcdnBlock = !overseasAccelEnabled && sPrefs.getBoolean("block_pcdn", false)
-    val enableLivePcdnBlock =
-        if (overseasAccelEnabled) overseasAccelLiveEnabled
-        else sPrefs.getBoolean("block_pcdn_live", false)
+    val forceUpos = sPrefs.getBoolean("force_upos", false)
+    val enablePcdnBlock = sPrefs.getBoolean("block_pcdn", false)
+    val enableLivePcdnBlock = sPrefs.getBoolean("block_pcdn_live", false)
 
     private lateinit var videoUposList: CompletableFuture<List<String>>
     private val mainVideoUpos =
@@ -60,9 +47,7 @@ object UposReplaceHelper {
     }
     const val liveUpos = "c1--cn-gotcha01.bilivideo.com"
 
-    // 实验模式下 upos_host 会被写成 `$1`（不替换），这里必须额外放行，
-    // 否则 UposReplaceHook 会在入口直接 return，实验等于没开。
-    val enableUposReplace = (mainVideoUpos != "\$1") || overseasAccelEnabled
+    val enableUposReplace = (mainVideoUpos != "\$1")
 
     private val overseaVideoUposRegex by lazy {
         Regex("""(akamai|(ali|hw|cos)\w*ov|hk-eq-bcache|bstar1)""")
@@ -105,11 +90,6 @@ object UposReplaceHelper {
                 addAll(officialList.filter { !(it.contains(bCacheRegex) || it == mainVideoUpos) }
                     .ifEmpty { officialList })
                 addAll(extraVideoUposList)
-                // 实验模式借用这条真实签名地址给节点池测速（缓存过期才跑，不阻塞播放）。
-                if (overseasAccelEnabled) {
-                    playViewReply?.videoInfo?.streamListList?.firstOrNull()?.dashVideo?.baseUrl
-                        ?.let { OverseasAccel.maybeProbe(it) }
-                }
             }.also { hookTf(mClassLoader) }
         }
     }
@@ -144,8 +124,7 @@ object UposReplaceHelper {
     fun Uri.replaceUpos(upos: String): Uri = buildUpon().authority(upos).build()
 
     private fun hookTf(mClassLoader: ClassLoader) {
-        // 实验同样需要这个 TF 头：它让服务端只回镜像类型的 playurl，正是实验要换的那批地址。
-        if (!(enablePcdnBlock || forceUpos || overseasAccelEnabled)) return
+        if (!(enablePcdnBlock || forceUpos)) return
         // fake grpc TF header then only reply with mirror type playurl
         "com.bilibili.lib.moss.utils.RuntimeHelper".from(mClassLoader)
             ?.hookAfterMethod("tf") { param ->

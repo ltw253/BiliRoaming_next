@@ -122,7 +122,7 @@ class MaterialSettingsDialog private constructor(
         configureWindow()
         attachPreferenceEngine()
         dialogFactory = MaterialDialogFactory(hostActivity, theme)
-        actions = MaterialSettingsActions(hostActivity, dialogFactory) { refresh() }
+        actions = MaterialSettingsActions(hostActivity, dialogFactory)
         setContentView(buildRootView())
         renderPreferences()
         // checkUpdate() 可能在几分钟后才往「关于」里插入“更新”项，延迟刷新一次
@@ -1311,7 +1311,6 @@ class MaterialSettingsDialog private constructor(
         title.contains("过滤") -> R.drawable.ic_m3_filter
         title.contains("备份") -> R.drawable.ic_m3_backup
         title.contains("高级") -> R.drawable.ic_m3_tune
-        title.contains("实验") -> R.drawable.ic_m3_bug
         title.contains("设置") -> R.drawable.ic_m3_settings
         title.contains("关于") -> R.drawable.ic_m3_info
         else -> 0
@@ -1321,7 +1320,6 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("main_func") -> R.drawable.ic_m3_lock
         key.startsWith("custom_server") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_lock
         key.startsWith("upos") || key.startsWith("test_upos") || key.startsWith("force_upos") -> R.drawable.ic_m3_speed
-        key.startsWith("overseas_accel") -> R.drawable.ic_m3_speed
         key.startsWith("block_pcdn") -> R.drawable.ic_m3_block
         key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") -> R.drawable.ic_m3_speed
         key.startsWith("default_speed") || key.startsWith("long_press_speed") -> R.drawable.ic_m3_speed
