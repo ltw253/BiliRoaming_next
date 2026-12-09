@@ -95,6 +95,11 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 XposedInit.moduleRes.getString(R.string.save_log_summary).format(logFile.absolutePath)
             findPreference("custom_server")?.onPreferenceClickListener = this
             findPreference("test_upos")?.onPreferenceClickListener = this
+            // 实验「海外卡顿优化」与 UPOS 相关开关互斥，需要拦一次改动
+            findPreference("overseas_accel")?.onPreferenceChangeListener = this
+            findPreference("force_upos")?.onPreferenceChangeListener = this
+            findPreference("block_pcdn")?.onPreferenceChangeListener = this
+            findPreference("block_pcdn_live")?.onPreferenceChangeListener = this
             findPreference("customize_bottom_bar")?.onPreferenceClickListener = this
             findPreference("pref_export")?.onPreferenceClickListener = this
             findPreference("pref_import")?.onPreferenceClickListener = this
@@ -389,7 +394,60 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                         onAddCustomButtonClick()
                 }
             }
-            return true
+            return resolveUposConflict(preference, newValue)
+        }
+
+        /**
+         * 实验「海外卡顿优化」与原有 UPOS 相关选项的互斥处理。
+         *
+         * 冲突点：`force_upos` / `block_pcdn` / `block_pcdn_live` 和实验改写的是同一条播放
+         * 地址，而前者只会换成 `upos_host` 里固定选中的那一个节点 —— 正好把实验算出来的
+         * “实测最快节点 + 备用节点链”覆盖掉。两者同时生效时，后写的那份赢，行为不可预期。
+         *
+         * 处理方式：
+         * - 打开实验 -> 自动关闭这三项，并把 `upos_host` 写回「不替换」；
+         * - 打开 `force_upos` -> 自动关闭实验（都是全量改写，只能留一个，以后点的为准）；
+         * - 实验开着时再点 `block_pcdn*` -> 直接拦下（实验已包含该处理，开关不会停在打开）。
+         *
+         * 返回 false 表示这次改动被拦下。
+         */
+        private fun resolveUposConflict(preference: Preference, newValue: Any): Boolean {
+            val on = newValue as? Boolean ?: return true
+            val accelOn = prefs.getBoolean("overseas_accel", false)
+            return when (preference.key) {
+                "overseas_accel" -> {
+                    if (on) disableUposSettingsForAccel()
+                    true
+                }
+
+                "force_upos" -> {
+                    if (on && accelOn) {
+                        (findPreference("overseas_accel") as? TwoStatePreference)?.isChecked = false
+                        Log.toast("已关闭「海外卡顿优化」，两者不能同时生效", force = true)
+                    }
+                    true
+                }
+
+                "block_pcdn", "block_pcdn_live" -> {
+                    if (on && accelOn) {
+                        Log.toast("「海外卡顿优化」已包含这项处理，无需重复开启", force = true)
+                        false
+                    } else true
+                }
+
+                else -> true
+            }
+        }
+
+        /** 打开实验时，把会被它覆盖的 UPOS 选项写回关闭，并同步界面上的开关状态。 */
+        private fun disableUposSettingsForAccel() {
+            // 直接改 Preference 对象：setChecked / value 的 setter 会落盘并刷新依赖项，
+            // 界面上的旧开关因此能立刻跟着变过来（Material 设置页点击后会重绘）。
+            (findPreference("upos_host") as? ListPreference)?.value = "\$1"
+            (findPreference("force_upos") as? TwoStatePreference)?.isChecked = false
+            (findPreference("block_pcdn") as? TwoStatePreference)?.isChecked = false
+            (findPreference("block_pcdn_live") as? TwoStatePreference)?.isChecked = false
+            Log.toast("已关闭 UPOS 服务器相关设置，避免与海外卡顿优化冲突", force = true)
         }
 
         private fun selectImage(action: Int): Boolean {

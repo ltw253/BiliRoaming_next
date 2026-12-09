@@ -42,6 +42,14 @@
         <SwitchPreference android:key="disable_live_room_double_click" android:summary="@string/disable_live_room_double_click_summary" android:title="@string/disable_live_room_double_click_title" />
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="@string/experiment_category">
+        <SwitchPreference android:key="overseas_accel" android:summary="@string/overseas_accel_summary" android:title="@string/overseas_accel_title" />
+        <SwitchPreference android:defaultValue="true" android:dependency="overseas_accel" android:key="overseas_accel_probe" android:summary="@string/overseas_accel_probe_summary" android:title="@string/overseas_accel_probe_title" />
+        <ListPreference android:defaultValue="mainland" android:dependency="overseas_accel" android:entries="@array/overseas_accel_region_entries" android:entryValues="@array/overseas_accel_region_values" android:key="overseas_accel_region" android:summary="@string/overseas_accel_region_summary" android:title="@string/overseas_accel_region_title" />
+        <SwitchPreference android:defaultValue="true" android:dependency="overseas_accel" android:key="overseas_accel_backup" android:summary="@string/overseas_accel_backup_summary" android:title="@string/overseas_accel_backup_title" />
+        <SwitchPreference android:dependency="overseas_accel" android:key="overseas_accel_live" android:summary="@string/overseas_accel_live_summary" android:title="@string/overseas_accel_live_title" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/beautify_category">
         <SwitchPreference android:key="custom_theme" android:summary="@string/custom_theme_summary" android:title="@string/custom_theme_title" />
         <SwitchPreference android:key="auto_dark_splash" android:summary="@string/auto_dark_splash_summary" android:title="@string/auto_dark_splash_title" />

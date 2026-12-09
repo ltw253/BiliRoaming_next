@@ -156,6 +156,13 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { LongPressSpeed(lpparam.classLoader) }
                     startHook { SkipVideoAd(lpparam.classLoader) }
                     }
+
+                    // 实验「海外卡顿优化」不依赖主功能开关：它只改播放地址，和番剧解锁无关。
+                    // 主功能关闭时单独补挂，避免用户只开了实验却毫无效果。
+                    if (!mainEnabled && sPrefs.getBoolean("overseas_accel", false)) {
+                        startHook { UposReplaceHook(lpparam.classLoader) }
+                        startHook { P2pHook(lpparam.classLoader) }
+                    }
                     Log.d("HookTime: 全部 hook 安装耗时 = " + (android.os.SystemClock.elapsedRealtime() - hooksBeginAt) + "ms")
                 }
 

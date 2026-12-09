@@ -11,6 +11,7 @@ import me.iacn.biliroaming.network.BiliRoamingApi.getSeason
 import me.iacn.biliroaming.utils.*
 import me.iacn.biliroaming.utils.UposReplaceHelper.enableUposReplace
 import me.iacn.biliroaming.utils.UposReplaceHelper.isPCdnUpos
+import me.iacn.biliroaming.utils.UposReplaceHelper.overseasAccelEnabled
 import me.iacn.biliroaming.utils.UposReplaceHelper.replaceUpos
 import me.iacn.biliroaming.utils.UposReplaceHelper.videoUposBackups
 import org.json.JSONObject
@@ -1109,7 +1110,9 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }.onFailure { Log.e(it) }.getOrDefault(response)
 
     private fun VideoInfoKt.Dsl.reconstructVideoInfoUpos(isDownload: Boolean = false) {
-        if (!isDownload || !enableUposReplace) return
+        // 实验「海外卡顿优化」开启时 upos_host 被写回「不替换」，这里再调 replaceUpos()
+        // 会拼出 https://$1/… 这种坏地址；下载链路也不在实验的加速范围里，所以跳过。
+        if (!isDownload || !enableUposReplace || overseasAccelEnabled) return
         val newStreamList = streamList.map { stream ->
             stream.copy { reconstructStreamUpos() }
         }

@@ -1063,6 +1063,9 @@ class MaterialSettingsDialog private constructor(
         "skip_video_ad", "skip_video_ad_auto", "skip_video_ad_mute",
         "skip_video_ad_toast", "skip_video_ad_stats", "skip_video_ad_categories",
         "skip_video_ad_server", "skip_video_ad_min_duration", "skip_video_ad_countdown",
+        // 海外卡顿优化：移植自 Bilibili-thread-ripper，节点可用性随网络环境变化
+        "overseas_accel", "overseas_accel_probe", "overseas_accel_region",
+        "overseas_accel_backup", "overseas_accel_live",
     )
     private val knownIssueKeys = emptySet<String>()
     private val deprecatedKeys = setOf("revert_live_room_feed")
@@ -1311,6 +1314,7 @@ class MaterialSettingsDialog private constructor(
         title.contains("过滤") -> R.drawable.ic_m3_filter
         title.contains("备份") -> R.drawable.ic_m3_backup
         title.contains("高级") -> R.drawable.ic_m3_tune
+        title.contains("实验") -> R.drawable.ic_m3_bug
         title.contains("设置") -> R.drawable.ic_m3_settings
         title.contains("关于") -> R.drawable.ic_m3_info
         else -> 0
@@ -1320,6 +1324,7 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("main_func") -> R.drawable.ic_m3_lock
         key.startsWith("custom_server") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_lock
         key.startsWith("upos") || key.startsWith("test_upos") || key.startsWith("force_upos") -> R.drawable.ic_m3_speed
+        key.startsWith("overseas_accel") -> R.drawable.ic_m3_speed
         key.startsWith("block_pcdn") -> R.drawable.ic_m3_block
         key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") -> R.drawable.ic_m3_speed
         key.startsWith("default_speed") || key.startsWith("long_press_speed") -> R.drawable.ic_m3_speed

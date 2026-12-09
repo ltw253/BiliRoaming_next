@@ -153,4 +153,8 @@
         <item>16:9</item>
         <item>4:3</item>
     </string-array>
+    <string-array name="overseas_accel_region_entries">
+        <item>大陸節點（推薦）</item>
+        <item>海外節點</item>
+    </string-array>
 </resources>
