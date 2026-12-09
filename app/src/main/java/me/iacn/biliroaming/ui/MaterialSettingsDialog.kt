@@ -122,7 +122,7 @@ class MaterialSettingsDialog private constructor(
         configureWindow()
         attachPreferenceEngine()
         dialogFactory = MaterialDialogFactory(hostActivity, theme)
-        actions = MaterialSettingsActions(hostActivity, dialogFactory)
+        actions = MaterialSettingsActions(hostActivity, dialogFactory) { refresh() }
         setContentView(buildRootView())
         renderPreferences()
         // checkUpdate() 可能在几分钟后才往「关于」里插入“更新”项，延迟刷新一次
@@ -1064,8 +1064,7 @@ class MaterialSettingsDialog private constructor(
         "skip_video_ad_toast", "skip_video_ad_stats", "skip_video_ad_categories",
         "skip_video_ad_server", "skip_video_ad_min_duration", "skip_video_ad_countdown",
         // 海外卡顿优化：移植自 Bilibili-thread-ripper，节点可用性随网络环境变化
-        "overseas_accel", "overseas_accel_probe", "overseas_accel_region",
-        "overseas_accel_backup", "overseas_accel_live",
+        "overseas_accel_entry",
     )
     private val knownIssueKeys = emptySet<String>()
     private val deprecatedKeys = setOf("revert_live_room_feed")

@@ -41,7 +41,11 @@ import kotlinx.coroutines.*
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.hook.JsonHook
 import me.iacn.biliroaming.hook.SplashHook
+import me.iacn.biliroaming.ui.AccelEntrySummary
+import me.iacn.biliroaming.ui.MaterialDialogFactory
+import me.iacn.biliroaming.ui.MaterialOverseasAccelDialog
 import me.iacn.biliroaming.ui.MaterialSettingsDialog
+import me.iacn.biliroaming.ui.MaterialThemeHelper
 import me.iacn.biliroaming.utils.*
 import me.iacn.biliroaming.utils.UposReplaceHelper.isLocatedCn
 import java.io.ByteArrayOutputStream
@@ -95,8 +99,12 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 XposedInit.moduleRes.getString(R.string.save_log_summary).format(logFile.absolutePath)
             findPreference("custom_server")?.onPreferenceClickListener = this
             findPreference("test_upos")?.onPreferenceClickListener = this
-            // 实验「海外卡顿优化」与 UPOS 相关开关互斥，需要拦一次改动
-            findPreference("overseas_accel")?.onPreferenceChangeListener = this
+            // 实验「海外卡顿优化」入口（其余开关在它的二级菜单里）
+            findPreference("overseas_accel_entry")?.apply {
+                onPreferenceClickListener = this@PrefsFragment
+                summary = AccelEntrySummary.text(prefs.getBoolean("overseas_accel", false))
+            }
+            // 实验与 UPOS 相关开关互斥，需要拦一次改动
             findPreference("force_upos")?.onPreferenceChangeListener = this
             findPreference("block_pcdn")?.onPreferenceChangeListener = this
             findPreference("block_pcdn_live")?.onPreferenceChangeListener = this
@@ -404,8 +412,8 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
          * 地址，而前者只会换成 `upos_host` 里固定选中的那一个节点 —— 正好把实验算出来的
          * “实测最快节点 + 备用节点链”覆盖掉。两者同时生效时，后写的那份赢，行为不可预期。
          *
-         * 处理方式：
-         * - 打开实验 -> 自动关闭这三项，并把 `upos_host` 写回「不替换」；
+         * 反向的“打开实验时自动关掉这些项”在 [MaterialOverseasAccelDialog] 里做，因为实验
+         * 总开关本身就在它的二级菜单里、不是 Preference；这里只管主页上这三项被动到的情况：
          * - 打开 `force_upos` -> 自动关闭实验（都是全量改写，只能留一个，以后点的为准）；
          * - 实验开着时再点 `block_pcdn*` -> 直接拦下（实验已包含该处理，开关不会停在打开）。
          *
@@ -415,14 +423,10 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             val on = newValue as? Boolean ?: return true
             val accelOn = prefs.getBoolean("overseas_accel", false)
             return when (preference.key) {
-                "overseas_accel" -> {
-                    if (on) disableUposSettingsForAccel()
-                    true
-                }
-
                 "force_upos" -> {
                     if (on && accelOn) {
-                        (findPreference("overseas_accel") as? TwoStatePreference)?.isChecked = false
+                        prefs.edit().putBoolean("overseas_accel", false).apply()
+                        findPreference("overseas_accel_entry")?.summary = AccelEntrySummary.text(false)
                         Log.toast("已关闭「海外卡顿优化」，两者不能同时生效", force = true)
                     }
                     true
@@ -439,15 +443,28 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             }
         }
 
-        /** 打开实验时，把会被它覆盖的 UPOS 选项写回关闭，并同步界面上的开关状态。 */
-        private fun disableUposSettingsForAccel() {
-            // 直接改 Preference 对象：setChecked / value 的 setter 会落盘并刷新依赖项，
-            // 界面上的旧开关因此能立刻跟着变过来（Material 设置页点击后会重绘）。
-            (findPreference("upos_host") as? ListPreference)?.value = "\$1"
-            (findPreference("force_upos") as? TwoStatePreference)?.isChecked = false
-            (findPreference("block_pcdn") as? TwoStatePreference)?.isChecked = false
-            (findPreference("block_pcdn_live") as? TwoStatePreference)?.isChecked = false
-            Log.toast("已关闭 UPOS 服务器相关设置，避免与海外卡顿优化冲突", force = true)
+        /**
+         * 旧版列表界面里的实验入口。直接复用 Material 二级菜单，保证两套界面行为一致
+         * （Material 设置页正常时不会走到这里，只有它崩了才回退到旧界面）。
+         */
+        private fun onOverseasAccelEntryClick(): Boolean {
+            val host = activity ?: return false
+            return runCatching {
+                val factory = MaterialDialogFactory(host, MaterialThemeHelper(host, host))
+                MaterialOverseasAccelDialog(
+                    factory = factory,
+                    entry = findPreference("overseas_accel_entry"),
+                    forceUpos = preferenceManager.findPreference("force_upos") as? TwoStatePreference,
+                    blockPcdn = preferenceManager.findPreference("block_pcdn") as? TwoStatePreference,
+                    blockPcdnLive = preferenceManager.findPreference("block_pcdn_live") as? TwoStatePreference,
+                    uposHost = preferenceManager.findPreference("upos_host") as? ListPreference,
+                    onChanged = { runCatching { adapter.notifyDataSetChanged() } },
+                ).show()
+                true
+            }.getOrElse {
+                Log.e(it)
+                false
+            }
         }
 
         private fun selectImage(action: Int): Boolean {
@@ -1048,6 +1065,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             "update" -> onUpdateClick()
             "custom_server" -> onCustomServerClick()
             "test_upos" -> onTestUposClick()
+            "overseas_accel_entry" -> onOverseasAccelEntryClick()
             "customize_bottom_bar" -> onCustomizeBottomBarClick()
             "pref_export" -> onPrefExportClick()
             "pref_import" -> onPrefImportClick()

@@ -263,9 +263,12 @@
     <string name="block_pcdn_summary">【非必要不开启】可一定程度上优化视频加载速度，以实际情况为准</string>
     <string name="block_pcdn_live_title">阻止直播通过 PCDN 加载</string>
     <string name="block_pcdn_live_summary">【非必要不开启】避免占用大量上传带宽，同时可一定程度上优化直播加载速度，以实际情况为准</string>
-    <string name="experiment_category">实验</string>
     <string name="overseas_accel_title">海外卡顿优化</string>
-    <string name="overseas_accel_summary">移植自「Bilibili 线程撕裂者」的思路：把播放地址换成实测最快的国内镜像节点，并按速度准备备用节点。开启后会自动关闭上面的 UPOS 服务器相关选项，两者不能同时生效</string>
+    <string name="overseas_accel_entry_summary">移植自「Bilibili 线程撕裂者」的播放地址改写思路，改善海外观看卡顿（实验功能）</string>
+    <string name="overseas_accel_enable_title">启用海外卡顿优化</string>
+    <string name="overseas_accel_summary">播放地址改用实测最快的国内镜像节点并生成备用节点链；打开时会自动关闭与它冲突的 UPOS 服务器相关选项</string>
+    <string name="overseas_accel_state_on">当前：已开启</string>
+    <string name="overseas_accel_state_off">当前：已关闭</string>
     <string name="overseas_accel_probe_title">启动时自动测速</string>
     <string name="overseas_accel_probe_summary">首次进入视频时在后台测量各节点速度并缓存 6 小时，约消耗数 MB 流量；关闭后按固定顺序使用节点</string>
     <string name="overseas_accel_region_title">节点来源</string>

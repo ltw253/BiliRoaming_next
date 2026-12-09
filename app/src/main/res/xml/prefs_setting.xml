@@ -21,6 +21,7 @@
     <PreferenceCategory android:title="@string/cdn_category">
         <ListPreference android:defaultValue="@string/ali_host" android:entries="@array/upos_entries" android:entryValues="@array/upos_values" android:key="upos_host" android:summary="@string/custom_upos_summary" android:title="@string/custom_upos_title" />
         <Preference android:key="test_upos" android:summary="@string/test_upos_summary" android:title="@string/test_upos_title" />
+        <Preference android:key="overseas_accel_entry" android:summary="@string/overseas_accel_entry_summary" android:title="@string/overseas_accel_title" />
         <SwitchPreference android:key="force_upos" android:summary="@string/force_upos_summary" android:title="@string/force_upos_title" />
         <SwitchPreference android:key="block_pcdn" android:summary="@string/block_pcdn_summary" android:title="@string/block_pcdn_title" />
         <SwitchPreference android:key="block_pcdn_live" android:summary="@string/block_pcdn_live_summary" android:title="@string/block_pcdn_live_title" />
@@ -40,14 +41,6 @@
         <SwitchPreference android:key="forbid_switch_live_room" android:summary="@string/forbid_switch_live_room_summary" android:title="@string/forbid_switch_live_room_title" />
         <SwitchPreference android:key="forbid_player_long_click_accelerate" android:summary="@string/forbid_player_long_click_accelerate_summary" android:title="@string/forbid_player_long_click_accelerate_title" />
         <SwitchPreference android:key="disable_live_room_double_click" android:summary="@string/disable_live_room_double_click_summary" android:title="@string/disable_live_room_double_click_title" />
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="@string/experiment_category">
-        <SwitchPreference android:key="overseas_accel" android:summary="@string/overseas_accel_summary" android:title="@string/overseas_accel_title" />
-        <SwitchPreference android:defaultValue="true" android:dependency="overseas_accel" android:key="overseas_accel_probe" android:summary="@string/overseas_accel_probe_summary" android:title="@string/overseas_accel_probe_title" />
-        <ListPreference android:defaultValue="mainland" android:dependency="overseas_accel" android:entries="@array/overseas_accel_region_entries" android:entryValues="@array/overseas_accel_region_values" android:key="overseas_accel_region" android:summary="@string/overseas_accel_region_summary" android:title="@string/overseas_accel_region_title" />
-        <SwitchPreference android:defaultValue="true" android:dependency="overseas_accel" android:key="overseas_accel_backup" android:summary="@string/overseas_accel_backup_summary" android:title="@string/overseas_accel_backup_title" />
-        <SwitchPreference android:dependency="overseas_accel" android:key="overseas_accel_live" android:summary="@string/overseas_accel_live_summary" android:title="@string/overseas_accel_live_title" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/beautify_category">
