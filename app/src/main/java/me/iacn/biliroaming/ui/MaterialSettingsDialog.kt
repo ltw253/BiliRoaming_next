@@ -1060,9 +1060,6 @@ class MaterialSettingsDialog private constructor(
         // 依赖特定客户端版本 / 外部服务，仍可能失效
         "info_bottom_tab_entry", "auto_generate_subtitle", "fake_non_multiwindow",
         "force_th_comment", "add_custom_button",
-        "skip_video_ad", "skip_video_ad_auto", "skip_video_ad_mute",
-        "skip_video_ad_toast", "skip_video_ad_stats", "skip_video_ad_categories",
-        "skip_video_ad_server", "skip_video_ad_min_duration", "skip_video_ad_countdown",
     )
     private val knownIssueKeys = emptySet<String>()
     private val deprecatedKeys = setOf("revert_live_room_feed")
