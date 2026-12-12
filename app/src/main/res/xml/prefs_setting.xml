@@ -56,6 +56,7 @@
         <Preference android:key="customize_bottom_bar" android:summary="@string/customize_bottom_bar_summary" android:title="@string/customize_bottom_bar_title" />
         <SwitchPreference android:key="add_custom_button" android:summary="@string/add_custom_button_summary" android:title="@string/add_custom_button_title" />
         <SwitchPreference android:key="remove_vip_section" android:summary="@string/remove_vip_section_summary" android:title="@string/remove_vip_section_title" />
+        <SwitchPreference android:dependency="remove_vip_section" android:key="vip_section_pull_up" android:summary="@string/vip_section_pull_up_summary" android:title="@string/vip_section_pull_up_title" />
         <SwitchPreference android:key="hide_live_watermark" android:summary="@string/hide_live_watermark_summary" android:title="@string/hide_live_watermark_title" />
         <SwitchPreference android:key="no_live_mask" android:summary="@string/no_live_mask_summary" android:title="@string/no_live_mask_title" />
         <MultiSelectListPreference android:entries="@array/live_popup_entries" android:entryValues="@array/live_popup_values" android:key="purify_live_popups" android:summary="@string/purify_live_popups_summary" android:title="@string/purify_live_popups_title" />
