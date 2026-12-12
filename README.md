@@ -48,7 +48,7 @@
 
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)；最新版本 1.7.4 的详细说明见 [RELEASE_NOTES_v1.7.4.md](docs/RELEASE_NOTES_v1.7.4.md)。
+见 [CHANGELOG.md](CHANGELOG.md)；最新版本 1.7.5-fix 的详细说明见 [RELEASE_NOTES_v1.7.5-fix.md](docs/RELEASE_NOTES_v1.7.5-fix.md)。
 
 最近一次性能优化（同一设备实测中位数）：
 
