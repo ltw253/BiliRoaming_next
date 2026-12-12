@@ -10,6 +10,7 @@ import me.iacn.biliroaming.utils.json.getObjectAs
 import me.iacn.biliroaming.utils.json.getObjectAsHelperOrNull
 import me.iacn.biliroaming.utils.json.getObjectOrNull
 import me.iacn.biliroaming.utils.json.toJsonHelper
+import java.lang.reflect.Field
 
 class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val hidden = sPrefs.getBoolean("hidden", false)
@@ -19,6 +20,10 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     @Volatile
     private var loggedFeedItems = false
+
+    /** 封面比例写入失败只提示一次。 */
+    @Volatile
+    private var loggedCoverRatioFailure = false
 
     private val filterSet = sPrefs.getStringSet("customize_home_recommend", emptySet()).orEmpty()
 
@@ -111,6 +116,14 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     companion object {
         /** 首页广告 goto/card_type 关键词（原先在每张卡片的 lambda 里新建 list）。 */
         private val adGotoTokens = arrayOf("ad", "cm", "cm_v2", "banner")
+
+        /**
+         * 封面比例字段名候选。
+         * 旧版本模型属性名是 smallCoverWhRatio；9.8.0 起该属性改成了与 JSON key 同名的
+         * small_cover_wh_ratio（原字段名在 dex 里已经不存在，只剩 toString 里的字面量），
+         * 所以只按旧名字找会抛 NoSuchFieldException 并被吞掉，表现为「功能失效」。
+         */
+        private val coverRatioKeys = arrayOf("smallCoverWhRatio", "small_cover_wh_ratio")
 
         private const val REASON_ID_TITLE = 1145140L
         private const val REASON_ID_RCMD_REASON = 1145141L
@@ -370,12 +383,76 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
     }
 
-    private fun Any.customSmallCoverWhRatio() {
+    private fun Any.customSmallCoverWhRatio(json: JsonHelper) {
         if (handleCoverRatio == 0f) return
-        runCatchingOrNull {
-            setFloatField("smallCoverWhRatio", handleCoverRatio)
+
+        // 1) Map / JSONObject 载体：fastjson 的 JSONObject 实现 Map，直接按 key 写值，
+        //    完全不依赖模型类字段名。
+        if (this is MutableMap<*, *>) {
+            @Suppress("UNCHECKED_CAST")
+            val map = this as MutableMap<String, Any?>
+            val key = coverRatioKeys.firstOrNull { map.containsKey(it) } ?: coverRatioKeys.last()
+            if (runCatchingOrNull { map[key] = handleCoverRatio } != null) {
+                Log.d("PegasusHook: 封面比例已写入 map key=$key value=$handleCoverRatio")
+                return
+            }
+        }
+
+        // 2) Java 模型：先按「序列化名」（@SerializedName / @JSONField 的 value）取字段，再退回
+        //    「字段名」。9.8.0 起模型属性名与 JSON key 不再一致，只按字段名找必然落空。
+        val helper = runCatchingOrNull { toJsonHelper(json.javaClass) }
+        val field = coverRatioKeys.asSequence().mapNotNull { key ->
+            runCatchingOrNull { helper?.getField(key) }
+        }.firstOrNull() ?: coverRatioKeys.asSequence().mapNotNull { key ->
+            runCatchingOrNull { javaClass.findField(key) }
+        }.firstOrNull()
+
+        if (field?.writeCoverRatio(this) == true) {
+            Log.d("PegasusHook: 封面比例已写入字段 ${field.name} value=$handleCoverRatio")
+            return
+        }
+
+        // 3) 兜底：字段名没被混淆但写法不同（如 coverWhRatio）时按类型 + 名字特征找一次。
+        val looseField = generateSequence(javaClass as Class<*>?) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .firstOrNull { f ->
+                (f.type == Float::class.javaPrimitiveType || f.type == Double::class.javaPrimitiveType
+                        || f.type == Float::class.javaObjectType || f.type == Double::class.javaObjectType)
+                        && f.name.contains("cover", ignoreCase = true)
+                        && f.name.contains("ratio", ignoreCase = true)
+            }
+        if (looseField?.writeCoverRatio(this) == true) {
+            Log.d("PegasusHook: 封面比例已写入兜底字段 ${looseField.name} value=$handleCoverRatio")
+            return
+        }
+
+        // 失败不再静默：只提示一次，避免刷日志，也方便定位新版本又改了什么。
+        if (!loggedCoverRatioFailure) {
+            loggedCoverRatioFailure = true
+            Log.d("PegasusHook: 自定义封面比例写入失败，config=${javaClass.name}")
         }
     }
+
+    /** 按字段实际类型写入比例值；类型不认识则视为失败，交给上层继续尝试。 */
+    private fun Field.writeCoverRatio(target: Any): Boolean = runCatchingOrNull {
+        isAccessible = true
+        when {
+            type == Float::class.javaPrimitiveType || type == Float::class.javaObjectType ->
+                set(target, handleCoverRatio)
+
+            type == Double::class.javaPrimitiveType || type == Double::class.javaObjectType ->
+                set(target, handleCoverRatio.toDouble())
+
+            type == Int::class.javaPrimitiveType || type == Int::class.javaObjectType ->
+                set(target, handleCoverRatio.toInt())
+
+            type == String::class.java ->
+                set(target, handleCoverRatio.toString())
+
+            else -> return@runCatchingOrNull null
+        }
+        true
+    } ?: false
 
     private fun isPromoteRelate(item: Any) = removeRelatePromote
             && (item.callMethod("getFromSourceType") == 2L ||
@@ -551,7 +628,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             if (!feedConvertEnabled) return
             json.getObjectOrNull("config")?.apply {
                 disableAutoRefresh()
-                customSmallCoverWhRatio()
+                customSmallCoverWhRatio(json)
             }
             if (!hidden && !removeHomeAds) return
             val items = json.getObjectOrNull("items") as? ArrayList<Any> ?: return

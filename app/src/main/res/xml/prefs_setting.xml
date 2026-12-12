@@ -134,7 +134,6 @@
         <SwitchPreference android:key="auto_like" android:summary="@string/auto_like_summary" android:title="@string/auto_like_title" />
         <SwitchPreference android:key="enable_av" android:summary="@string/enable_av_summary" android:title="@string/enable_av_title" />
         <SwitchPreference android:key="custom_download_thread" android:summary="@string/custom_download_thread_summary" android:title="@string/custom_download_thread_title" />
-        <SwitchPreference android:defaultValue="true" android:key="fix_space" android:summary="@string/fix_space_summary" android:title="@string/fix_space_title" />
         <SwitchPreference android:defaultValue="false" android:key="force_browser" android:summary="@string/force_browser_summary" android:title="@string/force_browser_title" />
         <SwitchPreference android:key="block_update" android:title="@string/block_update_title" />
         <SwitchPreference android:key="block_modules" android:summary="@string/block_modules_summary" android:title="@string/block_modules_title" />
