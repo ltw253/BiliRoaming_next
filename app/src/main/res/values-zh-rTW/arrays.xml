@@ -120,6 +120,11 @@
         <item>滾動橫幅</item>
         <item>電池任務</item>
         <item>正在去買</item>
+        <item>頂部廣告</item>
+        <item>賽事卡片</item>
+        <item>底部購物車按鈕</item>
+        <item>底部送禮按鈕</item>
+        <item>底部送人氣票按鈕</item>
     </string-array>
     <string-array name="half_screen_quality_entries">
         <item>預設</item>

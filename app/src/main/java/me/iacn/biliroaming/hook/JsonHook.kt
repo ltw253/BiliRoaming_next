@@ -1,13 +1,50 @@
 package me.iacn.biliroaming.hook
 
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import de.robv.android.xposed.XC_MethodHook
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.*
+import java.lang.ref.WeakReference
 import java.lang.reflect.Type
+import java.util.concurrent.atomic.AtomicBoolean
 
 class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     companion object {
         val bottomItems = mutableListOf<BottomItem>()
         val drawerItems = mutableListOf<BottomItem>()
+
+        /**
+         * 「净化直播间浮窗」的视图层规则：key 与 `res/values/arrays.xml` 的
+         * `live_popup_values` 一一对应；id / 类名均来自 B 站 9.8.0 直播间界面的扫描结果。
+         */
+        private val PURIFY_RULES: Map<String, PurifyRule> = mapOf(
+            // 顶部广告：顶部运营位右侧的 lynx 卡片
+            "topOperationLynx" to PurifyRule(
+                listOf("top_operation_right_lynx_container"),
+                emptyList()
+            ),
+            // 赛事卡片
+            "matchCard" to PurifyRule(listOf("match_card_root_view"), emptyList()),
+            // 底部购物车按钮：互动外挂面板及其内部 RecyclerView
+            "outerPanel" to PurifyRule(
+                listOf("live_outer_panel", "rv_outer_panel"),
+                listOf("LiveOuterPanelViewV2")
+            ),
+            // 底部送礼按钮：送礼入口 + 图标 + 数量角标
+            "sendGiftButton" to PurifyRule(
+                listOf("send_gift_layout", "live_send_gift", "iv_gift_icon", "tv_gift_num"),
+                emptyList()
+            ),
+            // 底部送人气票按钮：极速送礼连击进度
+            "speedySendGift" to PurifyRule(
+                listOf("fr_speedy_send_gift", "v_speedy_send_progress"),
+                listOf("LiveSpeedySendGiftProgress")
+            )
+        )
     }
 
     override fun startHook() {
@@ -417,6 +454,11 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             Type::class.java,
             "com.alibaba.fastjson.parser.Feature[]"
         ) { param ->
+            // 净化直播间浮窗的视图层部分：顶部广告 / 赛事卡片 / 底部购物车 / 送礼 / 人气票按钮
+            // 都写死在布局里，没有接口字段可删，所以在这里借一次 parse 回调做初始化
+            // （id、类名规则 + 直播间生命周期 hook，内部只跑一次）
+            startLivePopupPurify(purifyLivePopups)
+
             var result = param.result ?: return@hookAfterMethod
             if (result.javaClass == instance.generalResponseClass)
                 result = result.getObjectField("data") ?: return@hookAfterMethod
@@ -477,6 +519,197 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
     }
+
+    // region 净化直播间浮窗（视图层）
+
+    /** 命中即隐藏的资源 id（启动时按名字解析成 int，运行期只做 O(1) 查表）。 */
+    private val purifyIds = HashSet<Int>()
+
+    /** 命中即隐藏的类简名（有些浮层没有稳定 id，只能按类名认）。 */
+    private val purifyClasses = ArrayList<String>()
+
+    /** 当前是否在直播间，热路径靠它最快短路。 */
+    @Volatile
+    private var inLiveRoom = false
+
+    private var liveActivityRef: WeakReference<Activity>? = null
+
+    /** 正在隐藏时置位，避免 setVisibility hook 递归。 */
+    private var purifying = false
+
+    private val uiHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    /** 进入直播间才安装的临时 hook，离开时卸载。 */
+    private val purifyHooks = ArrayList<XC_MethodHook.Unhook>()
+
+    /** parse hook 会被高频调用，这里保证初始化只做一次。 */
+    private val purifyInited = AtomicBoolean(false)
+
+    private fun startLivePopupPurify(selected: Set<String>) {
+        if (!purifyInited.compareAndSet(false, true)) return
+        if (selected.isEmpty()) return
+        selected.forEach { applyPurifyRule(it) }
+        // 关掉底部送礼按钮时，极速送礼（送人气票）的进度层也一起藏掉，否则会留下空浮层
+        if (selected.contains("sendGiftButton")) applyPurifyRule("speedySendGift")
+        if (purifyIds.isEmpty() && purifyClasses.isEmpty()) return
+
+        Log.d("[LivePurify] 视图层净化启用：${purifyIds.size} 个 id，${purifyClasses.size} 个类")
+
+        hookPurifyLifecycle()
+        hookPurifyWindowAddView()
+    }
+
+    private fun applyPurifyRule(key: String) {
+        val rule = PURIFY_RULES[key] ?: return
+        rule.ids.forEach { name ->
+            val id = runCatching { getResId(name, "id") }.getOrDefault(0)
+            if (id != 0) purifyIds.add(id)
+        }
+        purifyClasses.addAll(rule.classes)
+    }
+
+    private fun purifyMatches(view: View): Boolean {
+        val id = view.id
+        if (id != View.NO_ID && purifyIds.contains(id)) return true
+        if (purifyClasses.isEmpty()) return false
+        val name = view.javaClass.name
+        return purifyClasses.any { name.endsWith(".$it") }
+    }
+
+    private fun hookPurifyLifecycle() {
+        Activity::class.java.hookAfterMethod("onResume") { param ->
+            (param.thisObject as? Activity)?.let { onLiveRoomResume(it) }
+        }
+        Activity::class.java.hookBeforeMethod("onPause") { param ->
+            (param.thisObject as? Activity)?.let { onLiveRoomPause(it) }
+        }
+        // 兜底：某些版本房间页不回调 super.onResume，直接挂到房间 Activity 上
+        instance.liveRoomActivityClass?.let { cls ->
+            runCatching {
+                cls.hookAfterMethod("onResume") { param ->
+                    (param.thisObject as? Activity)?.let { onLiveRoomResume(it) }
+                }
+                cls.hookBeforeMethod("onPause") { param ->
+                    (param.thisObject as? Activity)?.let { onLiveRoomPause(it) }
+                }
+            }
+        }
+    }
+
+    private fun onLiveRoomResume(activity: Activity) {
+        if (!isLiveRoomActivity(activity)) return
+        if (inLiveRoom && liveActivityRef?.get() === activity) return
+        inLiveRoom = true
+        liveActivityRef = WeakReference(activity)
+        installPurifyHooks()
+        // 直播间是分帧 inflate 的，多扫几个时间点，晚出现的浮层也能被藏掉
+        listOf(300L, 800L, 1500L, 3000L, 6000L, 10000L).forEach { delay ->
+            uiHandler.postDelayed({
+                if (!activity.isFinishing) purifyTree(activity)
+            }, delay)
+        }
+    }
+
+    private fun onLiveRoomPause(activity: Activity) {
+        if (!isLiveRoomActivity(activity)) return
+        if (liveActivityRef?.get() !== activity) return
+        uninstallPurifyHooks()
+        inLiveRoom = false
+        liveActivityRef = null
+    }
+
+    private fun isLiveRoomActivity(activity: Activity): Boolean {
+        val name = activity.javaClass.name
+        if (name.startsWith("com.bilibili.bililive.room")) return true
+        if (name.startsWith("com.bilibili.bililive.videoliveplayer")) return true
+        return instance.liveRoomActivityClass?.isInstance(activity) == true
+    }
+
+    private fun purifyTree(activity: Activity) {
+        val root = activity.window?.decorView ?: return
+        purifyHideTree(root)
+    }
+
+    private fun purifyHideTree(view: View) {
+        purifyHide(view)
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = runCatching { view.getChildAt(i) }.getOrNull() ?: continue
+                purifyHideTree(child)
+            }
+        }
+    }
+
+    private fun purifyHide(view: View) {
+        if (view.visibility == View.GONE) return
+        if (!purifyMatches(view)) return
+        runCatching {
+            purifying = true
+            view.visibility = View.GONE
+        }
+        purifying = false
+    }
+
+    private fun installPurifyHooks() {
+        if (purifyHooks.isNotEmpty()) return
+
+        // 被选中控件再次被置为 VISIBLE 时立刻改回 GONE
+        runCatching {
+            View::class.java.getDeclaredMethod("setVisibility", Int::class.javaPrimitiveType!!)
+                .hookMethod(object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (purifying || !inLiveRoom) return
+                        if (param.args[0] as? Int != View.VISIBLE) return
+                        val view = param.thisObject as? View ?: return
+                        if (!purifyMatches(view)) return
+                        runCatching {
+                            purifying = true
+                            view.visibility = View.GONE
+                        }
+                        purifying = false
+                    }
+                })?.let { purifyHooks.add(it) }
+        }
+
+        // 新 addView 进来的浮层同样处理
+        runCatching {
+            ViewGroup::class.java.declaredMethods
+                .filter { it.name == "addView" }
+                .forEach { m ->
+                    m.hookMethod(object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            if (purifying || !inLiveRoom) return
+                            val view = param.args.firstOrNull() as? View ?: return
+                            purifyHideTree(view)
+                        }
+                    })?.let { purifyHooks.add(it) }
+                }
+        }
+    }
+
+    /** 独立窗口型浮层（不在 decorView 里），挂到窗口时也处理一次。 */
+    private fun hookPurifyWindowAddView() {
+        runCatching {
+            val wmg = "android.view.WindowManagerGlobal".findClassOrNull(mClassLoader)
+                ?: return@runCatching
+            wmg.hookAllMethods("addView", object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if (purifying || !inLiveRoom) return
+                    val view = param.args.firstOrNull() as? View ?: return
+                    purifyHideTree(view)
+                }
+            })
+        }.onFailure { Log.d("[LivePurify] 跳过 WindowManagerGlobal hook: $it") }
+    }
+
+    private fun uninstallPurifyHooks() {
+        purifyHooks.forEach { runCatching { it.unhook() } }
+        purifyHooks.clear()
+    }
+
+    private class PurifyRule(val ids: List<String>, val classes: List<String>)
+
+    // endregion
 
     private fun configTab(data: Any?, tabClass: Class<*>?) {
         val tab = data?.getObjectFieldAs<MutableList<Any>>("tab") ?: return
