@@ -260,8 +260,8 @@ class MaterialSettingsDialog private constructor(
     private fun buildHeader(): View {
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(theme.dp(24), theme.dp(20) + systemBarHeight("status_bar_height"),
-                theme.dp(16), theme.dp(4))
+            // 顶部不在状态栏方向预留任何空间：标题直接贴窗口上沿。
+            setPadding(theme.dp(24), 0, theme.dp(16), theme.dp(4))
         }
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -437,8 +437,8 @@ class MaterialSettingsDialog private constructor(
     private fun buildFooter(): View {
         val footer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(theme.dp(16), 0, theme.dp(16),
-                theme.dp(16) + systemBarHeight("navigation_bar_height"))
+            // 底部不在导航栏/屏幕底边方向预留任何空间：版本号直接贴窗口下沿。
+            setPadding(theme.dp(16), 0, theme.dp(16), 0)
             setBackgroundColor(safeSurface())
         }
         footer.addView(
@@ -458,13 +458,13 @@ class MaterialSettingsDialog private constructor(
                     theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
                 )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(0, theme.dp(10), 0, 0)
+                setPadding(0, theme.dp(8), 0, 0)
             }
         )
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
-            setPadding(0, theme.dp(6), 0, 0)
+            setPadding(0, theme.dp(4), 0, 0)
         }
         buttons.addView(
             md3Button(theme.string(R.string.material_settings_back), filled = false) { dismiss() }
@@ -484,7 +484,7 @@ class MaterialSettingsDialog private constructor(
                 )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 gravity = Gravity.CENTER
-                setPadding(0, theme.dp(10), 0, 0)
+                setPadding(0, theme.dp(6), 0, 0)
             }
         )
         return footer
@@ -1062,7 +1062,7 @@ class MaterialSettingsDialog private constructor(
         "force_th_comment", "add_custom_button",
     )
     private val knownIssueKeys = emptySet<String>()
-    private val deprecatedKeys = setOf("revert_live_room_feed")
+    private val deprecatedKeys = emptySet<String>()
 
     private fun badgeTypeFor(key: String?): BadgeType? = when {
         key == null -> null
@@ -1092,7 +1092,6 @@ class MaterialSettingsDialog private constructor(
 
     private fun noteRes(key: String?): Int? = when (key) {
         "live_quality", "live_quality_wifi", "live_quality_cell" -> R.string.material_note_live_quality
-        "revert_live_room_feed" -> R.string.material_note_revert_live
         "hidden" -> R.string.material_note_hidden_gate
         else -> null
     }
@@ -1334,7 +1333,7 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("author") || key.startsWith("help") || key.startsWith("tg") ||
                 key.startsWith("group") || key.startsWith("support") -> R.drawable.ic_m3_info
         key.startsWith("custom_link") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_open
-        key.startsWith("teenagers") || key.startsWith("revert_") || key.startsWith("disable_") -> R.drawable.ic_m3_block
+        key.startsWith("teenagers") || key.startsWith("disable_") -> R.drawable.ic_m3_block
         key.startsWith("allow_") || key.startsWith("fix_download") || key.startsWith("add_") -> R.drawable.ic_m3_download
         key.startsWith("play_") || key.startsWith("forbid_") || key.startsWith("replace_") -> R.drawable.ic_m3_play
         key.startsWith("customize_") || key.startsWith("keyword") -> R.drawable.ic_m3_widgets
@@ -1347,10 +1346,5 @@ class MaterialSettingsDialog private constructor(
     override fun dismiss() {
         runCatching { me.iacn.biliroaming.ThemeSync.send(hostActivity) }
         super.dismiss()
-    }
-
-    private fun systemBarHeight(name: String): Int {
-        val id = context.resources.getIdentifier(name, "dimen", "android")
-        return if (id > 0) context.resources.getDimensionPixelSize(id) else theme.dp(24)
     }
 }
