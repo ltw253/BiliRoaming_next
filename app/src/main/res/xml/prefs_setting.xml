@@ -105,7 +105,9 @@
         <SwitchPreference android:key="save_comment_image" android:summary="@string/save_comment_image_summary" android:title="@string/save_comment_image_title" />
         <SwitchPreference android:key="disable_auto_refresh" android:summary="@string/disable_auto_refresh_summary" android:title="@string/disable_auto_refresh_title" />
         <Preference android:key="customize_dynamic" android:summary="@string/customize_dynamic_summary" android:title="@string/customize_dynamic_title" />
-    </PreferenceCategory>
+            <SwitchPreference android:key="block_comment_goods" android:summary="@string/block_comment_goods_summary" android:title="@string/block_comment_goods_title" />
+        <SwitchPreference android:key="block_comment_op_search" android:summary="@string/block_comment_op_search_summary" android:title="@string/block_comment_op_search_title" />
+</PreferenceCategory>
 
     <PreferenceCategory android:title="@string/pref_backup">
         <Preference android:key="pref_export" android:title="@string/pref_export_title" />

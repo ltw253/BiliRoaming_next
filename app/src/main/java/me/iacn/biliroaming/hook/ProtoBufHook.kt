@@ -65,6 +65,8 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         sPrefs.getStringSet("comment_filter_keyword_at_upname", null).orEmpty()
     }
     private val targetCommentAuthorLevel = sPrefs.getLong("target_comment_author_level", 0L)
+    private val blockCommentGoods = sPrefs.getBoolean("block_comment_goods", false)
+    private val blockCommentOpSearch = sPrefs.getBoolean("block_comment_op_search", false)
 
     private val purifySearch = hidden && sPrefs.getBoolean("purify_search", false)
     private val purifyCity = hidden && sPrefs.getBoolean("purify_city", false)
@@ -299,8 +301,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         val needCommentFilter =
-            hidden && (commentFilterBlockAtComment || commentFilterContents.isNotEmpty() || commentFilterAtUid.isNotEmpty() || commentFilterAtUpNames.isNotEmpty() || targetCommentAuthorLevel != 0L)
-        if (needCommentFilter) {
+            hidden && (commentFilterBlockAtComment || commentFilterContents.isNotEmpty() || commentFilterAtUid.isNotEmpty() || commentFilterAtUpNames.isNotEmpty() || targetCommentAuthorLevel != 0L || blockCommentGoods)
             val blockAtCommentSplitRegex = Regex("\\s+")
 
             fun Any.validCommentAuthorLevel(): Boolean {
@@ -324,6 +325,20 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         .split(blockAtCommentSplitRegex).all { it.startsWith("@") }
                 ) return false
 
+                if (blockCommentGoods) {
+                    val goods = runCatching {
+                        callMethodAs<Boolean>("hasGoodsCard") ||
+                                getObjectField("goodsCard_") != null ||
+                                getObjectField("content_")?.let { content2 ->
+                                    runCatching { content2.callMethodAs<Boolean>("hasUrl") }.getOrDefault(false) &&
+                                            runCatching {
+                                                content2.callMethodAs<Any?>("getUrl")
+                                                    ?.callMethodAs<Boolean>("hasExtra") == true
+                                            }.getOrDefault(false)
+                                } == true
+                    }.getOrDefault(false)
+                    if (goods) return false
+                }
                 if (commentFilterAtUpNames.isEmpty() && commentFilterAtUid.isEmpty()) return true
                 val atNameToMid = content.getObjectFieldAs<Map<String, Long>>("atNameToMid_")
                 return !(atNameToMid.keys.any { it in commentFilterAtUpNames } || atNameToMid.values.any { it in commentFilterAtUid })
@@ -331,16 +346,127 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
             fun Any.filterComment() = validCommentAuthorLevel() && validCommentContent()
 
-            "com.bapis.bilibili.main.community.reply.v1.MainListReply".from(mClassLoader)
-                ?.hookAfterMethod("getRepliesList") { p ->
+        if (needCommentFilter) {
+            arrayOf("v1", "v2").forEach { ver ->
+                val mainCls = "com.bapis.bilibili.main.community.reply.$ver.MainListReply".from(mClassLoader)
+                val replyCls = "com.bapis.bilibili.main.community.reply.$ver.ReplyInfo".from(mClassLoader)
+                Log.d("ProtoBufHook: comment $ver MainListReply=${mainCls?.name} ReplyInfo=${replyCls?.name}")
+                mainCls?.hookAfterMethod("getRepliesList") { p ->
+                        val l = p.result as? List<*> ?: return@hookAfterMethod
+                        if (l.isNotEmpty()) Log.d("ProtoBufHook: $ver replies=${l.size}")
+                        p.result = l.filter { it?.filterComment() ?: true }
+                        if (blockCommentOpSearch) {
+                            val reply = p.thisObject
+                            var cleared = false
+                            listOf(
+                                "clearSearchItem", "clearSearchItemPreHook",
+                                "clearOpSearch", "clearSearch"
+                            ).forEach { name ->
+                                runCatching {
+                                    reply.callMethod(name)
+                                    cleared = true
+                                }
+                            }
+                            runCatching {
+                                if (reply.getObjectField("searchItem_") != null) {
+                                    reply.setObjectField("searchItem_", null)
+                                    cleared = true
+                                }
+                            }
+                            if (cleared) Log.d("ProtoBufHook: 已清理评论区搜索推荐($ver)")
+                        }
+                    }
+                mainCls?.hookAfterMethod("getTopRepliesList") { p ->
                     val l = p.result as? List<*> ?: return@hookAfterMethod
+                    if (l.isNotEmpty()) Log.d("ProtoBufHook: topReplies=${l.size}")
                     p.result = l.filter { it?.filterComment() ?: true }
                 }
-            "com.bapis.bilibili.main.community.reply.v1.ReplyInfo".from(mClassLoader)
-                ?.hookAfterMethod("getRepliesList") { p ->
-                    val l = p.result as? List<*> ?: return@hookAfterMethod
-                    p.result = l.filter { it?.filterComment() ?: true }
+                replyCls?.hookAfterMethod("getRepliesList") { p ->
+                        val l = p.result as? List<*> ?: return@hookAfterMethod
+                        p.result = l.filter { it?.filterComment() ?: true }
+                    }
+            }
+        }
+
+        if (needCommentFilter) {
+            fun Any.kFilterComment(): Boolean {
+                val content = runCatching { callMethod("getContent") }.getOrNull()
+                    ?: return true
+                val message = runCatching { content.callMethodAs<String>("getMessage") }
+                    .getOrDefault("")
+                val contentIsToBlock = commentFilterContents.isNotEmpty() && if (commentFilterContentRegexMode) {
+                    commentFilterContentRegexes.any { message.contains(it) }
+                } else {
+                    commentFilterContents.any { message.contains(it) }
                 }
+                if (contentIsToBlock) return false
+                if (commentFilterBlockAtComment && message.trim()
+                        .split(Regex("\\s+")).all { it.startsWith("@") }
+                ) return false
+                if (blockCommentGoods) {
+                    val hasGoods = runCatching { content.callMethod("getCardInfo") != null }
+                        .getOrDefault(false)
+                    if (hasGoods) return false
+                }
+                if (commentFilterAtUpNames.isEmpty() && commentFilterAtUid.isEmpty()) return true
+                val atNameToMid = runCatching {
+                    content.callMethodAs<Map<String, Long>>("getAtNameToMid")
+                }.getOrNull() ?: return true
+                return !(atNameToMid.keys.any { it in commentFilterAtUpNames } ||
+                        atNameToMid.values.any { it in commentFilterAtUid })
+            }
+            val kMainCls = "com.bapis.bilibili.main.community.reply.v1.KMainListReply".from(mClassLoader)
+            Log.d("ProtoBufHook: KMainListReply=${kMainCls?.name}")
+            kMainCls?.let { cls ->
+                listOf("getReplies", "getTopReplies").forEach { method ->
+                    runCatching {
+                        cls.hookAfterMethod(method) { p ->
+                            val l = p.result as? List<*> ?: return@hookAfterMethod
+                            val filtered = l.filter { it?.kFilterComment() ?: true }
+                            if (filtered.size != l.size) {
+                                Log.d("ProtoBufHook: K $method 过滤 ${l.size - filtered.size} 条")
+                            }
+                            p.result = filtered
+                        }
+                    }.onFailure { Log.e(it) }
+                }
+                if (blockCommentOpSearch) {
+                    runCatching {
+                        cls.hookAfterMethod("getSubjectTopCards") { p ->
+                            val l = p.result as? List<*> ?: return@hookAfterMethod
+                            if (l.isNotEmpty()) Log.d("ProtoBufHook: 清空评论区顶部卡片 ${l.size}")
+                            p.result = emptyList<Any>()
+                        }
+                    }.onFailure { Log.e(it) }
+                }
+            }
+        }
+
+        val replyMossClass = "com.bapis.bilibili.main.community.reply.v1.ReplyMoss".from(mClassLoader)
+        val mainListReqClass = "com.bapis.bilibili.main.community.reply.v1.MainListReq".from(mClassLoader)
+        if (replyMossClass != null && mainListReqClass != null && needCommentFilter) {
+            replyMossClass.hookAfterMethod("executeMainList", mainListReqClass) { p ->
+                val reply = p.result ?: return@hookAfterMethod
+                Log.d("ProtoBufHook: executeMainList -> ${reply.javaClass.name}")
+                runCatching {
+                    val list = reply.callMethodAs<MutableList<Any>>("getRepliesList")
+                    val filtered = list.filter { it.filterComment() }
+                    if (filtered.size != list.size) {
+                        list.clear()
+                        list.addAll(filtered)
+                        Log.d("ProtoBufHook: 评论已过滤 ${list.size} 条")
+                    }
+                }.onFailure { Log.e(it) }
+                runCatching {
+                    val list = reply.callMethodAs<MutableList<Any>>("getTopRepliesList")
+                    val filtered = list.filter { it.filterComment() }
+                    if (filtered.size != list.size) {
+                        list.clear()
+                        list.addAll(filtered)
+                        Log.d("ProtoBufHook: 热门评论已过滤 ${list.size} 条")
+                    }
+                }.onFailure { Log.e(it) }
+            }
         }
 
         if (!sPrefs.getBoolean("replace_story_video", false)) return

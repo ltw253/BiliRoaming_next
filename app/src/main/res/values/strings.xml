@@ -428,4 +428,9 @@
     <string name="display_size_default">标准（100%）</string>
     <string name="display_size_large">大（110%）</string>
     <string name="display_size_larger">更大（120%）</string>
+
+    <string name="block_comment_goods_title">屏蔽带货评论</string>
+    <string name="block_comment_goods_summary">隐藏评论区中的商品/带货卡片评论</string>
+    <string name="block_comment_op_search_title">屏蔽「大家都在搜」</string>
+    <string name="block_comment_op_search_summary">隐藏评论区顶部的搜索推荐模块</string>
 </resources>
