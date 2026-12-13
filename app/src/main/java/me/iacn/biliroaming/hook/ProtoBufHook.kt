@@ -77,6 +77,12 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val blockModules = hidden && sPrefs.getBoolean("block_modules", false)
     private val blockUpperRecommendAd = sPrefs.getBoolean("block_upper_recommend_ad", true)
     private val blockVideoComment = hidden && sPrefs.getBoolean("block_video_comment", false)
+    private val blockActivityTab = sPrefs.getBoolean("block_activity_tab", false)
+    private val blockFanGuide = sPrefs.getBoolean("block_fan_guide", false)
+    private val blockDmFeedback = sPrefs.getBoolean("block_dm_feedback", false)
+    private val blockActivityLabel = sPrefs.getBoolean("block_activity_label", false)
+    private val removeVideoPopups = sPrefs.getBoolean("remove_video_popups", false)
+    private val checkComment = sPrefs.getBoolean("check_comment", false)
     private val blockViewPageAds = sPrefs.getBoolean("block_view_page_ads", true)
 
 
@@ -498,6 +504,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun handleViewReply(viewReply: Any, isUnite: Boolean) {
+        Log.d("ProtoBufHook: handleViewReply isUnite=$isUnite class=${viewReply.javaClass.name}")
         val aid = viewReply.callMethod("getArc")
             ?.callMethodAs("getAid") ?: -1L
         val like = viewReply.callMethod("getReqUser")
@@ -522,9 +529,23 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         fun Any.isUgcSeason() = removeUgcSeason && callMethodAs("hasUgcSeason")
 
         fun Any.isLikeComment() = blockCommentGuide && callMethodAs("hasLikeComment")
+        fun Any.isLiveReserve() = blockActivityTab && (
+                callMethodAs("hasActivityReserve") || callMethodAs("hasOgvLiveReserve") ||
+                        callMethodAs("hasActivityGuidanceBar"))
+        fun Any.isFanGuide() = blockFanGuide && (
+                callMethodAs("hasAttentionRecommend") || callMethodAs("hasFollowLayer"))
+        fun Any.isDmFeedback() = blockDmFeedback && callMethodAs("hasLikeComment")
+        fun Any.isActivityLabel() = blockActivityLabel && (
+                callMethodAs("hasSpecialTag") || callMethodAs("hasHeadLine"))
+        fun Any.isPopup() = removeVideoPopups && (
+                callMethodAs("hasDeliveryData") || callMethodAs("hasBanner") ||
+                        callMethodAs("hasActivityIframe") || callMethodAs("hasKingPosition") ||
+                        callMethodAs("hasMerchandise"))
 
         fun MutableList<Any>.filter() = removeAll {
-            it.isActivityEntranceModule() || it.isHonor() || it.isLiveOrder() || it.isUgcSeason() || it.isLikeComment()
+            it.isActivityEntranceModule() || it.isHonor() || it.isLiveOrder() || it.isUgcSeason() ||
+                    it.isLikeComment() || it.isLiveReserve() || it.isFanGuide() ||
+                    it.isDmFeedback() || it.isActivityLabel() || it.isPopup()
         }
 
         if (isUnite) {
@@ -539,12 +560,14 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             viewReply.callMethod("getTab")?.run {
                 callMethod("ensureTabModuleIsMutable")
                 val tabModuleList = callMethodAs<MutableList<Any>>("getTabModuleList")
-                if (blockVideoComment) {
+                if (blockVideoComment || checkComment) {
                     tabModuleList.removeAll {
                         it.callMethodAs("hasReply")
                     }
                 }
-                if (!(blockCommentGuide || blockViewPageAds || removeHonor || removeUgcSeason)) return@run
+                if (!(blockCommentGuide || blockViewPageAds || removeHonor || removeUgcSeason ||
+                            blockActivityTab || blockFanGuide || blockDmFeedback ||
+                            blockActivityLabel || removeVideoPopups)) return@run
                 tabModuleList.firstOrNull { it.callMethod("hasIntroduction") == true }?.let {
                     it.callMethodAs<Any>("getIntroduction").run {
                         callMethod("ensureModulesIsMutable")
