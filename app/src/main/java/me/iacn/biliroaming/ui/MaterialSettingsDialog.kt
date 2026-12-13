@@ -1312,7 +1312,10 @@ class MaterialSettingsDialog private constructor(
         else -> 0
     }
 
-    private fun rowIconRes(key: String): Int = when {
+    private fun rowIconRes(key: String): Int {
+        val designed = SettingIcons.res(key)
+        if (designed != 0) return designed
+        return when {
         key.startsWith("main_func") -> R.drawable.ic_m3_lock
         key.startsWith("custom_server") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_lock
         key.startsWith("upos") || key.startsWith("test_upos") || key.startsWith("force_upos") -> R.drawable.ic_m3_speed
@@ -1341,6 +1344,8 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("show_") -> R.drawable.ic_m3_visibility
         key.startsWith("search_") -> R.drawable.ic_m3_filter_list
         else -> R.drawable.ic_m3_tune
+    }
+
     }
 
     override fun dismiss() {
