@@ -505,6 +505,25 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private fun handleViewReply(viewReply: Any, isUnite: Boolean) {
         Log.d("ProtoBufHook: handleViewReply isUnite=$isUnite class=${viewReply.javaClass.name}")
+        if (sPrefs.getBoolean("view_diag", false)) {
+            runCatching {
+                Log.d("ProtoBufHook: diag hasCm=${viewReply.callMethodAs<Boolean>("hasCm")} " +
+                        "cm=${viewReply.callMethod("getCm")?.javaClass?.name} " +
+                        "supplement=${viewReply.callMethod("getSupplement")?.javaClass?.name} " +
+                        "viewBase=${viewReply.callMethod("getViewBase")?.javaClass?.name}")
+                val tab = viewReply.callMethod("getTab")
+                val modules = tab?.callMethodAs<List<Any>>("getTabModuleList").orEmpty()
+                modules.forEachIndexed { i, m ->
+                    Log.d("ProtoBufHook: diag tab[$i] ${m.javaClass.simpleName} type=${m.callMethod("getTabType")}")
+                }
+                val intro = modules.firstOrNull { it.callMethodAs<Boolean>("hasIntroduction") }
+                    ?.callMethod("getIntroduction")
+                intro?.callMethodAs<List<Any>>("getModulesList")?.forEachIndexed { i, m ->
+                    val case = runCatching { m.callMethod("getDataCase")?.toString() }.getOrNull()
+                    Log.d("ProtoBufHook: diag intro[$i] case=$case")
+                }
+            }.onFailure { Log.e("view diag: $it") }
+        }
         val aid = viewReply.callMethod("getArc")
             ?.callMethodAs("getAid") ?: -1L
         val like = viewReply.callMethod("getReqUser")
@@ -537,6 +556,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         fun Any.isDmFeedback() = blockDmFeedback && callMethodAs("hasLikeComment")
         fun Any.isActivityLabel() = blockActivityLabel && (
                 callMethodAs("hasSpecialTag") || callMethodAs("hasHeadLine"))
+        fun Any.isVideoMentions() = (blockActivityTab || removeVideoPopups) && callMethodAs("hasVideoMentions")
         fun Any.isPopup() = removeVideoPopups && (
                 callMethodAs("hasDeliveryData") || callMethodAs("hasBanner") ||
                         callMethodAs("hasActivityIframe") || callMethodAs("hasKingPosition") ||
@@ -545,12 +565,39 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         fun MutableList<Any>.filter() = removeAll {
             it.isActivityEntranceModule() || it.isHonor() || it.isLiveOrder() || it.isUgcSeason() ||
                     it.isLikeComment() || it.isLiveReserve() || it.isFanGuide() ||
-                    it.isDmFeedback() || it.isActivityLabel() || it.isPopup()
+                    it.isDmFeedback() || it.isActivityLabel() || it.isPopup() || it.isVideoMentions()
         }
 
         if (isUnite) {
             if (blockViewPageAds) {
                 viewReply.callMethod("clearCm")
+            }
+            if (blockViewPageAds || removeVideoPopups) {
+                runCatching {
+                    viewReply.callMethod("getViewBase")?.callMethod("clearActivityResource")
+                    Log.d("ProtoBufHook: 已清理 ViewBase 活动资源")
+                }
+                runCatching {
+                    val tabModules = viewReply.callMethod("getTab")
+                        ?.callMethodAs<List<Any>>("getTabModuleList").orEmpty()
+                    val introModules = tabModules.firstOrNull {
+                        it.callMethodAs<Boolean>("hasIntroduction")
+                    }?.callMethod("getIntroduction")
+                        ?.callMethodAs<List<Any>>("getModulesList").orEmpty()
+                    val relatesModule = introModules.firstOrNull {
+                        it.callMethodAs<Boolean>("hasRelates")
+                    } ?: return@runCatching
+                    val relates = relatesModule.callMethod("getRelates") ?: return@runCatching
+                    relates.callMethod("ensureCardsIsMutable")
+                    val cards = relates.callMethodAs<MutableList<Any>>("getCardsList")
+                    val before = cards.size
+                    cards.removeAll {
+                        it.callMethodAs<Boolean>("hasCm") || it.callMethodAs<Boolean>("hasCmStock") ||
+                                it.callMethodAs<Boolean>("hasGame") || it.callMethodAs<Boolean>("hasCourse") ||
+                                it.callMethodAs<Boolean>("hasSpecial")
+                    }
+                    Log.d("ProtoBufHook: 相关推荐广告过滤 ${before - cards.size}/${before}")
+                }.onFailure { Log.e(it) }
             }
 
             if (hidden && removeUpVipLabel) {
