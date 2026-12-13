@@ -532,7 +532,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun handleViewReply(viewReply: Any, isUnite: Boolean) {
-        Log.d("ProtoBufHook: handleViewReply isUnite=$isUnite class=${viewReply.javaClass.name}")
         if (sPrefs.getBoolean("view_diag", false)) {
             runCatching {
                 val supplement = viewReply.callMethod("getSupplement")

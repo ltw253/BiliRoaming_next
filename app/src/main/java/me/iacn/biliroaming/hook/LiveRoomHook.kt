@@ -7,7 +7,6 @@ import me.iacn.biliroaming.utils.from
 
 class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
-        Log.d("LiveRoomHook: startHook, hideWatermark=${sPrefs.getBoolean("hide_live_watermark", false)}")
         if (sPrefs.getBoolean("hide_live_watermark", false)) {
             hideLiveWatermark()
             // 直播间水印是 LiveWaterMarkView：构造后强制 GONE，并拦截任何 setVisibility(VISIBLE)
@@ -63,23 +62,19 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 隐藏直播间左上角的「bilibili直播 / 房间号」水印层。 */
     private fun hideLiveWatermark() {
-        Log.d("LiveRoomHook: hideLiveWatermark entered")
         // 9.23：WatermarkServiceImpl 根据直播状态把水印类型切到 Live/Round，阻断该 emit 可保持 Hidden
         runCatching {
             listOf(
                 "com.bilibili.live.watermark.service.WatermarkServiceImpl\$1\$a",
                 "com.bilibili.live.watermark.service.WatermarkServiceImpl\$2\$a"
             ).forEach { className ->
-                val cls = className.from(mClassLoader)
-                Log.d("LiveRoomHook: watermark emit class $className -> ${cls?.name}")
-                if (cls == null) return@forEach
+                val cls = className.from(mClassLoader) ?: return@forEach
                 cls.declaredMethods.filter {
                     it.name == "emit" && it.parameterTypes.size == 2 &&
                             it.parameterTypes[1] == kotlin.coroutines.Continuation::class.java
                 }.forEach { method ->
                     method.hookBeforeMethod { param -> param.result = Unit }
                 }
-                Log.d("LiveRoomHook: 已阻断 $className.emit")
             }
         }.onFailure { Log.e(it) }
         // 9.23：水印状态由 Compose WatermarkStore 驱动，阻断状态机更新可保持初始 Hidden 状态
@@ -93,7 +88,6 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     param.result = Unit
                 }
             }
-            Log.d("LiveRoomHook: 已阻断 WatermarkStore 状态更新")
         }.onFailure { Log.e(it) }
         // 通用兜底：9.23 等版本直播 activity 类名/生命周期与 9.8 不同，直接在 onResume 后延迟扫描
         android.app.Activity::class.java.hookAfterMethod("onResume") { param ->
