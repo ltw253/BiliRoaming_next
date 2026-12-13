@@ -120,7 +120,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { EnvHook(lpparam.classLoader) }
                     startHook { DownloadThreadHook(lpparam.classLoader) }
                     startHookDeferred { MusicNotificationHook(lpparam.classLoader) }
-                    startHookDeferred { DrawerHook(lpparam.classLoader) }
                     startHookDeferred { CoverHook(lpparam.classLoader) }
                     startHook { SubtitleHook(lpparam.classLoader) }
                     if (copyEnabled) {
@@ -141,8 +140,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { DialogBlurBackgroundHook(lpparam.classLoader) }
                     startHook { PlayerLongPressHook(lpparam.classLoader) }
                     startHook { BlockUpdateHook(lpparam.classLoader) }
-                    startHook { VipSectionHook(lpparam.classLoader) }
-                    startHookDeferred { CommentImageHook(lpparam.classLoader) }
+                    startHookDeferred { VipSectionHook(lpparam.classLoader) }
                     startHook { WebViewHook(lpparam.classLoader) }
                     startHook { P2pHook(lpparam.classLoader) }
                     startHook { DanmakuHook(lpparam.classLoader) }

@@ -275,14 +275,12 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 false
             }
             val supportMain = !isBuiltIn || !is64 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            var supportDrawer = instance.homeUserCenterClass != null
             var supportDrawerStyle = true
             var supportAddTag = true
             var supportCustomTheme = true
             when (platform) {
                 "android_hd" -> {
                     supportCustomizeTab = false
-                    supportDrawer = false
                     supportDrawerStyle = false
                     supportAddTag = false
                     supportCustomTheme = false
@@ -293,8 +291,6 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             val supportStoryVideo = instance.storyVideoActivityClass != null
             val supportPurifyShare = instance.shareClickResultClass != null
             val supportDownloadThread = versionCode < 6630000 || versionCode >= 6900000
-            if (!supportDrawer)
-                disablePreference("drawer")
             if (!supportSplashHook) {
                 disablePreference("custom_splash")
                 disablePreference("custom_splash_logo")

@@ -110,8 +110,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     val gripperBootExpClass by Weak { "com.bilibili.gripper.exp.a\$a" from mClassLoader }
     val homeUserCenterClass by Weak { if (mHookInfo.settings.homeUserCenterCount == 1) mHookInfo.settings.homeUserCenterList.first().class_ from mClassLoader else null }
     val menuGroupItemClass by Weak { mHookInfo.settings.menuGroupItem from mClassLoader }
-    val drawerLayoutClass by Weak { mHookInfo.drawer.layout from mClassLoader }
-    val drawerLayoutParamsClass by Weak { mHookInfo.drawer.layoutParams from mClassLoader }
     val mineAdapterClass by Weak { mHookInfo.settings.mineAdapter from mClassLoader }
     val splashInfoClass by Weak {
         "tv.danmaku.bili.ui.splash.brand.BrandShowInfo" from mClassLoader
@@ -141,7 +139,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     val okioWrapperClass by Weak { mHookInfo.okio.class_ from mClassLoader }
     val ellipsizingTextViewClass by Weak { "com.bilibili.bplus.followingcard.widget.EllipsizingTextView" from mClassLoader }
     val shareClickResultClass by Weak { "com.bilibili.lib.sharewrapper.online.api.ShareClickResult" from mClassLoader }
-    val kanbanCallbackClass by Weak { mHookInfo.kanBan.class_ from mClassLoader }
     val toastHelperClass by Weak { mHookInfo.toastHelper.class_ from mClassLoader }
     val biliAccountsClass by Weak { mHookInfo.biliAccounts.class_ from mClassLoader }
     val networkExceptionClass by Weak { "com.bilibili.lib.moss.api.NetworkException" from mClassLoader }
@@ -192,7 +189,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     val dislikeReasonClass by Weak { "com.bilibili.app.comm.list.common.data.DislikeReason" from mClassLoader }
     val cardClickProcessorClass by Weak { mHookInfo.cardClickProcessor.class_ from mClassLoader }
     val publishToFollowingConfigClass by Weak { mHookInfo.publishToFollowingConfig from mClassLoader }
-    val imageFragmentClass by Weak { "com.bilibili.lib.imageviewer.fragment.ImageFragment" from mClassLoader }
     val unknownFieldSetLiteInstance by Weak {
         "com.google.protobuf.UnknownFieldSetLite".from(mClassLoader)
             ?.callStaticMethod("getDefaultInstance")
@@ -295,12 +291,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
 
     fun reportDownloadThread() = mHookInfo.downloadThread.reportDownload.method.orNull
 
-    fun openDrawer() = mHookInfo.drawer.open.orNull
-
-    fun closeDrawer() = mHookInfo.drawer.close.orNull
-
-    fun isDrawerOpen() = mHookInfo.drawer.isOpen.orNull
-
     fun paramsToMap() = mHookInfo.bangumiParams.paramsToMap.orNull
 
     fun gson() = mHookInfo.gsonHelper.gson.orNull
@@ -338,8 +328,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     fun seekTo() = mHookInfo.playerCoreService.seekTo.orNull
 
     fun onSeekComplete() = mHookInfo.playerCoreService.onSeekComplete.orNull
-
-    fun kanbanCallback() = mHookInfo.kanBan.method.orNull
 
     fun showToast() = mHookInfo.toastHelper.show.orNull
 
@@ -1140,49 +1128,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                         }
                     } ?: return@class_
                 }
-                val drawerLayoutClass = "androidx.drawerlayout.widget.DrawerLayout" from classloader
-                    ?: "android.support.v4.widget.DrawerLayout" from classloader ?: return@drawer
-                layout = class_ { name = drawerLayoutClass.name }
-                layoutParams = class_ {
-                    name = drawerLayoutClass.declaredClasses.firstOrNull {
-                        it.superclass == ViewGroup.MarginLayoutParams::class.java
-                    }?.name ?: return@class_
-                }
-                try {
-                    open = method {
-                        name = drawerLayoutClass.getMethod(
-                            "openDrawer",
-                            View::class.java,
-                            Boolean::class.javaPrimitiveType
-                        ).name ?: throw Throwable()
-                    }
-                    close = method {
-                        name = drawerLayoutClass.getMethod(
-                            "closeDrawer",
-                            View::class.java,
-                            Boolean::class.javaPrimitiveType
-                        ).name ?: throw Throwable()
-                    }
-                } catch (e: Throwable) {
-                    val a = drawerLayoutClass.declaredMethods.filter {
-                        Modifier.isPublic(it.modifiers) &&
-                                it.parameterTypes.size == 2 && it.parameterTypes[0] == View::class.java &&
-                                it.parameterTypes[1] == Boolean::class.javaPrimitiveType
-                    }.map { it.name }.toTypedArray()
-                    if (a.size == 2) {
-                        open = method { name = a[0] }
-                        close = method { name = a[1] }
-                    }
-                }
-                isOpen = method {
-                    name = runCatchingOrNull {
-                        drawerLayoutClass.getMethod("isDrawerOpen", View::class.java).name
-                    } ?: drawerLayoutClass.declaredMethods.firstOrNull {
-                        Modifier.isPublic(it.modifiers) &&
-                                it.parameterTypes.size == 1 && it.parameterTypes[0] == View::class.java &&
-                                it.returnType == Boolean::class.javaPrimitiveType
-                    }?.name ?: return@method
-                }
             }
             downloadThread = downloadThread {
                 val viewHostClass = (if (platform == "android_hd")
@@ -1757,31 +1702,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                         }?.name ?: return@method
                     }
                 }
-            kanBan = kanBan {
-                val statusClass =
-                    "tv.danmaku.bili.ui.kanban.KanBanUserStatus".findClassOrNull(classloader)
-                        ?: return@kanBan
-                statusClass.runCatchingOrNull {
-                    getDeclaredMethod("isUseKanBan")
-                }?.let {
-                    dexHelper.findMethodInvoked(
-                        dexHelper.encodeMethodIndex(it),
-                        -1,
-                        1,
-                        "VL",
-                        -1,
-                        null,
-                        null,
-                        null,
-                        true
-                    ).firstOrNull()
-                }?.let {
-                    dexHelper.decodeMethodIndex(it)
-                }?.let {
-                    class_ = class_ { name = it.declaringClass.name }
-                    method = method { name = it.name }
-                }
-            }
             toastHelper = toastHelper {
                 val showToastCallerIndex = dexHelper.findMethodUsingString(
                     "main.lessonmodel.enterdetail.change-pswd-success.click",
