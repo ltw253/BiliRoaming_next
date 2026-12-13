@@ -172,6 +172,21 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "filter_comment_by_keyword" -> {
+            MaterialFilterDialogs.showCommentFilter(factory, preference.sharedPreferences)
+            true
+        }
+
+        "filter_home_recommend_by_keyword" -> {
+            MaterialFilterDialogs.showHomeFilter(factory, preference.sharedPreferences)
+            true
+        }
+
+        "filter_dynamic_by_keyword" -> {
+            MaterialFilterDialogs.showDynamicFilter(factory, preference.sharedPreferences)
+            true
+        }
+
         "customize_dynamic" -> {
             MaterialFilterDialogs.showDynamicFilter(factory, preference.sharedPreferences)
             true

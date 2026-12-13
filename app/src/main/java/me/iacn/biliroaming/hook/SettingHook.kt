@@ -70,8 +70,42 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         injectSettingItem(groups)
     }
 
+    private val aliasMap = mapOf(
+        "remove_live_mask" to "no_live_mask",
+        "remove_live_watermark" to "hide_live_watermark",
+        "block_comment_only_at" to "comment_filter_block_at_comment",
+        "custom_update" to "block_update",
+        "always_mini_play" to "allow_mini_play",
+        "no_colorful_danmaku" to "disable_vip_dm_colorful",
+        "force_old_favorite" to "old_fav"
+    )
+    private val reverseAliasMap = aliasMap.entries.associate { (k, v) -> v to k }
+
+    private val aliasListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            val mapped = aliasMap[key] ?: reverseAliasMap[key] ?: return@OnSharedPreferenceChangeListener
+            runCatching {
+                val value = prefs.getBoolean(key, false)
+                if (prefs.getBoolean(mapped, false) != value) {
+                    prefs.edit().putBoolean(mapped, value).apply()
+                }
+            }
+        }
+
+    private fun initAliases() {
+        runCatching {
+            aliasMap.forEach { (ref, old) ->
+                if (sPrefs.contains(ref) && sPrefs.getBoolean(ref, false) != sPrefs.getBoolean(old, false)) {
+                    sPrefs.edit().putBoolean(old, sPrefs.getBoolean(ref, false)).apply()
+                }
+            }
+            sPrefs.registerOnSharedPreferenceChangeListener(aliasListener)
+        }
+    }
+
     override fun startHook() {
         Log.d("startHook: Setting")
+        initAliases()
 
         instance.splashActivityClass?.hookBeforeMethod("onCreate", Bundle::class.java) { param ->
             val self = param.thisObject as Activity
