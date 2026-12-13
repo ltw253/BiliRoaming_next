@@ -47,6 +47,11 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "copy_access_key", "export_access_key" -> {
+            copyAccessKey()
+            true
+        }
+
         "ai_base_url" -> {
             editStringPreference(preference, "ai_base_url", R.string.ai_base_url_title,
                 R.string.ai_base_url_summary, android.text.InputType.TYPE_TEXT_VARIATION_URI)
@@ -741,5 +746,20 @@ internal class MaterialSettingsActions(
                 android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_LONG).show()
             }
         }.start()
+    }
+
+    private fun copyAccessKey() {
+        val activity = hostActivity
+        val accessKey = runCatching { me.iacn.biliroaming.BiliBiliPackage.Companion.instance.accessKey }
+            .getOrNull()
+        if (accessKey.isNullOrBlank()) {
+            android.widget.Toast.makeText(activity, "当前没有可复制的访问密钥", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val manager = activity.getSystemService(android.content.ClipboardManager::class.java)
+        manager?.setPrimaryClip(
+            android.content.ClipData.newPlainText("access_key", accessKey)
+        )
+        android.widget.Toast.makeText(activity, "访问密钥已复制", android.widget.Toast.LENGTH_SHORT).show()
     }
 }
