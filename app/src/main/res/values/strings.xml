@@ -70,7 +70,7 @@
     <string name="fix_download_title">解除版权番剧下载限速</string>
     <string name="fix_download_summary">提高版权番剧的下载速度，但是会导致音视频分离</string>
     <string name="customize_home_tab_title">净化首页标签</string>
-    <string name="customize_home_tab_summary">请勿全部选择，会使用之前的的标签</string>
+    <string name="customize_home_tab_summary">请勿全部选择，会使用之前的标签</string>
     <string name="music_notification_title">原生音乐通知样式</string>
     <string name="music_notification_summary">强制音乐通知栏为原生样式</string>
     <string name="custom_server_title">设置解析服务器</string>
@@ -103,9 +103,9 @@
     <string name="hide_top_entrance_popular_summary">隐藏热门的顶栏(排行榜等)</string>
     <string name="hide_topic_list_popular_summary">隐藏热门的话题</string>
     <string name="hide_suggest_follow_popular_summary">隐藏热门的推荐关注(及其视频)</string>
-    <string name="add_bangumi_title">添加其他地区番剧</string>
+    <string name="add_bangumi_title">添加其它地区番剧</string>
     <string name="add_bangumi_summary">在首页标签添加大陆/港澳台番剧分页</string>
-    <string name="add_movie_title">添加其他地区影视</string>
+    <string name="add_movie_title">添加其它地区影视</string>
     <string name="add_movie_summary">在首页标签添加大陆/港澳台影视分页</string>
     <string name="custom_subtitle_title">自定义字幕样式</string>
     <string name="custom_subtitle_summary">开启后能自定义CC字幕样式，但透明度跟随弹幕透明度</string>
@@ -147,7 +147,7 @@
     <string name="custom_link_summary">仅支持 bilibili:// 开头的格式</string>
     <string name="add_custom_button_title">在【我的】页面添加自定义按钮</string>
     <string name="add_custom_button_summary">指定修改其中一个项目</string>
-    <string name="add_korea_title">添加其他地区韩综</string>
+    <string name="add_korea_title">添加其它地区韩综</string>
     <string name="add_korea_summary">在首页标签添加港澳台韩综分页</string>
     <string name="play_arc_conf_title">解除播放限制</string>
     <string name="play_arc_conf_summary">解除部分版权视频禁止后台播放、小窗播放、投屏、听视频等限制</string>
@@ -200,11 +200,11 @@
     <string name="block_up_rcmd_ads_title">屏蔽UP主推荐广告</string>
     <string name="block_up_rcmd_ads_summary">屏蔽视频播放过程中，浮窗出现的UP主推荐广告</string>
     <string name="block_view_page_ads_title">屏蔽视频详情页面广告</string>
-    <string name="block_view_page_ads_summary">屏蔽视频（含番剧，普通视频等）详情页面的广告，包括但不限于弹窗广告，会员购等活动广告（旧版本仅对番剧详情页面生效）。</string>
+    <string name="block_view_page_ads_summary">屏蔽视频（含番剧，普通视频等）详情页面的广告，包括但不限于弹窗广告、会员购等活动广告（旧版本仅对番剧详情页面生效）。</string>
     <string name="block_live_order_title">屏蔽直播预约</string>
     <string name="block_live_order_summary">屏蔽视频详情页面的直播预约信息</string>
     <string name="remove_up_vip_label_title">移除 UP 大会员标识</string>
-    <string name="remove_up_vip_label_summary">移除视频详情页 UP 名字旁出现的的大会员标识</string>
+    <string name="remove_up_vip_label_summary">移除视频详情页 UP 名字旁出现的大会员标识</string>
     <string name="generate_subtitle_title">生成简中字幕</string>
     <string name="generate_subtitle_summary">根据繁体字幕自动生成简体中文字幕</string>
     <string name="forbid_switch_live_room_title">禁止滑动切换直播间</string>

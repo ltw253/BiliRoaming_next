@@ -70,7 +70,7 @@
     <string name="fix_download_title">解除版權番劇下載限速</string>
     <string name="fix_download_summary">提高版權番劇的下載速度，但是會導致影音分離</string>
     <string name="customize_home_tab_title">淨化首頁標籤</string>
-    <string name="customize_home_tab_summary">請勿全部選擇，會使用之前的的標籤</string>
+    <string name="customize_home_tab_summary">請勿全部選擇，會使用之前的標籤</string>
     <string name="custom_server_title">設定解析伺服器</string>
     <string name="custom_server_summary">使用設定的伺服器解析區域限制番劇的播放地址；如不知如何設定，請查看說明文件</string>
     <string name="full_splash_title">強制全螢幕啟動圖</string>
@@ -101,9 +101,9 @@
     <string name="hide_top_entrance_popular_summary">隱藏熱門的頂欄（排行榜等）</string>
     <string name="hide_topic_list_popular_summary">隱藏熱門的話題</string>
     <string name="hide_suggest_follow_popular_summary">隱藏熱門的推薦關注（及其影片）</string>
-    <string name="add_bangumi_title">新增其他地區番劇</string>
+    <string name="add_bangumi_title">新增其它地區番劇</string>
     <string name="add_bangumi_summary">在首頁標籤新增大陸/港澳台番劇分頁</string>
-    <string name="add_movie_title">新增其他地區影視</string>
+    <string name="add_movie_title">新增其它地區影視</string>
     <string name="add_movie_summary">在首頁標籤新增大陸/港澳台影視分頁</string>
     <string name="custom_subtitle_title">自訂字幕樣式</string>
     <string name="custom_subtitle_summary">開啟後能自訂CC字幕樣式，但透明度跟隨彈幕透明度</string>
@@ -143,7 +143,7 @@
     <string name="custom_link_summary">僅支援 bilibili:// 開頭的格式</string>
     <string name="add_custom_button_title">在【我的】頁面新增自訂按鈕</string>
     <string name="add_custom_button_summary">指定修改其中一個項目</string>
-    <string name="add_korea_title">新增其他地區韓綜</string>
+    <string name="add_korea_title">新增其它地區韓綜</string>
     <string name="add_korea_summary">在首頁標籤新增港澳台韓綜分頁</string>
     <string name="play_arc_conf_title">解除播放限制</string>
     <string name="play_arc_conf_summary">解除部分版權影片禁止後台播放、小窗播放、投屏、聽影片等限制</string>
@@ -203,7 +203,7 @@
     <string name="block_live_order_title">封鎖直播預約</string>
     <string name="block_live_order_summary">封鎖影片詳情頁的直播預約信息</string>
     <string name="remove_up_vip_label_title">移除 UP 大會員標識</string>
-    <string name="remove_up_vip_label_summary">移除影片詳情頁 UP 名字旁出現的的大會員標識</string>
+    <string name="remove_up_vip_label_summary">移除影片詳情頁 UP 名字旁出現的大會員標識</string>
     <string name="generate_subtitle_title">生成簡中字幕</string>
     <string name="generate_subtitle_summary">根據繁體字幕自動生成簡體中文字幕</string>
     <string name="forbid_switch_live_room_title">禁止滑動切換直播間</string>
