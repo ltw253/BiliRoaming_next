@@ -113,6 +113,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { DisplaySizeHook(lpparam.classLoader) }
                     startHook { ForceTabletModeHook(lpparam.classLoader) }
                     startHook { NumberFormatHook(lpparam.classLoader) }
+                    startHook { BlockFollowButtonHook(lpparam.classLoader) }
                     // 自动点赞、净化分享/小程序分享都是高级设置里的独立开关，不跟主功能开关绑定
                     startHookDeferred { AutoLikeHook(lpparam.classLoader) }
                     startHookDeferred { ShareHook(lpparam.classLoader) }
