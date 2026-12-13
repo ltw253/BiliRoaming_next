@@ -427,4 +427,21 @@
         <item>20000</item>
         <item>30000</item>
     </string-array>
+
+    <string-array name="display_size_entries">
+        <item>@string/display_size_system</item>
+        <item>@string/display_size_small</item>
+        <item>@string/display_size_smaller</item>
+        <item>@string/display_size_default</item>
+        <item>@string/display_size_large</item>
+        <item>@string/display_size_larger</item>
+    </string-array>
+    <string-array name="display_size_values">
+        <item>system</item>
+        <item>0.85</item>
+        <item>0.92</item>
+        <item>1.0</item>
+        <item>1.10</item>
+        <item>1.20</item>
+    </string-array>
 </resources>

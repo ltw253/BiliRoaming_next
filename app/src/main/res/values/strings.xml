@@ -419,4 +419,13 @@
     <string name="ai_test_failed">AI 测试失败：%s</string>
     <string name="ai_translate_lan">AI 翻译</string>
     <string name="ai_translate_generated">AI 翻译（生成）</string>
+
+    <string name="display_size_title">显示大小</string>
+    <string name="display_size_summary">调整客户端整体界面尺寸（部分页面可能需重启生效）</string>
+    <string name="display_size_system">跟随系统</string>
+    <string name="display_size_small">小（85%）</string>
+    <string name="display_size_smaller">较小（92%）</string>
+    <string name="display_size_default">标准（100%）</string>
+    <string name="display_size_large">大（110%）</string>
+    <string name="display_size_larger">更大（120%）</string>
 </resources>
