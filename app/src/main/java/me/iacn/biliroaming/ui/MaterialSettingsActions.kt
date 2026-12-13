@@ -130,6 +130,14 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "override_speed" -> {
+            showSpeed(
+                preference, key = "default_speed", fallback = 100,
+                titleRes = R.string.default_speed_title
+            )
+            true
+        }
+
         "long_press_speed" -> {
             showSpeed(preference, key = "long_press_speed", fallback = 300, titleRes = R.string.long_press_speed)
             true

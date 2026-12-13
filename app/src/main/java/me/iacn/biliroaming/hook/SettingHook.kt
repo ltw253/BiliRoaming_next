@@ -87,7 +87,8 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         "block_popular_rcmd_up" to "hide_suggest_follow_popular",
         "block_up_rcmd_ads" to "block_upper_recommend_ad",
         "disable_slide_left" to "forbid_switch_live_room",
-        "block_bangumi_page_ads" to "block_view_page_ads"
+        "block_bangumi_page_ads" to "block_view_page_ads",
+        "disable_player_long_press" to "forbid_player_long_click_accelerate"
     )
     private val reverseAliasMap = aliasMap.entries.associate { (k, v) -> v to k }
 
