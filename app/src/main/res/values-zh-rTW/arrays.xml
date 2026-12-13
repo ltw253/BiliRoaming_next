@@ -51,31 +51,31 @@
     </string-array>
 
     <string-array name="space_entries">
-        <item>分頁：首頁</item>
+        <item>廣告卡片（含小店推廣）</item>
+        <item>頂部裝扮</item>
+        <item>入口卡：充電</item>
+        <item>入口卡：小店</item>
+        <item>入口卡：充電問答</item>
+        <item>入口卡：大航海</item>
+        <item>活動入口圖示</item>
+        <item>大會員標識</item>
+        <item>粉絲牌與頭像掛件</item>
+        <item>認證與榮譽</item>
+        <item>IP屬地</item>
+        <item>學校與職業</item>
+        <item>NFT頭像與數字藏品</item>
         <item>分頁：動態</item>
-        <item>分頁：投稿</item>
-        <item>分頁：商品</item>
+        <item>分頁：收藏</item>
         <item>分頁：追番</item>
+        <item>分頁：小店</item>
         <item>分頁：課堂</item>
-        <item>直播</item>
-        <item>充電</item>
-        <item>大航海</item>
-        <item>推廣櫥窗</item>
-        <item>影片</item>
-        <item>專欄</item>
-        <item>音訊</item>
-        <item>最近追番</item>
-        <item>最近投幣</item>
-        <item>最近按讚</item>
-        <item>最近追漫</item>
-        <item>玩的遊戲</item>
-        <item>課堂</item>
-        <item>粉絲裝扮</item>
-        <item>收藏夾</item>
-        <item>漫畫</item>
-        <item>合集</item>
-        <item>數字藏品展現</item>
-        <item>NFT大頭貼</item>
+        <item>我的遊戲（含Steam推廣）</item>
+        <item>最近投幣/最近按讚</item>
+        <item>直播間/正在輪播</item>
+        <item>充電面板</item>
+        <item>區塊：追番/課堂/漫畫</item>
+        <item>區塊：音訊/專欄圖文</item>
+        <item>區塊：收藏夾/合集與系列</item>
     </string-array>
 
     <string-array name="block_video_ad">

@@ -87,8 +87,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             "com.bilibili.search2.api.SearchReferral".findClassOrNull(mClassLoader)
         val followingcardSearchRanksClass =
             "com.bilibili.bplus.followingcard.net.entity.b".findClassOrNull(mClassLoader)
-        val spaceClass =
-            "com.bilibili.app.authorspace.api.BiliSpace".findClassOrNull(mClassLoader)
         val ogvApiResponseClass =
             "tv.danmaku.bili.ui.offline.api.OgvApiResponse".findClassOrNull(mClassLoader)
         val ogvApiResponseV2Class =
@@ -342,33 +340,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     result.setObjectField("online", null)
                     result.setObjectField("hash", "")
                 }
-                spaceClass -> {
-                    val purifySpaceSet =
-                        sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
-                    if (purifySpaceSet.isNotEmpty()) {
-                        purifySpaceSet.forEach {
-                            if (!it.contains(".")) result.setObjectField(
-                                it,
-                                null
-                            )
-                        }
-                        // Exceptions (adV2 -> ad + adV2)
-                        if (purifySpaceSet.contains("adV2")) result.setObjectField("ad", null)
-
-                        result.getObjectFieldAs<MutableList<*>?>("tab")?.removeAll {
-                            when (it?.getObjectFieldAs<String?>("param")) {
-                                "home" -> purifySpaceSet.contains("tab.home")
-                                "dynamic" -> purifySpaceSet.contains("tab.dynamic")
-                                "contribute" -> purifySpaceSet.contains("tab.contribute")
-                                "shop" -> purifySpaceSet.contains("tab.shop")
-                                "bangumi" -> purifySpaceSet.contains("tab.bangumi")
-                                "cheese" -> purifySpaceSet.contains("tab.cheese")
-                                else -> false
-                            }
-                        }
-                    }
-                }
-
                 ogvApiResponseClass -> if (sPrefs.getBoolean("allow_download", false)) {
                     result.getObjectFieldOrNullAs<ArrayList<*>>("result")?.forEach {
                         it?.setIntField("isPlayable", 1)

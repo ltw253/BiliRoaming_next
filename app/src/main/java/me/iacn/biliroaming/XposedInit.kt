@@ -113,6 +113,9 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     // 自动点赞、净化分享/小程序分享都是高级设置里的独立开关，不跟主功能开关绑定
                     startHookDeferred { AutoLikeHook(lpparam.classLoader) }
                     startHookDeferred { ShareHook(lpparam.classLoader) }
+                    // 「净化用户空间」走 WebView 响应体拦截，需要 WebViewHook 常驻；
+                    // 它只挂 JS 桥 + 过滤响应文本，和「启用模块功能」总开关无关。
+                    startHook { WebViewHook(lpparam.classLoader) }
                     
                     if (mainEnabled) {
                     startHook { SplashHook(lpparam.classLoader) }
@@ -141,7 +144,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { PlayerLongPressHook(lpparam.classLoader) }
                     startHook { BlockUpdateHook(lpparam.classLoader) }
                     startHookDeferred { VipSectionHook(lpparam.classLoader) }
-                    startHook { WebViewHook(lpparam.classLoader) }
                     startHook { P2pHook(lpparam.classLoader) }
                     startHook { DanmakuHook(lpparam.classLoader) }
                     startHook { BangumiPageAdHook(lpparam.classLoader) }
