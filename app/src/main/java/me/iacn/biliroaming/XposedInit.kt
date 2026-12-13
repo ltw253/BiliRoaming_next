@@ -117,6 +117,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { DisableColorOsTransitionsHook(lpparam.classLoader) }
                     startHook { ShowSexHook(lpparam.classLoader) }
                     startHook { PicNoFoldHook(lpparam.classLoader) }
+                    startHook { WeeklyCollectionHideHook(lpparam.classLoader) }
                     startHook { DisableHotPatchHook(lpparam.classLoader) }
                     startHook { TextFoldHook(lpparam.classLoader) }
                     // 自动点赞、净化分享/小程序分享都是高级设置里的独立开关，不跟主功能开关绑定
