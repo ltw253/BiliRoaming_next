@@ -153,14 +153,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         showing.not()
                     }
 
-                    if (sPrefs.getBoolean("drawer", false) && !sPrefs.getBoolean("hidden", false)) {
-                        data?.getObjectFieldAs<MutableList<*>?>("bottom")?.removeAll {
-                            it?.getObjectFieldAs<String?>("uri")
-                                ?.startsWith("bilibili://user_center/mine")
-                                ?: false
-                        }
-                    }
-
                     configTab(data, tabClass)
 
                     if (sPrefs.getBoolean("purify_game", false) &&

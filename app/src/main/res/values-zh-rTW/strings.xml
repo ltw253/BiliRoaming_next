@@ -73,8 +73,6 @@
     <string name="customize_home_tab_summary">請勿全部選擇，會使用之前的的標籤</string>
     <string name="custom_server_title">設定解析伺服器</string>
     <string name="custom_server_summary">使用設定的伺服器解析區域限制番劇的播放地址；如不知如何設定，請查看說明文件</string>
-    <string name="drawer_title">移動我的頁面到側邊欄</string>
-    <string name="drawer_summary">移動後，可以點擊首頁的大頭貼或者在空白地方左劃打開側邊欄\n關閉時，需要重啟兩次用戶端才能還原。如果無法還原，請重啟手機。</string>
     <string name="full_splash_title">強制全螢幕啟動圖</string>
     <string name="full_splash_summary">去兩頭留中間形式全螢幕，無論是否自訂啟動圖</string>
     <!--    <string name="get_cover_title">長按儲存封面</string>-->
@@ -198,8 +196,6 @@
     <string name="force_browser_summary">而不是使用內建瀏覽器</string>
     <string name="disable_story_full_title">關閉看一看按鈕</string>
     <string name="disable_story_full_summary">橫向稿件在稿件詳情頁時不顯示看一看按鈕</string>
-    <string name="disable_main_page_story_title">點擊首頁頭像跳到「我的」頁面</string>
-    <string name="disable_main_page_story_summary">開啟後，點擊首頁頭像跳到「我的」頁面，而非快捷切換到短影片頁面。如果啟用「移動我的頁面到側邊欄」，則本項設定無效。可能無法在舊版中使用。</string>
     <string name="dialog_blur_background_summary">花裡胡哨! (需要 Android 12+ 並開啟 允許視窗級模糊處理)</string>
     <string name="dialog_blur_background_title">全域 Dialog 背景模糊</string>
     <string name="block_up_rcmd_ads_title">封鎖UP主推薦廣告</string>
@@ -250,8 +246,6 @@
     <string name="block_update_title">禁止 App 檢查更新</string>
     <string name="remove_vip_section_title">移除我的大會員橫幅</string>
     <string name="remove_vip_section_summary">我的頁面將大會員橫幅移除</string>
-    <string name="save_comment_image_title">筆記圖片長按預覽儲存</string>
-    <string name="save_comment_image_summary">影片筆記圖片點開後長按預覽圖片儲存到本地</string>
     <string name="force_upos_title">套用 UPOS 伺服器至所有影片</string>
     <string name="force_upos_summary">【非必要不開啟】含一般影片、番劇、電影等。在特殊網路環境下影片載入慢，可嘗試開啟</string>
     <string name="block_pcdn_title">阻止影片使用 PCDN 載入</string>

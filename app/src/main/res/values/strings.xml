@@ -75,8 +75,6 @@
     <string name="music_notification_summary">强制音乐通知栏为原生样式</string>
     <string name="custom_server_title">设置解析服务器</string>
     <string name="custom_server_summary">使用设置的服务器解析区域限制番剧的播放地址；如不知如何设置，请查看帮助文档</string>
-    <string name="drawer_title">移动我的页面到侧边栏</string>
-    <string name="drawer_summary">移动后，可以点击首页的头像或者在空白地方左划打开侧边栏\n关闭时，需要重启两次客户端才能复原。如果无法还原，请重启手机。</string>
     <string name="full_splash_title">强制满屏启动图</string>
     <string name="full_splash_summary">去两头留中间形式满屏，无论是否自定启动图</string>
     <!--    <string name="get_cover_title">长按保存封面</string>-->
@@ -199,8 +197,6 @@
     <string name="force_browser_summary">而不是使用内置浏览器</string>
     <string name="disable_story_full_title">关闭看一看按钮</string>
     <string name="disable_story_full_summary">横屏稿件半屏时不显示看一看按钮</string>
-    <string name="disable_main_page_story_title">点击首页头像跳转“我的”页面</string>
-    <string name="disable_main_page_story_summary">开启后点击首页头像跳转至“我的”页面而不是快捷刷短视频。若启用“移动我的页面到侧边栏”则本项无效。可能在旧版无效。</string>
     <string name="dialog_blur_background_summary">花里胡哨! (需要 Android 12+ 并开启 允许窗口级模糊处理)</string>
     <string name="dialog_blur_background_title">全局 Dialog 背景模糊</string>
     <string name="block_up_rcmd_ads_title">屏蔽UP主推荐广告</string>
@@ -251,8 +247,6 @@
     <string name="block_update_title">禁止 App 检查更新</string>
     <string name="remove_vip_section_title">移除我的大会员横幅</string>
     <string name="remove_vip_section_summary">我的页面将大会员横幅移除</string>
-    <string name="save_comment_image_title">笔记图片长按预览保存</string>
-    <string name="save_comment_image_summary">视频笔记图片点开后长按预览图片保存到本地</string>
     <string name="force_upos_title">应用 UPOS 服务器到所有视频</string>
     <string name="force_upos_summary">【非必要不开启】含普通视频、番剧、电影等。特殊网络环境视频加载缓慢，可尝试开启</string>
     <string name="block_pcdn_title">阻止视频通过 PCDN 加载</string>
