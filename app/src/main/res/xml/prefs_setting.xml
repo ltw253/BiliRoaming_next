@@ -244,7 +244,7 @@
     </PreferenceCategory>
     <PreferenceCategory android:title="杂项">
         <Preference android:key="follow_button" android:summary="@string/ext_follow_button_summary" android:title="@string/ext_follow_button_title" />
-        <Preference android:key="text_fold" android:summary="@string/ext_text_fold_summary" android:title="@string/ext_text_fold_title" />
+        <SwitchPreference android:defaultValue="false" android:key="text_fold" android:summary="@string/ext_text_fold_summary" android:title="@string/ext_text_fold_title" />
         <SwitchPreference android:defaultValue="true" android:key="delay_download_modules" android:summary="@string/ext_delay_download_modules_summary" android:title="@string/ext_delay_download_modules_title" />
         <SwitchPreference android:defaultValue="false" android:key="number_format" android:summary="@string/ext_number_format_summary" android:title="@string/ext_number_format_title" />
         <SwitchPreference android:defaultValue="false" android:key="auto_receive_coupon" android:summary="@string/ext_auto_receive_coupon_summary" android:title="@string/ext_auto_receive_coupon_title" />
