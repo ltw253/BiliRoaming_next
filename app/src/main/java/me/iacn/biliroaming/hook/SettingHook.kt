@@ -78,7 +78,14 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         "always_mini_play" to "allow_mini_play",
         "no_colorful_danmaku" to "disable_vip_dm_colorful",
         "force_old_favorite" to "old_fav",
-        "disable_p2p_upload" to "block_pcdn"
+        "disable_p2p_upload" to "block_pcdn",
+        "block_play_pause_ad" to "remove_pause_ad",
+        "fake_not_in_multi_window" to "fake_non_multiwindow",
+        "remove_video_relate_charge" to "remove_video_relate_promote",
+        "block_popular_top_entrance" to "hide_top_entrance_popular",
+        "block_popular_topic_list" to "hide_topic_list_popular",
+        "block_popular_rcmd_up" to "hide_suggest_follow_popular",
+        "block_up_rcmd_ads" to "block_upper_recommend_ad"
     )
     private val reverseAliasMap = aliasMap.entries.associate { (k, v) -> v to k }
 
