@@ -83,6 +83,8 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val blockActivityLabel = sPrefs.getBoolean("block_activity_label", false)
     private val removeVideoPopups = sPrefs.getBoolean("remove_video_popups", false)
     private val checkComment = sPrefs.getBoolean("check_comment", false)
+    private val blockCommentRating = sPrefs.getBoolean("block_comment_rating", false)
+    private val blockCommentFeedback = sPrefs.getBoolean("block_comment_feedback", false)
     private val blockViewPageAds = sPrefs.getBoolean("block_view_page_ads", true)
 
 
@@ -435,6 +437,31 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             p.result = filtered
                         }
                     }.onFailure { Log.e(it) }
+                }
+                if (blockCommentRating) {
+                    listOf("getEsportsGradeCard", "getVoteCard").forEach { m ->
+                        runCatching {
+                            cls.hookAfterMethod(m) { p ->
+                                val cur = p.result ?: return@hookAfterMethod
+                                p.result = cur.javaClass.callStaticMethod("getDefaultInstance")
+                            }
+                        }
+                    }
+                    runCatching {
+                        cls.hookAfterMethod("getSubjectTopCards") { p ->
+                            p.result = emptyList<Any>()
+                        }
+                    }
+                }
+                if (blockCommentFeedback) {
+                    listOf("getNotice", "getActivity").forEach { m ->
+                        runCatching {
+                            cls.hookAfterMethod(m) { p ->
+                                val cur = p.result ?: return@hookAfterMethod
+                                p.result = cur.javaClass.callStaticMethod("getDefaultInstance")
+                            }
+                        }
+                    }
                 }
                 if (blockCommentOpSearch) {
                     runCatching {
