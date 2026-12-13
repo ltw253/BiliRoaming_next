@@ -63,6 +63,19 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 隐藏直播间左上角的「bilibili直播 / 房间号」水印层。 */
     private fun hideLiveWatermark() {
+        // 9.23：水印状态由 Compose WatermarkStore 驱动，阻断状态机更新可保持初始 Hidden 状态
+        runCatching {
+            val storeCls = "com.bilibili.live.watermark.store.WatermarkStore".from(mClassLoader)
+            storeCls?.declaredMethods?.filter {
+                it.name == "d" && it.parameterTypes.size == 2 &&
+                        it.parameterTypes[1] == kotlin.coroutines.Continuation::class.java
+            }?.forEach { method ->
+                method.hookBeforeMethod { param ->
+                    param.result = Unit
+                }
+            }
+            Log.d("LiveRoomHook: 已阻断 WatermarkStore 状态更新")
+        }.onFailure { Log.e(it) }
         // 通用兜底：9.23 等版本直播 activity 类名/生命周期与 9.8 不同，直接在 onResume 后延迟扫描
         android.app.Activity::class.java.hookAfterMethod("onResume") { param ->
             val activity = param.thisObject as? android.app.Activity ?: return@hookAfterMethod
