@@ -22,8 +22,30 @@ object AiVideoFilter {
             .build()
     }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
+    private const val CACHE_PREF = "ai_video_filter_cache"
+    @Volatile
+    private var loaded = false
     private val cache = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 256
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        synchronized(cache) {
+            if (loaded) return
+            sPrefs.getStringSet(CACHE_PREF, null).orEmpty().forEach { entry ->
+                val idx = entry.indexOf(':')
+                if (idx > 0) cache[entry.substring(0, idx)] = entry.substring(idx + 1) == "1"
+            }
+            loaded = true
+        }
+    }
+
+    private fun persist() {
+        synchronized(cache) {
+            val values = cache.entries.toList().takeLast(256).map { "${it.key}:${if (it.value) "1" else "0"}" }.toSet()
+            sPrefs.edit().putStringSet(CACHE_PREF, values).apply()
+        }
     }
 
     fun enabled() = sPrefs.getBoolean("ai_video_filter_enabled", false)
@@ -35,6 +57,8 @@ object AiVideoFilter {
     /** 返回与 titles 等长的保留标记；失败返回 null（全部保留）。 */
     fun keepTitles(titles: List<String>): List<Boolean>? {
         if (titles.isEmpty()) return emptyList()
+        ensureLoaded()
+        Log.d("AiVideoFilter: 当前缓存 ${cache.size} 条")
         val result = ArrayList<Boolean>(titles.size)
         var index = 0
         while (index < titles.size) {
@@ -50,6 +74,7 @@ object AiVideoFilter {
     private fun requestBatch(titles: List<String>): List<Boolean>? {
         val uncached = titles.filter { cacheKey(it) !in cache }
         if (uncached.isNotEmpty()) {
+            Log.d("AiVideoFilter: 请求 ${uncached.size} 条，缓存命中 ${titles.size - uncached.size} 条")
             val payload = JSONObject().apply {
                 put("model", model())
                 put("temperature", 0)
@@ -86,6 +111,7 @@ object AiVideoFilter {
             }.onFailure { Log.e(it) }.getOrNull() ?: return null
             val parsed = parseBooleans(content, uncached.size) ?: return null
             uncached.forEachIndexed { i, t -> cache[cacheKey(t)] = parsed[i] }
+            persist()
         }
         return titles.map { cache[cacheKey(it)] ?: true }
     }
