@@ -47,6 +47,16 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "backup", "pref_export" -> {
+            backupPrefs()
+            true
+        }
+
+        "restore", "pref_import" -> {
+            restorePrefs()
+            true
+        }
+
         "copy_access_key", "export_access_key" -> {
             copyAccessKey()
             true
@@ -797,5 +807,43 @@ internal class MaterialSettingsActions(
             android.content.ClipData.newPlainText("access_key", accessKey)
         )
         android.widget.Toast.makeText(activity, "访问密钥已复制", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun prefsFile(): java.io.File =
+        java.io.File(hostActivity.applicationInfo.dataDir, "shared_prefs/biliroaming.xml")
+
+    private fun backupDir(): java.io.File =
+        java.io.File(hostActivity.getExternalFilesDir(null), "biliroaming_backup").apply { mkdirs() }
+
+    private fun backupPrefs() {
+        runCatching {
+            val src = prefsFile()
+            if (!src.exists()) error("配置文件不存在")
+            val name = "biliroaming-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.xml"
+            val dst = java.io.File(backupDir(), name)
+            src.copyTo(dst, overwrite = true)
+            android.widget.Toast.makeText(
+                hostActivity,
+                "已备份到 ${dst.absolutePath}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }.onFailure {
+            android.widget.Toast.makeText(hostActivity, "备份失败：${it.message}", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun restorePrefs() {
+        runCatching {
+            val latest = backupDir().listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+                ?: error("没有找到备份文件")
+            latest.copyTo(prefsFile(), overwrite = true)
+            android.widget.Toast.makeText(
+                hostActivity,
+                "已恢复 ${latest.name}，重启客户端后生效",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }.onFailure {
+            android.widget.Toast.makeText(hostActivity, "恢复失败：${it.message}", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 }
