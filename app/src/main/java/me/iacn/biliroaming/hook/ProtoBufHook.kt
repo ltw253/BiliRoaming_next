@@ -85,6 +85,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val checkComment = sPrefs.getBoolean("check_comment", false)
     private val blockCommentRating = sPrefs.getBoolean("block_comment_rating", false)
     private val blockCommentFeedback = sPrefs.getBoolean("block_comment_feedback", false)
+    private val removeElecButton = sPrefs.getBoolean("remove_elec_button", false)
     private val blockViewPageAds = sPrefs.getBoolean("block_view_page_ads", true)
 
 
@@ -615,6 +616,15 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         if (isUnite) {
+            if (removeElecButton) {
+                runCatching {
+                    viewReply.callMethod("getReqUser")?.apply {
+                        callMethod("clearElecPlusBtn")
+                        callMethod("clearChargingPlus")
+                    }
+                    Log.d("ProtoBufHook: 已清理充电按钮数据")
+                }.onFailure { Log.e(it) }
+            }
             if (blockViewPageAds) {
                 viewReply.callMethod("clearCm")
             }
