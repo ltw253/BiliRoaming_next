@@ -400,4 +400,23 @@
     <string name="live_quality_wifi_summary">WiFi 下进入直播间时使用的清晰度（生效后界面可能显示为「自动」）</string>
     <string name="live_quality_cell_title">直播清晰度（流量）</string>
     <string name="live_quality_cell_summary">移动网络下进入直播间时使用的清晰度（生效后界面可能显示为「自动」）</string>
+
+    <!-- AI 字幕翻译 -->
+    <string name="ai_category_title">AI 功能</string>
+    <string name="ai_subtitle_translation_title">AI 字幕翻译</string>
+    <string name="ai_subtitle_translation_summary">把字幕翻译成简体中文（使用 OpenAI 兼容接口）</string>
+    <string name="ai_base_url_title">AI 接口地址</string>
+    <string name="ai_base_url_summary">OpenAI 兼容的 Base URL，如 https://api.openai.com/v1</string>
+    <string name="ai_api_key_title">AI API Key</string>
+    <string name="ai_api_key_summary">接口密钥（仅保存在本机）</string>
+    <string name="ai_model_title">AI 模型</string>
+    <string name="ai_model_summary">模型名称，如 gpt-4o-mini</string>
+    <string name="ai_prompt_title">AI 翻译要求</string>
+    <string name="ai_prompt_summary">自定义翻译提示词（留空使用默认）</string>
+    <string name="ai_test_title">测试 AI 翻译</string>
+    <string name="ai_test_summary">发送两条示例字幕验证接口是否可用</string>
+    <string name="ai_test_ok">AI 可用：%s</string>
+    <string name="ai_test_failed">AI 测试失败：%s</string>
+    <string name="ai_translate_lan">AI 翻译</string>
+    <string name="ai_translate_generated">AI 翻译（生成）</string>
 </resources>

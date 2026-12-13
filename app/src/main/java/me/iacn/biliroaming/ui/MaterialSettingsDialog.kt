@@ -1341,6 +1341,7 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("play_") || key.startsWith("forbid_") || key.startsWith("replace_") -> R.drawable.ic_m3_play
         key.startsWith("customize_") || key.startsWith("keyword") -> R.drawable.ic_m3_widgets
         key.startsWith("hide_") -> R.drawable.ic_m3_visibility
+        key.startsWith("ai_") -> R.drawable.ic_m3_info
         key.startsWith("show_") -> R.drawable.ic_m3_visibility
         key.startsWith("search_") -> R.drawable.ic_m3_filter_list
         else -> R.drawable.ic_m3_tune

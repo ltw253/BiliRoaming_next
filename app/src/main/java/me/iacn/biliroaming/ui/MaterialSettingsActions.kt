@@ -47,6 +47,36 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "ai_base_url" -> {
+            editStringPreference(preference, "ai_base_url", R.string.ai_base_url_title,
+                R.string.ai_base_url_summary, android.text.InputType.TYPE_TEXT_VARIATION_URI)
+            true
+        }
+
+        "ai_api_key" -> {
+            editStringPreference(preference, "ai_api_key", R.string.ai_api_key_title,
+                R.string.ai_api_key_summary, android.text.InputType.TYPE_CLASS_TEXT or
+                        android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            true
+        }
+
+        "ai_model" -> {
+            editStringPreference(preference, "ai_model", R.string.ai_model_title,
+                R.string.ai_model_summary, android.text.InputType.TYPE_CLASS_TEXT)
+            true
+        }
+
+        "ai_subtitle_prompt" -> {
+            editStringPreference(preference, "ai_subtitle_prompt", R.string.ai_prompt_title,
+                R.string.ai_prompt_summary, android.text.InputType.TYPE_CLASS_TEXT)
+            true
+        }
+
+        "ai_test" -> {
+            testAiTranslation()
+            true
+        }
+
 
         
 "theme_pick_image" -> {
@@ -658,5 +688,43 @@ internal class MaterialSettingsActions(
             ).show()
             MaterialSettingsDialog.reopen(activity)
         }
+    }
+
+    private fun editStringPreference(
+        preference: Preference,
+        key: String,
+        titleRes: Int,
+        summaryRes: Int,
+        inputType: Int,
+    ) {
+        val prefs = preference.sharedPreferences ?: return
+        val current = prefs.getString(key, "").orEmpty()
+        factory.input(
+            title = factory.string(titleRes),
+            value = current,
+            hint = factory.string(summaryRes),
+            inputType = inputType,
+            onConfirm = { value ->
+                prefs.edit().putString(key, value.trim()).apply()
+                preference.summary = value.trim().ifEmpty { factory.string(summaryRes) }
+            }
+        )
+    }
+
+    private fun testAiTranslation() {
+        val activity = hostActivity
+        android.widget.Toast.makeText(activity, "正在测试 AI 接口…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val result = me.iacn.biliroaming.network.AiSubtitleTranslator.selfTest()
+            activity.runOnUiThread {
+                val text = if (result.isSuccess) {
+                    factory.string(R.string.ai_test_ok, result.getOrDefault(""))
+                } else {
+                    factory.string(R.string.ai_test_failed,
+                        result.exceptionOrNull()?.message ?: "unknown")
+                }
+                android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 }

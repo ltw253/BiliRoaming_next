@@ -129,6 +129,15 @@
         <SwitchPreference android:key="block_modules" android:summary="@string/block_modules_summary" android:title="@string/block_modules_title" />
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="@string/ai_category_title">
+        <SwitchPreference android:defaultValue="false" android:key="ai_subtitle_translation" android:summary="@string/ai_subtitle_translation_summary" android:title="@string/ai_subtitle_translation_title" />
+        <Preference android:key="ai_base_url" android:summary="@string/ai_base_url_summary" android:title="@string/ai_base_url_title" />
+        <Preference android:key="ai_api_key" android:summary="@string/ai_api_key_summary" android:title="@string/ai_api_key_title" />
+        <Preference android:key="ai_model" android:summary="@string/ai_model_summary" android:title="@string/ai_model_title" />
+        <Preference android:key="ai_subtitle_prompt" android:summary="@string/ai_prompt_summary" android:title="@string/ai_prompt_title" />
+        <Preference android:key="ai_test" android:summary="@string/ai_test_summary" android:title="@string/ai_test_title" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/setting_category">
         <ListPreference android:defaultValue="auto" android:entries="@array/theme_color_mode_entries" android:entryValues="@array/theme_color_mode_values" android:key="theme_color_mode" android:summary="@string/theme_color_mode_summary" android:title="@string/theme_color_mode_title" />
         <Preference android:key="theme_pick_image" android:summary="@string/theme_pick_image_summary" android:title="@string/theme_pick_image_title" />

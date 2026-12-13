@@ -18,6 +18,7 @@ import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.hook.BangumiSeasonHook.Companion.lastSeasonInfo
 import me.iacn.biliroaming.hook.ProtoBufHook.Companion.removeCmdDms
 import me.iacn.biliroaming.network.BiliRoamingApi
+import me.iacn.biliroaming.network.AiSubtitleTranslator
 import me.iacn.biliroaming.utils.*
 import org.json.JSONArray
 import java.io.File
@@ -116,6 +117,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val generateSubtitle by lazy { sPrefs.getBoolean("auto_generate_subtitle", false) }
     private val addCloseSubtitle by lazy { mainFunc && getVersionCode(packageName) >= 6750300 }
     private val customSubtitle by lazy { sPrefs.getBoolean("custom_subtitle", false) }
+    private val aiTranslation by lazy { AiSubtitleTranslator.enabled() }
     private val removeBg by lazy { sPrefs.getBoolean("subtitle_remove_bg", true) }
     private val boldText by lazy { sPrefs.getBoolean("subtitle_bold", true) }
     private val fontSizePortrait by lazy { sPrefs.getInt("subtitle_font_size_portrait", 0).sp }
@@ -146,7 +148,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             } else {
                 hookSubtitleStyleNew()
             }
-        if (mainFunc || generateSubtitle)
+        if (mainFunc || generateSubtitle || aiTranslation)
             hookSubtitleList()
 
         hookDmViewAsync()
@@ -320,19 +322,32 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             param.result.hookSubtitleList(param.args[0])?.let { param.result = it }
         }
 
-        if (!generateSubtitle) return
+        if (!generateSubtitle && !aiTranslation) return
         instance.biliCallClass?.hookBeforeMethod(
             instance.setParser(), instance.parserClass
         ) { param ->
             val url = param.thisObject.getObjectField(instance.biliCallRequestField())
                 ?.getObjectField(instance.urlField())?.toString()
-            if (url?.contains("zh_converter=t2cn") != true)
-                return@hookBeforeMethod
+            val isAi = aiTranslation && url?.contains("ai_translate=1") == true
+            val isConvert = url?.contains("zh_converter=t2cn") == true
+            if (!isAi && !isConvert) return@hookBeforeMethod
             val parser = param.args[0]
             param.args[0] = Proxy.newProxyInstance(
                 parser.javaClass.classLoader,
                 arrayOf(instance.parserClass)
             ) { _, m, args ->
+                if (isAi) {
+                    val translated = runCatching {
+                        val responseText = args[0].callMethodAs<String>(instance.string())
+                        AiSubtitleTranslator.translateSubtitleJson(responseText)
+                    }.onFailure { Log.e(it) }.getOrNull()
+                    return@newProxyInstance if (translated == null) {
+                        m(parser, *args)
+                    } else {
+                        val body = makeSubtitleResponseBody(translated)
+                        if (body == null) m(parser, *args) else m(parser, body)
+                    }
+                }
                 val dictReady = if (!SubtitleHelper.dictExist) {
                     SubtitleHelper.downloadDict()
                 } else true
@@ -346,18 +361,8 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         ?: SubtitleHelper.errorResponse(XposedInit.moduleRes.getString(R.string.subtitle_convert_failed))
                 } else SubtitleHelper.errorResponse(XposedInit.moduleRes.getString(R.string.subtitle_dict_download_failed))
 
-                val mediaType = instance.mediaTypeClass
-                    ?.callStaticMethod(
-                        instance.get(),
-                        "application/json; charset=UTF-8"
-                    ) ?: return@newProxyInstance m(parser, *args)
-                val responseBody = instance.responseBodyClass
-                    ?.callStaticMethod(
-                        instance.create(),
-                        mediaType,
-                        converted
-                    ) ?: return@newProxyInstance m(parser, *args)
-                m(parser, responseBody)
+                val body = makeSubtitleResponseBody(converted)
+                if (body == null) m(parser, *args) else m(parser, body)
             }
         }
     }
@@ -400,7 +405,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         val fromPGC = originalReq.callMethodAs<String>("getSpmid").contains("pgc")
-        val dmViewReply = if (generateSubtitle || (addCloseSubtitle && fromPGC)) {
+        val dmViewReply = if (generateSubtitle || aiTranslation || (addCloseSubtitle && fromPGC)) {
             parseDmViewReply(originalReply)
         } else null
         if (generateSubtitle) {
@@ -433,6 +438,31 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }.let { extraSubtitles += it }
         }
 
+        if (aiTranslation) {
+            val available = mutableListOf<SubtitleItem>()
+            dmViewReply?.subtitle?.subtitlesList?.let { available += it }
+            available += extraSubtitles.filter { it.lan != "ai" }
+            val source = available.firstOrNull {
+                it.subtitleUrl.isNotEmpty() && it.lan != "ai" && !it.lan.startsWith("zh")
+            } ?: available.firstOrNull { it.subtitleUrl.isNotEmpty() && it.lan != "ai" }
+            // 调试用：无字幕视频时可通过隐藏配置注入测试字幕地址
+            val debugUrl = sPrefs.getString("ai_test_subtitle_url", null)
+            if (source != null || !debugUrl.isNullOrEmpty()) {
+                val aiUrl = Uri.parse(source?.subtitleUrl ?: debugUrl).buildUpon()
+                    .appendQueryParameter("ai_translate", "1")
+                    .build().toString()
+                subtitleItem {
+                    lan = "ai"
+                    lanDoc = XposedInit.moduleRes.getString(R.string.ai_translate_generated)
+                    lanDocBrief = "AI"
+                    subtitleUrl = aiUrl
+                    id = (source?.id ?: 999999L) + 10000
+                    idStr = id.toString()
+                }.let { extraSubtitles += it }
+                Log.d("SubtitleHook: AI subtitle added from ${source?.lan ?: "debug-url"}")
+            }
+        }
+
         if (extraSubtitles.isNotEmpty()) {
             val newRes = (dmViewReply ?: parseDmViewReply(originalReply)
             ?: dmViewReply {}).copy {
@@ -460,5 +490,13 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }.let { subList.add(it) }
         }
         return subList
+    }
+
+    private fun makeSubtitleResponseBody(content: String): Any? {
+        val mediaType = instance.mediaTypeClass
+            ?.callStaticMethod(instance.get(), "application/json; charset=UTF-8")
+            ?: return null
+        return instance.responseBodyClass
+            ?.callStaticMethod(instance.create(), mediaType, content)
     }
 }
