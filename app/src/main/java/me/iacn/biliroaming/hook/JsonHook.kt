@@ -244,15 +244,10 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                     }
                                 }
                                 // 改变样式
-                                if (sPrefs.getBoolean("drawer_style_switch", false)) {
-                                    sections?.setIntField(
-                                        "style",
-                                        when {
-                                            sPrefs.getBoolean("drawer_style", false) -> 2
-                                            else -> 1
-                                        }
-                                    )
-                                }
+                                sections?.setIntField(
+                                    "style",
+                                    if (sPrefs.getBoolean("drawer_style", false)) 2 else 1
+                                )
                             } catch (e: Exception) {
                                 Log.d(e)
                             }

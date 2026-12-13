@@ -139,8 +139,6 @@
     <string name="customize_drawer_summary">自定义【我的】页面（重启后生效）</string>
     <string name="purify_drawer_reddot_title">净化我的页面红点</string>
     <string name="purify_drawer_reddot_summary">净化【我的】页面下方项目红点</string>
-    <string name="drawer_style_switch_title">修改我的页面样式开关</string>
-    <string name="drawer_style_switch_summary">修改【我的】页面样式</string>
     <string name="drawer_style_title">修改我的页面样式</string>
     <string name="drawer_style_summary">开启改为列表，关闭改为按钮</string>
     <string name="purify_share_title">净化分享</string>

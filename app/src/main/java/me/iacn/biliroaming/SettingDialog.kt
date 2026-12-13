@@ -321,7 +321,6 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 disablePreference("replace_story_video")
             }
             if (!supportDrawerStyle) {
-                disablePreference("drawer_style_switch")
                 disablePreference("drawer_style")
             }
             if (!supportPurifyShare) {
