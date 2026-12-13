@@ -69,7 +69,9 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 "com.bilibili.live.watermark.service.WatermarkServiceImpl\$1\$a",
                 "com.bilibili.live.watermark.service.WatermarkServiceImpl\$2\$a"
             ).forEach { className ->
-                val cls = className.from(mClassLoader) ?: return@forEach
+                val cls = className.from(mClassLoader)
+                Log.d("LiveRoomHook: watermark emit class $className -> ${cls?.name}")
+                if (cls == null) return@forEach
                 cls.declaredMethods.filter {
                     it.name == "emit" && it.parameterTypes.size == 2 &&
                             it.parameterTypes[1] == kotlin.coroutines.Continuation::class.java
