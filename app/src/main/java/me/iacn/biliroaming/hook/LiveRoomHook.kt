@@ -7,7 +7,7 @@ import me.iacn.biliroaming.utils.from
 
 class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
-
+        Log.d("LiveRoomHook: startHook, hideWatermark=${sPrefs.getBoolean("hide_live_watermark", false)}")
         if (sPrefs.getBoolean("hide_live_watermark", false)) {
             hideLiveWatermark()
             // 直播间水印是 LiveWaterMarkView：构造后强制 GONE，并拦截任何 setVisibility(VISIBLE)
@@ -63,6 +63,7 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 隐藏直播间左上角的「bilibili直播 / 房间号」水印层。 */
     private fun hideLiveWatermark() {
+        Log.d("LiveRoomHook: hideLiveWatermark entered")
         // 9.23：WatermarkServiceImpl 根据直播状态把水印类型切到 Live/Round，阻断该 emit 可保持 Hidden
         runCatching {
             listOf(
