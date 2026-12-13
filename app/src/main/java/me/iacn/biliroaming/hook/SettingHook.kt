@@ -77,7 +77,8 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         "custom_update" to "block_update",
         "always_mini_play" to "allow_mini_play",
         "no_colorful_danmaku" to "disable_vip_dm_colorful",
-        "force_old_favorite" to "old_fav"
+        "force_old_favorite" to "old_fav",
+        "disable_p2p_upload" to "block_pcdn"
     )
     private val reverseAliasMap = aliasMap.entries.associate { (k, v) -> v to k }
 

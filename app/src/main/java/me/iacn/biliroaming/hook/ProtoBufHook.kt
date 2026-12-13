@@ -507,10 +507,18 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         Log.d("ProtoBufHook: handleViewReply isUnite=$isUnite class=${viewReply.javaClass.name}")
         if (sPrefs.getBoolean("view_diag", false)) {
             runCatching {
+                val supplement = viewReply.callMethod("getSupplement")
+                val viewBase = viewReply.callMethod("getViewBase")
+                val activityText = runCatching {
+                    viewBase?.callMethod("getActivityResource")?.toString()
+                }.getOrNull()
+                Log.d("ProtoBufHook: diag activityResourceText=${activityText?.take(500)}")
                 Log.d("ProtoBufHook: diag hasCm=${viewReply.callMethodAs<Boolean>("hasCm")} " +
                         "cm=${viewReply.callMethod("getCm")?.javaClass?.name} " +
-                        "supplement=${viewReply.callMethod("getSupplement")?.javaClass?.name} " +
-                        "viewBase=${viewReply.callMethod("getViewBase")?.javaClass?.name}")
+                        "supplement=${supplement?.javaClass?.name} " +
+                        "supplementUrl=${runCatching { supplement?.callMethodAs<String>("getTypeUrl") }.getOrNull()} " +
+                        "viewBase=${viewBase?.javaClass?.name} " +
+                        "activityResource=${viewBase?.callMethod("getActivityResource")?.javaClass?.name}")
                 val tab = viewReply.callMethod("getTab")
                 val modules = tab?.callMethodAs<List<Any>>("getTabModuleList").orEmpty()
                 modules.forEachIndexed { i, m ->
@@ -520,7 +528,18 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     ?.callMethod("getIntroduction")
                 intro?.callMethodAs<List<Any>>("getModulesList")?.forEachIndexed { i, m ->
                     val case = runCatching { m.callMethod("getDataCase")?.toString() }.getOrNull()
-                    Log.d("ProtoBufHook: diag intro[$i] case=$case")
+                    val extra = when {
+                        runCatching { m.callMethodAs<Boolean>("hasHeadLine") }.getOrDefault(false) ->
+                            " headline=" + runCatching {
+                                m.callMethod("getHeadLine")?.callMethodAs<String>("getContent")
+                            }.getOrNull()
+                        runCatching { m.callMethodAs<Boolean>("hasSpecialTag") }.getOrDefault(false) ->
+                            " special=" + runCatching {
+                                m.callMethod("getSpecialTag")?.toString()?.take(200)
+                            }.getOrNull()
+                        else -> ""
+                    }
+                    Log.d("ProtoBufHook: diag intro[$i] case=$case$extra")
                 }
             }.onFailure { Log.e("view diag: $it") }
         }
