@@ -246,6 +246,8 @@
     <string name="block_update_title">禁止 App 檢查更新</string>
     <string name="remove_vip_section_title">移除我的大會員橫幅</string>
     <string name="remove_vip_section_summary">我的頁面將大會員橫幅移除</string>
+    <string name="vip_section_pull_up_title">把我的服務列表整體上提</string>
+    <string name="vip_section_pull_up_summary">折疊大會員橫幅佔用的空位，讓下面的我的服務列表上移填補；關閉則保留空位</string>
     <string name="force_upos_title">套用 UPOS 伺服器至所有影片</string>
     <string name="force_upos_summary">【非必要不開啟】含一般影片、番劇、電影等。在特殊網路環境下影片載入慢，可嘗試開啟</string>
     <string name="block_pcdn_title">阻止影片使用 PCDN 載入</string>
