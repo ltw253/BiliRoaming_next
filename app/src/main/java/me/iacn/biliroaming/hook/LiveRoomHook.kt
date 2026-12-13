@@ -63,6 +63,15 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 隐藏直播间左上角的「bilibili直播 / 房间号」水印层。 */
     private fun hideLiveWatermark() {
+        // 通用兜底：9.23 等版本直播 activity 类名/生命周期与 9.8 不同，直接在 onResume 后延迟扫描
+        android.app.Activity::class.java.hookAfterMethod("onResume") { param ->
+            val activity = param.thisObject as? android.app.Activity ?: return@hookAfterMethod
+            if (!activity.javaClass.name.contains("live", true)) return@hookAfterMethod
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            listOf(600L, 1500L, 3000L, 6000L).forEach { delay ->
+                handler.postDelayed({ runCatching { hideWatermarkViews(activity) } }, delay)
+            }
+        }
         val activityClass = instance.liveRoomActivityClass ?: return
         activityClass.hookAfterMethod("onCreate", android.os.Bundle::class.java) { param ->
             val activity = param.thisObject as? android.app.Activity ?: return@hookAfterMethod
