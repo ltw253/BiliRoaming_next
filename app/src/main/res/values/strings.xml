@@ -251,6 +251,8 @@
     <string name="block_update_title">禁止 App 检查更新</string>
     <string name="remove_vip_section_title">移除我的大会员横幅</string>
     <string name="remove_vip_section_summary">我的页面将大会员横幅移除</string>
+    <string name="vip_section_pull_up_title">把我的服务列表上提</string>
+    <string name="vip_section_pull_up_summary">折叠大会员横幅占用的空位，让下面的我的服务列表上移填补；关闭则保留空位</string>
     <string name="save_comment_image_title">笔记图片长按预览保存</string>
     <string name="save_comment_image_summary">视频笔记图片点开后长按预览图片保存到本地</string>
     <string name="force_upos_title">应用 UPOS 服务器到所有视频</string>
