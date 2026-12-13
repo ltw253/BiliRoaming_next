@@ -77,6 +77,12 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "ai_video_filter_prompt" -> {
+            editStringPreference(preference, "ai_video_filter_prompt", R.string.ext_ai_video_filter_prompt_title,
+                R.string.ext_ai_video_filter_prompt_summary, android.text.InputType.TYPE_CLASS_TEXT)
+            true
+        }
+
         "ai_test" -> {
             testAiTranslation()
             true

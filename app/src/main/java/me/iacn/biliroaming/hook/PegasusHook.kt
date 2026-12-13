@@ -110,8 +110,10 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
      *
      * 注意：以后新增「feed 转换阶段生效」的开关时必须同步加到这里，否则该功能会失效。
      */
+    private val aiVideoFilterEnabled = sPrefs.getBoolean("ai_video_filter_enabled", false)
+
     private val feedConvertEnabled =
-        hidden || removeHomeAds || disableAutoRefresh || handleCoverRatio != 0f
+        hidden || removeHomeAds || disableAutoRefresh || handleCoverRatio != 0f || aiVideoFilterEnabled
 
     companion object {
         /** 首页广告 goto/card_type 关键词（原先在每张卡片的 lambda 里新建 list）。 */
@@ -655,6 +657,23 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     Log.d("removed home ad: card_goto=$cardGoto card_type=$cardType goto=$goto")
                 }
                 shouldRemove
+            }
+            if (aiVideoFilterEnabled && items.isNotEmpty()) {
+                runCatching {
+                    val titles = items.map {
+                        it.toJsonHelper(json.javaClass).getObjectAs<String?>("title").orEmpty()
+                    }
+                    if (titles.any { it.isNotEmpty() }) {
+                        val keep = me.iacn.biliroaming.network.AiVideoFilter.keepTitles(titles)
+                        if (keep != null) {
+                            val removed = items.filterIndexed { index, _ -> keep.getOrElse(index) { true }.not() }
+                            if (removed.isNotEmpty()) {
+                                items.removeAll(removed.toSet())
+                                Log.d("Pegasus: AI 过滤 ${removed.size}/${before} 个视频")
+                            }
+                        }
+                    }
+                }.onFailure { Log.e(it) }
             }
             if (!loggedFeedItems) loggedFeedItems = true
             Log.d("pegasus feed filtered: ${before - items.size}/${before} items removed")
