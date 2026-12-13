@@ -24,7 +24,8 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     override fun startHook() {
         fun liveQn(): Int = qualityPrefValue("live_quality")
-        val liveQuality = liveQn()
+        val forceMaxQn = sPrefs.getBoolean("default_max_qn", false)
+        val liveQuality = if (forceMaxQn) 10000 else liveQn()
         if (liveQuality <= 0) {
             return
         }
