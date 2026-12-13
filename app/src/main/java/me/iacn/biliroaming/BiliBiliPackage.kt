@@ -2116,7 +2116,11 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                 "AutoSupremumQuality(loginHalfScreen=",
                 "SupremumQuality(login",
                 "loginHalfScreen="
-            ).firstNotNullOfOrNull { findDeclaringClassByString(it) }?.also {
+            ).firstNotNullOfOrNull { anchor ->
+                findDeclaringClassByString(anchor).also { c ->
+                    Log.d("quality: autoSupremum anchor[$anchor] -> ${c?.name ?: "null"}")
+                }
+            }?.also {
                 autoSupremumQuality = autoSupremumQuality {
                     class_ = class_ {
                         name = it.name
@@ -2126,11 +2130,11 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
             Log.d("quality: autoSupremumQuality=${autoSupremumQualityClass?.name ?: "null"}")
 
             qualityStrategyProvider = qualityStrategyProvider {
-                val buildStrategyMethod = sequenceOf(
+                val providerCandidates = sequenceOf(
                     "Quality Strategy share:",
                     "Quality Strategy rangeQualityStrategy specialQualityHalfRangeFlow:",
                     "Quality Strategy rangeQualityStrategy"
-                ).firstNotNullOfOrNull { anchor ->
+                ).flatMap { anchor ->
                     dexHelper.findMethodUsingString(
                         anchor,
                         false,
@@ -2142,12 +2146,25 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                         null,
                         null,
                         true
-                    ).asSequence().firstNotNullOfOrNull { dexHelper.decodeMethodIndex(it) }
-                } ?: run {
+                    ).asSequence().mapNotNull { idx -> dexHelper.decodeMethodIndex(idx) }
+                        .onEach { m ->
+                            Log.d("quality: provider candidate[$anchor] -> ${m.declaringClass?.name}#${m.name}")
+                        }
+                }.toList()
+                val buildStrategyMethod = providerCandidates.firstOrNull { m ->
+                    val cls = m.declaringClass ?: return@firstOrNull false
+                    cls.declaredMethods.any { method ->
+                        method.parameterCount >= 3 &&
+                                method.parameterTypes.count { it == Boolean::class.javaPrimitiveType } >= 2
+                    }
+                } ?: providerCandidates.firstOrNull() ?: run {
                     Log.d("quality: provider anchor not found")
                     return@qualityStrategyProvider
                 }
                 val providerClass = buildStrategyMethod.declaringClass
+                providerClass.declaredMethods.forEach { m ->
+                    Log.d("quality: method ${m.name}(${m.parameterTypes.joinToString { p -> p.name }}): ${m.returnType.name}")
+                }
                 val selectQualityMethod = providerClass.declaredMethods.asSequence().filter {
                     // 旧版签名首参是 AutoSupremumQuality；该类型不存在时放宽首参约束，
                     // 仍然要求后两个参数是 boolean，保证 hook 到的语义范围不变。
