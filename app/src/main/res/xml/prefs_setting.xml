@@ -140,6 +140,7 @@
         <Preference android:key="ai_model" android:summary="@string/ai_model_summary" android:title="@string/ai_model_title" />
         <Preference android:key="ai_subtitle_prompt" android:summary="@string/ai_prompt_summary" android:title="@string/ai_prompt_title" />
         <Preference android:key="ai_test" android:summary="@string/ai_test_summary" android:title="@string/ai_test_title" />
+        <Preference android:key="ai_video_filter_clear_cache" android:summary="@string/ai_clear_cache_summary" android:title="@string/ai_clear_cache_title" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/setting_category">

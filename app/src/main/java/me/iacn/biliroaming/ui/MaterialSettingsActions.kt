@@ -77,6 +77,13 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "ai_video_filter_clear_cache" -> {
+            val prefs = preference.sharedPreferences
+            prefs?.edit()?.remove("ai_video_filter_cache")?.apply()
+            android.widget.Toast.makeText(hostActivity, "AI 过滤缓存已清除", android.widget.Toast.LENGTH_SHORT).show()
+            true
+        }
+
         "ai_video_filter_prompt" -> {
             editStringPreference(preference, "ai_video_filter_prompt", R.string.ext_ai_video_filter_prompt_title,
                 R.string.ext_ai_video_filter_prompt_summary, android.text.InputType.TYPE_CLASS_TEXT)
@@ -194,6 +201,21 @@ internal class MaterialSettingsActions(
         }
 
         "filter_dynamic_by_keyword" -> {
+            MaterialFilterDialogs.showDynamicFilter(factory, preference.sharedPreferences)
+            true
+        }
+
+        "filter_home_recommend" -> {
+            MaterialFilterDialogs.showHomeFilter(factory, preference.sharedPreferences)
+            true
+        }
+
+        "filter_search_type" -> {
+            MaterialFilterDialogs.showSearchFilter(factory, preference.sharedPreferences)
+            true
+        }
+
+        "filter_dynamic_by_type" -> {
             MaterialFilterDialogs.showDynamicFilter(factory, preference.sharedPreferences)
             true
         }
