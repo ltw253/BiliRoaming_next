@@ -123,7 +123,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { EnvHook(lpparam.classLoader) }
                     startHook { DownloadThreadHook(lpparam.classLoader) }
                     startHookDeferred { MusicNotificationHook(lpparam.classLoader) }
-                    startHookDeferred { CoverHook(lpparam.classLoader) }
                     startHook { SubtitleHook(lpparam.classLoader) }
                     if (copyEnabled) {
                     startHook { CopyHook(lpparam.classLoader) }
@@ -149,7 +148,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { DanmakuHook(lpparam.classLoader) }
                     startHook { BangumiPageAdHook(lpparam.classLoader) }
                     startHook { VideoQualityHook(lpparam.classLoader) }
-                    // startHook(PublishToFollowingHook(lpparam.classLoader))
                     startHook { UposReplaceHook(lpparam.classLoader) }
                     startHook { SpeedHook(lpparam.classLoader) }
                     startHook { MultiWindowHook(lpparam.classLoader) }
@@ -179,14 +177,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
             startLateHook()
             lateInitHook?.unhook()
         }
-    }
-
-    @Deprecated(
-        "Use startHook(hookerCreater: () -> BaseHook) instead",
-        ReplaceWith("startHook { hooker }")
-    )
-    private fun startHook(hooker: BaseHook) {
-        startHook { hooker }
     }
 
 private fun startHook(hookerCreater: () -> BaseHook) {

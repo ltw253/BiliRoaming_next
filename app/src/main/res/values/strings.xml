@@ -77,8 +77,6 @@
     <string name="custom_server_summary">使用设置的服务器解析区域限制番剧的播放地址；如不知如何设置，请查看帮助文档</string>
     <string name="full_splash_title">强制满屏启动图</string>
     <string name="full_splash_summary">去两头留中间形式满屏，无论是否自定启动图</string>
-    <!--    <string name="get_cover_title">长按保存封面</string>-->
-    <!--    <string name="get_cover_summary">开启后，长按播放器可保存视频、直播间、番剧封面</string>-->
     <string name="purify_city_title">移除同城标签</string>
     <string name="purify_campus_title">移除校园标签</string>
     <string name="setting">设置</string>

@@ -75,8 +75,6 @@
     <string name="custom_server_summary">使用設定的伺服器解析區域限制番劇的播放地址；如不知如何設定，請查看說明文件</string>
     <string name="full_splash_title">強制全螢幕啟動圖</string>
     <string name="full_splash_summary">去兩頭留中間形式全螢幕，無論是否自訂啟動圖</string>
-    <!--    <string name="get_cover_title">長按儲存封面</string>-->
-    <!--    <string name="get_cover_summary">開啟後，長按播放器可儲存影片、直播間、番劇封面</string>-->
     <string name="purify_city_title">移除同城標籤</string>
     <string name="purify_campus_title">移除校園標籤</string>
     <string name="setting">設定</string>
