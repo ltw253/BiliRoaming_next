@@ -62,9 +62,9 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         sPrefs.getStringSet("home_filter_keywords_channel", null).orEmpty()
     }
     private val disableAutoRefresh = sPrefs.getBoolean("disable_auto_refresh", false)
-    // 默认值必须与设置界面一致：prefs_setting.xml 里该 SwitchPreference 没有 defaultValue，
-    // 显示为"关"；此开关又依赖 hidden，未开隐藏功能时是置灰的，用户改不了。
-    // 若这里默认 true，就会出现"界面显示关、实际默认移除相关推广"且无法关闭。
+    // 默认值必须与设置界面一致：这三项已并入「视频页净化」二级菜单（VideoPurifySpec），
+    // 界面默认全关；此开关又依赖 hidden，未开隐藏功能时改不了。若这里默认 true，就会出现
+    // 「界面显示关、实际默认移除相关推广」且无法关闭的情况。
     private val removeRelatePromote = sPrefs.getBoolean("remove_video_relate_promote", false)
     private val removeRelateOnlyAv = sPrefs.getBoolean("remove_video_relate_only_av", false)
     private val removeRelateNothing = sPrefs.getBoolean("remove_video_relate_nothing", false)

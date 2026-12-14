@@ -618,6 +618,40 @@ internal object MaterialFilterDialogs {
         shell.show()
     }
 
+    // ------------------------------------------------------------ 视频页净化
+
+    /**
+     * 「视频页净化」的二级菜单。
+     *
+     * 风格与「净化首页标签」「净化用户空间」「净化竖屏模式广告」一致：一个多选列表 + 确定/取消/重置，
+     * 不再拆成多张卡片。条目表见 [VideoPurifySpec]，旧版兜底弹窗共用同一份数据。
+     *
+     * 存储仍是每个功能自己的 boolean key（不改 prefs 结构），勾选状态 ↔ prefs 一一映射。
+     */
+    fun showVideoPurify(factory: MaterialDialogFactory, prefs: SharedPreferences) {
+        val items = VideoPurifySpec.items
+        val checked = items.indices
+            .filter { prefs.getBoolean(items[it].key, items[it].default) }
+            .toSet()
+        factory.multiChoice(
+            title = factory.string(R.string.purify_video_page_title),
+            entries = items.map { factory.string(it.titleRes) },
+            checkedIndices = checked,
+            onConfirm = { selected ->
+                val keys = VideoPurifySpec.resolve(selected)
+                prefs.edit().apply {
+                    items.forEach { putBoolean(it.key, it.key in keys) }
+                }.apply()
+                Log.toast(factory.string(R.string.prefs_save_success_and_reboot))
+            },
+            onReset = {
+                prefs.edit().apply {
+                    items.forEach { putBoolean(it.key, it.default) }
+                }.apply()
+            },
+        )
+    }
+
     // ------------------------------------------------------------ 组件工具
 
     private fun contentColumn(context: Context, t: MaterialThemeHelper): LinearLayout =
@@ -914,5 +948,83 @@ internal object MaterialFilterDialogs {
             }
         }
         return true
+    }
+}
+
+/**
+ * 「视频页净化」二级菜单的条目表。
+ *
+ * Material 弹窗（[MaterialFilterDialogs.showVideoPurify]）和旧版兜底弹窗
+ * （`SettingDialog.PrefsFragment#onVideoPurifyClick`）共用这份数据，增删项只改这里。
+ * 两个界面都按「多选列表」渲染（与净化首页标签、净化用户空间一致），所以只有标题没有副标题。
+ *
+ * 依赖关系沿用旧版 XML 的 `android:dependency`：勾选了子项就顺手把父项补上——
+ * 「仅展示UP主投稿视频」依赖「移除视频下方的相关推广」，「移除视频下方的所有内容」依赖
+ * 「仅展示UP主投稿视频」。hook 侧也是这么判的（`removeRelatePromote &&` 前缀），
+ * 只勾子项不勾父项时子项不会生效，所以在保存时统一补齐。
+ */
+internal object VideoPurifySpec {
+
+    class Item(
+        val key: String,
+        val titleRes: Int,
+        /**
+         * 必须与 hook 侧 `getBoolean` 的默认值一致，否则界面显示的勾选状态会和实际行为不符。
+         * block_view_page_ads / block_upper_recommend_ad 在 ProtoBufHook 里默认 true，
+         * 这里跟着用 true（旧版 XML 没写 defaultValue，列表里显示是关的，属于历史不一致）。
+         */
+        val default: Boolean,
+        val dependsOn: String? = null,
+    )
+
+    /** 顺序即列表顺序：简介页视图清理 → 播放器广告 → 详情页广告与推荐 → 评论区。 */
+    val items = listOf(
+        // 简介页视图清理（漫游自己做的）
+        Item("purify_video_charge", R.string.purify_video_charge_title, true),
+        Item("purify_video_bgm_bar", R.string.purify_video_bgm_bar_title, true),
+        Item("purify_video_mention", R.string.purify_video_mention_title, true),
+
+        // 播放器广告
+        Item("remove_pause_ad", R.string.remove_pause_ad_title, true),
+        Item("skip_reward_ad", R.string.skip_reward_ad_title, false),
+        Item("block_up_rcmd_ads", R.string.block_up_rcmd_ads_title, false),
+
+        // 详情页广告与推荐
+        Item("block_view_page_ads", R.string.block_view_page_ads_title, true),
+        Item("block_upper_recommend_ad", R.string.block_video_ad_title, true),
+        Item("remove_video_relate_promote", R.string.remove_video_relate_promote_title, false),
+        Item(
+            "remove_video_relate_only_av", R.string.remove_video_relate_only_av_title, false,
+            "remove_video_relate_promote"
+        ),
+        Item(
+            "remove_video_relate_nothing", R.string.remove_video_relate_nothing_title, false,
+            "remove_video_relate_only_av"
+        ),
+        Item("remove_video_UgcSeason", R.string.remove_video_UgcSeason_title, false),
+        Item("remove_video_honor", R.string.remove_video_honor_title, false),
+        Item("remove_video_cmd_dms", R.string.remove_video_cmd_dms_title, false),
+
+        // 评论区
+        Item("block_word_search", R.string.block_word_search_title, false),
+        Item("block_comment_guide", R.string.block_comment_guide_title, false),
+        Item("block_video_comment", R.string.block_video_comment_title, false),
+    )
+
+    /** 当前勾选集合 → 补齐依赖父项后的 key 集合。 */
+    fun resolve(indices: Set<Int>): Set<String> {
+        val keys = indices.mapNotNull { items.getOrNull(it)?.key }.toMutableSet()
+        var changed = true
+        while (changed) {
+            changed = false
+            items.forEach { item ->
+                val parent = item.dependsOn ?: return@forEach
+                if (item.key in keys && parent !in keys) {
+                    keys.add(parent)
+                    changed = true
+                }
+            }
+        }
+        return keys
     }
 }

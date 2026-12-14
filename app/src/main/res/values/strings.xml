@@ -203,8 +203,6 @@
     <string name="block_view_page_ads_summary">屏蔽视频（含番剧，普通视频等）详情页面的广告，包括但不限于弹窗广告、会员购等活动广告（旧版本仅对番剧详情页面生效）。</string>
     <string name="block_live_order_title">屏蔽直播预约</string>
     <string name="block_live_order_summary">屏蔽视频详情页面的直播预约信息</string>
-    <string name="remove_up_vip_label_title">移除 UP 大会员标识</string>
-    <string name="remove_up_vip_label_summary">移除视频详情页 UP 名字旁出现的大会员标识</string>
     <string name="generate_subtitle_title">生成简中字幕</string>
     <string name="generate_subtitle_summary">根据繁体字幕自动生成简体中文字幕</string>
     <string name="forbid_switch_live_room_title">禁止滑动切换直播间</string>
@@ -245,6 +243,11 @@
     <string name="block_update_title">禁止 App 检查更新</string>
     <string name="remove_vip_section_title">移除我的大会员横幅</string>
     <string name="remove_vip_section_summary">我的页面将大会员横幅移除</string>
+    <string name="purify_video_page_title">视频页净化</string>
+    <string name="purify_video_page_summary">充电按钮、各类广告、下方推荐、评论区等（点按选择要移除的项）</string>
+    <string name="purify_video_charge_title">移除充电按钮</string>
+    <string name="purify_video_bgm_bar_title">移除歌曲/剧集栏</string>
+    <string name="purify_video_mention_title">移除视频提及卡片</string>
     <string name="vip_section_pull_up_title">把我的服务列表上提</string>
     <string name="vip_section_pull_up_summary">折叠大会员横幅占用的空位，让下面的我的服务列表上移填补；关闭则保留空位</string>
     <string name="force_upos_title">应用 UPOS 服务器到所有视频</string>

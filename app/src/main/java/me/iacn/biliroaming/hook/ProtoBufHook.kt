@@ -32,7 +32,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val removeHonor = hidden && sPrefs.getBoolean("remove_video_honor", false)
     private val removeUgcSeason = hidden && sPrefs.getBoolean("remove_video_UgcSeason", false)
     private val removeCmdDms = hidden && sPrefs.getBoolean("remove_video_cmd_dms", false)
-    private val removeUpVipLabel = hidden && sPrefs.getBoolean("remove_up_vip_label", false)
 
     // 搜索过滤
     private val searchFilterUid = run {
@@ -388,10 +387,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 viewReply.callMethod("clearCm")
             }
 
-            if (hidden && removeUpVipLabel) {
-                viewReply.callMethod("getOwner")?.callMethod("getVip")?.callMethod("clearLabel")
-            }
-
             viewReply.callMethod("getTab")?.run {
                 callMethod("ensureTabModuleIsMutable")
                 val tabModuleList = callMethodAs<MutableList<Any>>("getTabModuleList")
@@ -437,9 +432,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         if (hidden && blockLiveOrder) {
             viewReply.callMethod("clearLiveOrderInfo")
-        }
-        if (hidden && removeUpVipLabel) {
-            viewReply.callMethod("getOwnerExt")?.callMethod("getVip")?.callMethod("clearLabel")
         }
     }
 }

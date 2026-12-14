@@ -144,6 +144,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { PlayerLongPressHook(lpparam.classLoader) }
                     startHook { BlockUpdateHook(lpparam.classLoader) }
                     startHookDeferred { VipSectionHook(lpparam.classLoader) }
+                    startHookDeferred { VideoPagePurifyHook(lpparam.classLoader) }
                     startHook { P2pHook(lpparam.classLoader) }
                     startHook { DanmakuHook(lpparam.classLoader) }
                     startHook { BangumiPageAdHook(lpparam.classLoader) }
