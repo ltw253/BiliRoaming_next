@@ -222,34 +222,26 @@
         <item>26</item>
     </string-array>
     <string-array name="live_popup_entries">
-        <item>购物卡片</item>
-        <item>购物精选</item>
-        <item>关注提醒</item>
+        <item>隐藏直播间水印</item>
+        <item>隐藏直播模糊遮罩</item>
+        <item>系统提示</item>
         <item>直播预约</item>
-        <item>投喂支持</item>
-        <item>滚动横幅</item>
-        <item>电池任务</item>
-        <item>正在去买</item>
-        <item>顶部广告</item>
-        <item>赛事卡片</item>
-        <item>底部购物车按钮</item>
-        <item>底部送礼按钮</item>
-        <item>底部送人气票按钮</item>
+        <item>右上角广告</item>
+        <item>右下角浮窗</item>
+        <item>右下角一起玩/购物</item>
+        <item>右下角送人气票</item>
+        <item>右下角送礼</item>
     </string-array>
     <string-array name="live_popup_values">
-        <item>shoppingCard</item>
-        <item>shoppingSelected</item>
-        <item>follow</item>
-        <item>reserve</item>
-        <item>gift</item>
-        <item>banner</item>
-        <item>task</item>
-        <item>gotoBuy</item>
-        <item>topOperationLynx</item>
-        <item>matchCard</item>
+        <item>liveWatermark</item>
+        <item>liveMask</item>
+        <item>systemToast</item>
+        <item>appointment</item>
+        <item>topOperationAd</item>
+        <item>verticalPopup</item>
         <item>outerPanel</item>
-        <item>sendGiftButton</item>
         <item>speedySendGift</item>
+        <item>sendGift</item>
     </string-array>
     <string-array name="half_screen_quality_entries">
         <item>默认</item>

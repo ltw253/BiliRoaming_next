@@ -235,7 +235,7 @@
     <string name="regex_mode">正则模式</string>
     <string name="invalid_regex">保存失败，正则表达式有误</string>
     <string name="purify_live_popups_title">净化直播间浮窗</string>
-    <string name="purify_live_popups_summary">净化直播间各种浮窗</string>
+    <string name="purify_live_popups_summary">净化直播间的广告、浮窗、入口、水印与系统提示</string>
     <string name="disable_live_room_double_click_title">禁用直播间双击点赞</string>
     <string name="disable_live_room_double_click_summary">将直播间双击点赞行为更换为暂停/播放</string>
     <string name="block_modules_title">禁止下载 App 基础组件库</string>
@@ -307,10 +307,6 @@
     <string name="copy_access_key_toast">已复制</string>
     <string name="auto_dark_splash_title">启动屏背景适配深色</string>
     <string name="auto_dark_splash_summary">防瞎眼</string>
-    <string name="hide_live_watermark_title">隐藏直播间水印</string>
-    <string name="hide_live_watermark_summary">去除直播间画面左上角的「bilibili直播」与房间号水印</string>
-    <string name="no_live_mask_title">隐藏直播模糊遮罩</string>
-    <string name="no_live_mask_summary">隐藏部分直播的模糊遮罩</string>
     <string name="skip_reward_ad_title">跳过视频激励广告</string>
     <string name="skip_reward_ad_summary">有了这个，终于能过第二关了😋（需重启两次哔哩哔哩）</string>
     <string name="purify_story_video_ad_title">净化竖屏模式广告/推广</string>

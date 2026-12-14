@@ -112,19 +112,26 @@
         <item>通知</item>
     </string-array>
     <string-array name="live_popup_entries">
-        <item>購物卡片</item>
-        <item>購物精選</item>
-        <item>關注提醒</item>
+        <item>隱藏直播間水印</item>
+        <item>隱藏直播模糊遮罩</item>
+        <item>系統提示</item>
         <item>直播預約</item>
-        <item>投餵支持</item>
-        <item>滾動橫幅</item>
-        <item>電池任務</item>
-        <item>正在去買</item>
-        <item>頂部廣告</item>
-        <item>賽事卡片</item>
-        <item>底部購物車按鈕</item>
-        <item>底部送禮按鈕</item>
-        <item>底部送人氣票按鈕</item>
+        <item>右上角廣告</item>
+        <item>右下角懸浮窗</item>
+        <item>右下角一起玩/購物</item>
+        <item>右下角送人氣票</item>
+        <item>右下角送禮</item>
+    </string-array>
+    <string-array name="live_popup_values">
+        <item>liveWatermark</item>
+        <item>liveMask</item>
+        <item>systemToast</item>
+        <item>appointment</item>
+        <item>topOperationAd</item>
+        <item>verticalPopup</item>
+        <item>outerPanel</item>
+        <item>speedySendGift</item>
+        <item>sendGift</item>
     </string-array>
     <string-array name="half_screen_quality_entries">
         <item>預設</item>
