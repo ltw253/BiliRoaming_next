@@ -222,8 +222,8 @@
         <item>26</item>
     </string-array>
     <string-array name="live_popup_entries">
-        <item>隐藏直播间水印</item>
-        <item>隐藏直播模糊遮罩</item>
+        <item>直播间水印</item>
+        <item>直播模糊遮罩</item>
         <item>系统提示</item>
         <item>直播预约</item>
         <item>右上角广告</item>

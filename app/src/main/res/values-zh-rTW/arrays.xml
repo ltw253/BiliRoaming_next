@@ -112,8 +112,8 @@
         <item>通知</item>
     </string-array>
     <string-array name="live_popup_entries">
-        <item>隱藏直播間水印</item>
-        <item>隱藏直播模糊遮罩</item>
+        <item>直播間水印</item>
+        <item>直播模糊遮罩</item>
         <item>系統提示</item>
         <item>直播預約</item>
         <item>右上角廣告</item>

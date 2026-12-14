@@ -11,6 +11,8 @@ import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.*
 import java.lang.ref.WeakReference
 import java.lang.reflect.Type
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
@@ -21,9 +23,7 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         /**
          * 「净化直播间浮窗」的视图层规则：key 与 `res/values/arrays.xml` 的
          * `live_popup_values` 一一对应，顺序也跟数组一致（左上 → 右上 → 左下 → 右下）；
-         * id / contentDescription / 文案均来自 B 站 9.8.0 直播间界面六份快照
-         * （1797223341787 / 1797223637834 / 1797224401768 / 1797225887154 /
-         * 1797226376096 / 1797227618537）的扫描结果。
+         * id / contentDescription / 文案均来自 B 站 9.8.0 直播间界面快照的扫描结果。
          *
          * 三类命中方式：
          *  - ids：有稳定资源 id 的浮层，直接按 id 认；
@@ -53,16 +53,19 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 ids = listOf("live_outer_panel", "rv_outer_panel"),
                 classes = listOf("LiveOuterPanelViewV2")
             ),
-            // 右下：送人气票（极速送礼连击进度）
+            // 右下：送人气票（极速送礼连击进度 + 底栏礼物图标）
+            // `iv_gift_icon` 依据 1.json：在 ll_bottom_area 的 idx 7，是紧挨弹幕输入框、
+            // 送人气票入口里那个 ImageView（送礼按钮 send_gift_layout 在它的下一个 idx）。
             "speedySendGift" to PurifyRule(
-                ids = listOf("fr_speedy_send_gift", "v_speedy_send_progress"),
+                ids = listOf(
+                    "fr_speedy_send_gift", "v_speedy_send_progress", "iv_gift_icon"
+                ),
                 classes = listOf("LiveSpeedySendGiftProgress")
             ),
             // 右下：送礼（入口 + 图标 + 数量角标 + 购物气泡）
             "sendGift" to PurifyRule(
                 ids = listOf(
-                    "send_gift_layout", "live_send_gift", "iv_gift_icon", "tv_gift_num",
-                    "tv_shopping_bubble"
+                    "send_gift_layout", "live_send_gift", "tv_gift_num", "tv_shopping_bubble"
                 )
             )
         )
@@ -460,6 +463,20 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private val uiHandler by lazy { Handler(Looper.getMainLooper()) }
 
+    /** 已经藏掉的槽位（弱引用）：B 站刷新时会把它重新置 VISIBLE，要再按回去。 */
+    private val hiddenSlots: MutableSet<View> =
+        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+
+    /** 送人气票的图标 id：它外面那格空槽位要跟着一起清掉。 */
+    private val giftIconId by lazy { runCatching { getResId("iv_gift_icon", "id") }.getOrDefault(0) }
+
+    /** 底部操作栏（横排 LinearLayout）的 id。 */
+    private val bottomBarId by lazy { runCatching { getResId("ll_bottom_area", "id") }.getOrDefault(0) }
+
+    /** 安排过「迟到补刀」的视图（弱引用），避免每轮扫描都重复 post。 */
+    private val slotRetryPending: MutableSet<View> =
+        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+
     /** 进入直播间才安装的临时 hook，离开时卸载。 */
     private val purifyHooks = ArrayList<XC_MethodHook.Unhook>()
 
@@ -580,6 +597,7 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun purifyTree(activity: Activity) {
         val root = activity.window?.decorView ?: return
         purifyHideTree(root)
+        cleanupGiftSlot(root)
     }
 
     private fun purifyHideTree(view: View) {
@@ -593,7 +611,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun purifyHide(view: View) {
-        if (view.visibility == View.GONE) return
         val target = when {
             purifyMatchesIdentity(view) -> view
             // 系统提示：命中的是里层 TextView，要连它所在的列表 item 一起藏
@@ -602,6 +619,17 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         purifying = true
         try {
+            // 底栏上每个入口外面还套着一格固定宽高的槽位（例如 iv_gift_icon 在
+            // 119x119 的 FrameLayout 里），只把里层图标置 GONE，横排 LinearLayout
+            // 照样按槽位量宽，会留下一个空 FrameLayout —— 3.json 里那个空位。
+            // 所以命中的是槽里的内容时，把外层的空壳一起藏掉。
+            val slot = enclosingSlotOf(target)
+            if (slot != null) {
+                hiddenSlots.add(slot)
+                if (slot.visibility != View.GONE) slot.visibility = View.GONE
+            } else {
+                scheduleSlotRetry(target)
+            }
             target.visibility = View.GONE
             // 列表 item 只置 GONE 仍会占着原位（RecyclerView 量高时不看 visibility），
             // 顺手把高度和上下间距归零，弹幕区才不会留一条空白
@@ -613,6 +641,114 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         } finally {
             purifying = false
         }
+    }
+
+    /**
+     * 命中视图所在的那一格「槽位」。
+     *
+     * B 站底栏每个入口外面都套了几层只装一个子 View 的**无 id** 容器
+     * （3.json：`iv_gift_icon` 在 `FrameLayout 119x119 > LinearLayout > ViewGroup` 里）。
+     * 只把最里层的图标 GONE，横排 LinearLayout 照旧按槽位量宽，就会留一格空位。
+     *
+     * 所以沿父链往上收，只收「有 id 的容器」与「装了多个兄弟的容器」之间的那几层空壳：
+     *  - 父容器没有 id 且只有一个子 View → 继续往上；
+     *  - 父容器有 id（`ll_bottom_area` 这类真正的排布容器）或装了多个子 View → 停，
+     *    返回当前这层壳；命中本身就是槽位（`send_gift_layout`）时返回 null；
+     *  - 列表 / ViewPager 直接返回 null，那条路交给 [collapseItem]，
+     *    免得把整个列表当成「槽位」藏掉。
+     */
+    private fun enclosingSlotOf(view: View): View? {
+        var child: View = view
+        var parent = view.parent
+        var depth = 0
+        while (parent is View && depth++ < 8) {
+            val current: View = parent
+            val name = current.javaClass.name
+            if (name.endsWith("RecyclerView") || name.endsWith("ViewPager")) return null
+            val wrapper = current is ViewGroup &&
+                    current.childCount <= 1 &&
+                    current.id == View.NO_ID
+            if (!wrapper) return child.takeIf { it !== view }
+            child = current
+            parent = current.parent
+        }
+        return null
+    }
+
+    /**
+     * 槽位没算出来的补刀。
+     *
+     * 视图树是自下而上拼的：图标先 addView 进它那层空壳，空壳再被 addView 到
+     * 底栏。第一次处理时父链还断在空壳这里，`enclosingSlotOf` 自然找不到槽位。
+     * 这时候挂一次延迟任务，等空壳挂到底栏上再按一遍。
+     *
+     * 只对「父容器是无 id 的单子容器」安排，其它规则（水印、广告位这些父容器带 id 的）
+     * 不会白白 post。
+     */
+    private fun scheduleSlotRetry(target: View) {
+        val parent = target.parent as? View ?: return
+        if (parent !is ViewGroup || parent.id != View.NO_ID || parent.childCount > 1) return
+        if (!slotRetryPending.add(target)) return
+        uiHandler.postDelayed({
+            runCatching { if (inLiveRoom) purifyHide(target) }
+        }, 300L)
+    }
+
+    /**
+     * 清掉「送人气票」那格空槽位。
+     *
+     * 4.json 里底栏还留着一格 `FrameLayout 119x119 > LinearLayout > ViewGroup`：
+     * 图标早就不在树里了（被藏掉 / 这一帧根本还没建出来），但外层那几层空壳
+     * 照样占着 119 宽。这时按图标找槽位会落空，所以补一条结构规则：
+     *
+     *  1. 底栏里哪个直接子 View 的子树里能找到 `iv_gift_icon`（哪怕已 GONE）就藏它；
+     *  2. 找不到图标时，退一步藏「无 id 的 FrameLayout 且整棵子树没有任何可见内容」
+     *     的那一格 —— 底栏里其它格子要么是 ImageView，要么带 id，不会误伤。
+     *
+     * 只在「右下角送人气票」勾选时执行（giftIconId 进了 purifyIds）。
+     */
+    private fun cleanupGiftSlot(root: View) {
+        if (giftIconId == 0 || bottomBarId == 0) return
+        if (!purifyIds.contains(giftIconId)) return
+        val bar = runCatching { root.findViewById<ViewGroup>(bottomBarId) }.getOrNull() ?: return
+        val slot = findGiftSlot(bar) ?: return
+        if (hiddenSlots.add(slot)) Log.d("[LivePurify] 清掉底栏送人气票的空槽位")
+        if (slot.visibility != View.GONE) {
+            purifying = true
+            try {
+                slot.visibility = View.GONE
+            } finally {
+                purifying = false
+            }
+        }
+    }
+
+    private fun findGiftSlot(bar: ViewGroup): View? {
+        for (i in 0 until bar.childCount) {
+            val child = runCatching { bar.getChildAt(i) }.getOrNull() ?: continue
+            val icon = runCatching { child.findViewById<View>(giftIconId) }.getOrNull()
+            if (icon != null) return child
+        }
+        // 图标整个没建出来：退一步认那格空壳
+        for (i in 0 until bar.childCount) {
+            val child = runCatching { bar.getChildAt(i) }.getOrNull() ?: continue
+            if (child.id != View.NO_ID) continue
+            if (!child.javaClass.name.endsWith("FrameLayout")) continue
+            if (isBlankSubtree(child)) return child
+        }
+        return null
+    }
+
+    /** 整棵子树里有没有「看得见的内容」：可见的叶子算有，可见的空容器不算。 */
+    private fun isBlankSubtree(view: View): Boolean {
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = runCatching { view.getChildAt(i) }.getOrNull() ?: continue
+                if (child.visibility == View.VISIBLE && !isBlankSubtree(child)) return false
+            }
+            return true
+        }
+        return view.visibility != View.VISIBLE
     }
 
     private fun collapseItem(view: View) {
@@ -641,6 +777,16 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         if (purifying || !inLiveRoom) return
                         if (param.args[0] as? Int != View.VISIBLE) return
                         val view = param.thisObject as? View ?: return
+                        // 底栏槽位本身没有 id，规则匹配不到它，单独按集合拦住
+                        if (view in hiddenSlots) {
+                            purifying = true
+                            try {
+                                view.visibility = View.GONE
+                            } finally {
+                                purifying = false
+                            }
+                            return
+                        }
                         // 命中规则就再藏一次（purifyHide 内部自己判断，文案型规则也走这里）
                         purifyHide(view)
                     }
@@ -657,6 +803,11 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             if (purifying || !inLiveRoom) return
                             val view = param.args.firstOrNull() as? View ?: return
                             purifyHideTree(view)
+                            // 只在「直接加进底栏」时清槽位，弹幕那种高频 addView 不参与
+                            val parent = param.thisObject as? View
+                            if (parent != null && bottomBarId != 0 && parent.id == bottomBarId) {
+                                cleanupGiftSlot(parent)
+                            }
                         }
                     })?.let { purifyHooks.add(it) }
                 }
