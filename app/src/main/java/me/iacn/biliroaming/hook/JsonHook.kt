@@ -473,10 +473,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 底部操作栏（横排 LinearLayout）的 id。 */
     private val bottomBarId by lazy { runCatching { getResId("ll_bottom_area", "id") }.getOrDefault(0) }
 
-    /** 安排过「迟到补刀」的视图（弱引用），避免每轮扫描都重复 post。 */
-    private val slotRetryPending: MutableSet<View> =
-        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
-
     /** 进入直播间才安装的临时 hook，离开时卸载。 */
     private val purifyHooks = ArrayList<XC_MethodHook.Unhook>()
 
@@ -611,6 +607,7 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun purifyHide(view: View) {
+        if (view.visibility == View.GONE) return
         val target = when {
             purifyMatchesIdentity(view) -> view
             // 系统提示：命中的是里层 TextView，要连它所在的列表 item 一起藏
@@ -619,17 +616,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         purifying = true
         try {
-            // 底栏上每个入口外面还套着一格固定宽高的槽位（例如 iv_gift_icon 在
-            // 119x119 的 FrameLayout 里），只把里层图标置 GONE，横排 LinearLayout
-            // 照样按槽位量宽，会留下一个空 FrameLayout —— 3.json 里那个空位。
-            // 所以命中的是槽里的内容时，把外层的空壳一起藏掉。
-            val slot = enclosingSlotOf(target)
-            if (slot != null) {
-                hiddenSlots.add(slot)
-                if (slot.visibility != View.GONE) slot.visibility = View.GONE
-            } else {
-                scheduleSlotRetry(target)
-            }
             target.visibility = View.GONE
             // 列表 item 只置 GONE 仍会占着原位（RecyclerView 量高时不看 visibility），
             // 顺手把高度和上下间距归零，弹幕区才不会留一条空白
@@ -644,66 +630,14 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     /**
-     * 命中视图所在的那一格「槽位」。
+     * 清掉「送人气票」那格槽位（`ll_bottom_area` 的直接子 View）。
      *
-     * B 站底栏每个入口外面都套了几层只装一个子 View 的**无 id** 容器
-     * （3.json：`iv_gift_icon` 在 `FrameLayout 119x119 > LinearLayout > ViewGroup` 里）。
-     * 只把最里层的图标 GONE，横排 LinearLayout 照旧按槽位量宽，就会留一格空位。
+     * 4.json：底栏剩下 `FrameLayout 119x119 > LinearLayout > ViewGroup`，图标已经不在了，
+     * 三层空壳照样占着 119 宽。只藏图标不够，横排 LinearLayout 是按槽位量宽的。
      *
-     * 所以沿父链往上收，只收「有 id 的容器」与「装了多个兄弟的容器」之间的那几层空壳：
-     *  - 父容器没有 id 且只有一个子 View → 继续往上；
-     *  - 父容器有 id（`ll_bottom_area` 这类真正的排布容器）或装了多个子 View → 停，
-     *    返回当前这层壳；命中本身就是槽位（`send_gift_layout`）时返回 null；
-     *  - 列表 / ViewPager 直接返回 null，那条路交给 [collapseItem]，
-     *    免得把整个列表当成「槽位」藏掉。
-     */
-    private fun enclosingSlotOf(view: View): View? {
-        var child: View = view
-        var parent = view.parent
-        var depth = 0
-        while (parent is View && depth++ < 8) {
-            val current: View = parent
-            val name = current.javaClass.name
-            if (name.endsWith("RecyclerView") || name.endsWith("ViewPager")) return null
-            val wrapper = current is ViewGroup &&
-                    current.childCount <= 1 &&
-                    current.id == View.NO_ID
-            if (!wrapper) return child.takeIf { it !== view }
-            child = current
-            parent = current.parent
-        }
-        return null
-    }
-
-    /**
-     * 槽位没算出来的补刀。
-     *
-     * 视图树是自下而上拼的：图标先 addView 进它那层空壳，空壳再被 addView 到
-     * 底栏。第一次处理时父链还断在空壳这里，`enclosingSlotOf` 自然找不到槽位。
-     * 这时候挂一次延迟任务，等空壳挂到底栏上再按一遍。
-     *
-     * 只对「父容器是无 id 的单子容器」安排，其它规则（水印、广告位这些父容器带 id 的）
-     * 不会白白 post。
-     */
-    private fun scheduleSlotRetry(target: View) {
-        val parent = target.parent as? View ?: return
-        if (parent !is ViewGroup || parent.id != View.NO_ID || parent.childCount > 1) return
-        if (!slotRetryPending.add(target)) return
-        uiHandler.postDelayed({
-            runCatching { if (inLiveRoom) purifyHide(target) }
-        }, 300L)
-    }
-
-    /**
-     * 清掉「送人气票」那格空槽位。
-     *
-     * 4.json 里底栏还留着一格 `FrameLayout 119x119 > LinearLayout > ViewGroup`：
-     * 图标早就不在树里了（被藏掉 / 这一帧根本还没建出来），但外层那几层空壳
-     * 照样占着 119 宽。这时按图标找槽位会落空，所以补一条结构规则：
-     *
-     *  1. 底栏里哪个直接子 View 的子树里能找到 `iv_gift_icon`（哪怕已 GONE）就藏它；
-     *  2. 找不到图标时，退一步藏「无 id 的 FrameLayout 且整棵子树没有任何可见内容」
-     *     的那一格 —— 底栏里其它格子要么是 ImageView，要么带 id，不会误伤。
+     *  1. 槽位子树里能找到 `iv_gift_icon`（GONE 也在树里）→ 藏那一格；
+     *  2. 图标整个没建出来 → 认「无 id 的 FrameLayout 且整棵子树没有可见内容」那格。
+     *     底栏其它格子要么是 ImageView、要么带 id（输入框 / 送礼 / 清晰度），不会误伤。
      *
      * 只在「右下角送人气票」勾选时执行（giftIconId 进了 purifyIds）。
      */
