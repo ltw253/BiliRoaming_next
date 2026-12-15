@@ -141,6 +141,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { FullStoryHook(lpparam.classLoader) }
                     startHook { DialogBlurBackgroundHook(lpparam.classLoader) }
                     startHook { PlayerLongPressHook(lpparam.classLoader) }
+                    startHook { LongPressSaveCoverHook(lpparam.classLoader) }
                     startHook { BlockUpdateHook(lpparam.classLoader) }
                     startHookDeferred { VipSectionHook(lpparam.classLoader) }
                     startHookDeferred { VideoPagePurifyHook(lpparam.classLoader) }

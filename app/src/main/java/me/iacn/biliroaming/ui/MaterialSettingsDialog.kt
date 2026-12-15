@@ -1319,6 +1319,7 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("block_pcdn") -> R.drawable.ic_m3_block
         key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") -> R.drawable.ic_m3_speed
         key.startsWith("default_speed") || key.startsWith("long_press_speed") -> R.drawable.ic_m3_speed
+        key.startsWith("long_press_save_cover") -> R.drawable.ic_m3_image
         key.startsWith("custom_subtitle") || key.startsWith("auto_generate_subtitle") -> R.drawable.ic_m3_subtitles
         key.startsWith("custom_theme") || key.startsWith("theme_") -> R.drawable.ic_m3_palette
         key.startsWith("purify") || key.startsWith("customize_") || key.startsWith("keywords_") -> R.drawable.ic_m3_filter
