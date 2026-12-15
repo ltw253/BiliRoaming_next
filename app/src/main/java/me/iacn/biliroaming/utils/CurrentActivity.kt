@@ -21,6 +21,16 @@ object CurrentActivity {
 
     val activity: Activity?
         get() = ref?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+            ?: currentFromActivityThread()
+
+    /** 弱引用尚未建立（例如 hook 安装晚于首个 Activity.onResume）时，从 ActivityThread 兜底取前台 Activity。 */
+    private fun currentFromActivityThread(): Activity? = runCatchingOrNull {
+        val cls = Class.forName("android.app.ActivityThread")
+        val thread = cls.getMethod("currentActivityThread").invoke(null)
+            ?: return@runCatchingOrNull null
+        val field = cls.getDeclaredField("mResumedActivity").apply { isAccessible = true }
+        (field.get(thread) as? Activity)?.takeIf { !it.isFinishing && !it.isDestroyed }
+    }
 
     fun install() {
         if (installed) return

@@ -8,7 +8,7 @@ package me.iacn.biliroaming.utils
  * 这里在构造时捕获较长文本，长按时作为候选内容让用户选择复制。
  */
 object ComposeTextCapture {
-    data class Entry(val text: String, val at: Long, val gen: Int)
+    private data class Entry(val text: String, val at: Long, val gen: Int)
 
     private val entries = java.util.Collections.synchronizedList(ArrayList<Entry>())
 

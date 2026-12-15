@@ -91,8 +91,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     
                     // 按用户开关裁剪 hook：关闭的功能不安装，减少启动与运行期开销
                     val mainEnabled = sPrefs.getBoolean("main_func", false)
-                    val copyEnabled = sPrefs.getBoolean("comment_copy_enhance", false) ||
-                            sPrefs.getBoolean("copy_comment", false)
+                    val longPressCopyEnabled = sPrefs.getBoolean("comment_copy_enhance", false)
+                    val commentCopyEnabled = sPrefs.getBoolean("copy_comment", false)
                     if (BuildConfig.DEBUG) {
                         startHook { SSLHook(lpparam.classLoader) }
                     }
@@ -124,10 +124,10 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { DownloadThreadHook(lpparam.classLoader) }
                     startHookDeferred { MusicNotificationHook(lpparam.classLoader) }
                     startHook { SubtitleHook(lpparam.classLoader) }
-                    if (copyEnabled) {
+                    if (longPressCopyEnabled) {
                     startHook { CopyHook(lpparam.classLoader) }
                     }
-                    if (copyEnabled) {
+                    if (commentCopyEnabled) {
                     startHookDeferred { CopyCommentHook(lpparam.classLoader) }
                     }
                     startHook { LiveRoomHook(lpparam.classLoader) }

@@ -7,47 +7,37 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Opus（动态）网页数据抓取：正文 + 评论。
+ * Opus（动态）网页评论抓取。
  *
- * 9.8.0 的动态详情页把正文/评论交给原生渲染，Java 侧拿不到文本；
- * 但 m 站页面是服务端渲染 HTML：
- *  - 正文在 div.opus-module-content 的 <p> 里
- *  - 评论参数在页面 JSON 里：comment_type / comment_id_str
- * 用这两个参数调公开评论接口即可拿到完整评论列表。
- *
- * 页面打开时会预抓并缓存，长按时直接命中，避免等待。
+ * 动态页评论区由 Compose 渲染，长按评论区时需要“作者名 <-> 评论正文”对应关系；
+ * m 站页面是服务端渲染 HTML，评论参数在页面 JSON 里：comment_type / comment_id_str。
+ * 用这两个参数调公开评论接口即可拿到评论列表，页面打开时预抓并缓存，长按时直接命中。
  */
 object OpusWebFetcher {
-    private val bodyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val commentCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
     private val pending = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
-    fun getCached(opusId: String): String? = bodyCache[opusId]
+    private val COMMENT_TYPE_REGEX = Regex("\"comment_type\"\\s*:\\s*(\\d+)")
+    private val COMMENT_ID_REGEX = Regex("\"comment_id_str\"\\s*:\\s*\"?(\\d+)\"?")
+    private val RID_REGEX = Regex("\"rid_str\"\\s*:\\s*\"?(\\d+)\"?")
 
     fun getCachedComments(opusId: String): List<Pair<String, String>>? = commentCache[opusId]
 
-    /** 页面打开时预抓正文 + 评论（后台线程调用）。 */
+    /** 页面打开时预抓评论（后台线程调用）。 */
     fun prefetch(context: Context, opusId: String) {
         if (opusId.length < 6) return
-        if (bodyCache.containsKey(opusId) && commentCache.containsKey(opusId)) return
+        if (commentCache.containsKey(opusId)) return
         if (pending.putIfAbsent(opusId, true) != null) return
         Thread {
             try {
-                fetchAll(context, opusId)
+                fetchCommentsForOpus(context, opusId)
             } finally {
                 pending.remove(opusId)
             }
         }.apply { isDaemon = true }.start()
     }
 
-    fun fetchText(context: Context, opusId: String): String? {
-        if (opusId.length < 6) return null
-        bodyCache[opusId]?.let { return it }
-        return fetchAll(context, opusId)?.first
-    }
-
-    /** @return Pair(正文, 评论列表) */
-    private fun fetchAll(context: Context, opusId: String): Pair<String?, List<Pair<String, String>>>? {
+    private fun fetchCommentsForOpus(context: Context, opusId: String) {
         // 实测（设备 curl）：m 站返回完整数据（~27KB），www 站只是 JS 壳（~1.3KB），
         // 因此优先 m 站，其次 t 站，最后 www。
         val urls = arrayOf(
@@ -62,39 +52,24 @@ object OpusWebFetcher {
                 }
                 .getOrNull()
             if (html.isNullOrEmpty()) continue
-            val body = extractFromHtml(html) ?: extractBestText(html)
-            val commentType = Regex("\"comment_type\"\\s*:\\s*(\\d+)")
+            val commentType = COMMENT_TYPE_REGEX
                 .find(html)?.groupValues?.get(1)?.toIntOrNull()
-            val commentOid = Regex("\"comment_id_str\"\\s*:\\s*\"?(\\d+)\"?")
-                .find(html)?.groupValues?.get(1)
-                ?: Regex("\"rid_str\"\\s*:\\s*\"?(\\d+)\"?")
-                    .find(html)?.groupValues?.get(1)
-            Log.d(
-                "OpusWeb: $url htmlLen=${html.length} textLen=${body?.length ?: -1} " +
-                        "commentType=$commentType commentOid=$commentOid"
-            )
-            val comments = if (commentType != null && !commentOid.isNullOrEmpty()) {
-                runCatching { fetchComments(context, commentType, commentOid) }
-                    .onFailure { Log.d("OpusWeb: 评论抓取异常 ${it.javaClass.simpleName}: ${it.message}") }
-                    .getOrNull().orEmpty()
-            } else {
-                emptyList()
-            }
+            val commentOid = COMMENT_ID_REGEX.find(html)?.groupValues?.get(1)
+                ?: RID_REGEX.find(html)?.groupValues?.get(1)
+            Log.d("OpusWeb: $url htmlLen=${html.length} commentType=$commentType commentOid=$commentOid")
+            if (commentType == null || commentOid.isNullOrEmpty()) continue
+            val comments = runCatching { fetchComments(context, commentType, commentOid) }
+                .onFailure { Log.d("OpusWeb: 评论抓取异常 ${it.javaClass.simpleName}: ${it.message}") }
+                .getOrNull().orEmpty()
             if (comments.isNotEmpty()) {
                 commentCache[opusId] = comments
                 Log.d("OpusWeb: 评论抓取成功 count=${comments.size}")
-            }
-            if (!body.isNullOrEmpty()) {
-                bodyCache[opusId] = body
-            }
-            if (!body.isNullOrEmpty() || comments.isNotEmpty()) {
-                return body to comments
+                return
             }
         }
-        return null
     }
 
-    /** 用 legacy 评论接口拉评论正文（type/oid 来自 m 站页面 JSON）。 */
+    /** 用评论接口拉评论正文（type/oid 来自 m 站页面 JSON）。 */
     private fun fetchComments(context: Context, type: Int, oid: String): List<Pair<String, String>> {
         // 1) 新版评论接口（App 页面实际使用的接口，需要 WBI 签名）
         runCatching {
@@ -147,16 +122,10 @@ object OpusWebFetcher {
         }
         val data = root.optJSONObject("data") ?: return emptyList()
         val result = ArrayList<Pair<String, String>>()
-        val topReplies = data.optJSONArray("top_replies")
-        if (topReplies != null) {
-            for (index in 0 until topReplies.length()) {
-                collectReply(topReplies.optJSONObject(index), result)
-            }
-        }
-        val replies = data.optJSONArray("replies")
-        if (replies != null) {
-            for (index in 0 until replies.length()) {
-                collectReply(replies.optJSONObject(index), result)
+        for (key in arrayOf("top_replies", "replies")) {
+            val array = data.optJSONArray(key) ?: continue
+            for (index in 0 until array.length()) {
+                collectReply(array.optJSONObject(index), result)
             }
         }
         return result.distinctBy { it.second }
@@ -192,7 +161,7 @@ object OpusWebFetcher {
     @Volatile
     private var wbiSubKey: String? = null
 
-    /** 拉取 WBI 密钥（nav 接口），带 10 分钟缓存。 */
+    /** 拉取并全局缓存 WBI 密钥（nav 接口）。 */
     private fun ensureWbiKeys(context: Context) {
         if (wbiImgKey != null && wbiSubKey != null) return
         val json = runCatching {
@@ -242,6 +211,7 @@ object OpusWebFetcher {
         val bytes = digest.digest(input.toByteArray())
         return bytes.joinToString("") { "%02x".format(it) }
     }
+
     private fun request(context: Context, url: String): String? {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
@@ -272,64 +242,4 @@ object OpusWebFetcher {
             runCatching { connection.disconnect() }
         }
     }
-
-    /** m 站是服务端渲染 HTML：正文在 div.opus-module-content 的 <p> 段落里。 */
-    private fun extractFromHtml(html: String): String? {
-        val marker = html.indexOf("opus-module-content")
-        if (marker < 0) return null
-        val slice = html.substring(marker, minOf(html.length, marker + 60_000))
-        val paragraphRegex = Regex("<p[^>]*>([\\s\\S]*?)</p>")
-        val parts = ArrayList<String>()
-        for (match in paragraphRegex.findAll(slice)) {
-            var text = match.groupValues[1].replace(Regex("<[^>]+>"), " ")
-            text = decodeEntities(text).trim()
-            if (text.length < 2) continue
-            if (text == "展开阅读全文" || text == "收起") continue
-            if (text.none { it.code > 0x2E80 }) continue
-            parts.add(text)
-            if (parts.size >= 80) break
-        }
-        if (parts.isEmpty()) return null
-        return parts.joinToString("\n")
-    }
-
-    private fun decodeEntities(raw: String): String {
-        var text = raw
-            .replace("&nbsp;", " ")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-        val numeric = Regex("&#(\\d+);")
-        text = numeric.replace(text) { match ->
-            val value = match.groupValues[1].toIntOrNull()
-            if (value == null) match.value else String(Character.toChars(value))
-        }
-        return text
-    }
-
-    /** 从 HTML 中找最长的中文文本（优先 text/summary/words 字段）。 */
-    private fun extractBestText(html: String): String? {
-        val textFieldRegex = Regex(
-            "\"(?:text|summary|words|description|content)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){10,})\""
-        )
-        var best: String? = null
-        for (match in textFieldRegex.findAll(html)) {
-            val candidate = unescape(match.groupValues[1])
-            if (candidate.length < 10) continue
-            if (candidate.none { it.code > 0x2E80 }) continue
-            if (best == null || candidate.length > best.length) best = candidate
-        }
-        return best
-    }
-
-    private fun unescape(raw: String): String = raw
-        .replace("\\u003c", "<")
-        .replace("\\u003e", ">")
-        .replace("\\\"", "\"")
-        .replace("\\n", "\n")
-        .replace("\\r", "")
-        .replace("\\t", " ")
-        .replace("\\/", "/")
 }
