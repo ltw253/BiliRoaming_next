@@ -10,6 +10,7 @@ import me.iacn.biliroaming.utils.json.getObjectAs
 import me.iacn.biliroaming.utils.json.getObjectAsHelperOrNull
 import me.iacn.biliroaming.utils.json.getObjectOrNull
 import me.iacn.biliroaming.utils.json.toJsonHelper
+import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 
 class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
@@ -24,6 +25,22 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 封面比例写入失败只提示一次。 */
     @Volatile
     private var loggedCoverRatioFailure = false
+
+    /**
+     * 同一份解析结果可能同时命中 convert(Object) 桥接方法与真实解析方法（如 a/e），
+     * 两个 after hook 会拿到同一个 GeneralResponse。这里按结果对象身份做线程内去重，
+     * 避免同一次 feed 转换被处理两遍（appendReasons 会因此重复追加“漫游屏蔽”）。
+     */
+    private val lastConvertedResult = ThreadLocal<WeakReference<Any>?>()
+
+    private fun shouldSkipDuplicateConvert(result: Any): Boolean {
+        if (lastConvertedResult.get()?.get() === result) {
+            lastConvertedResult.remove()
+            return true
+        }
+        lastConvertedResult.set(WeakReference(result))
+        return false
+    }
 
     private val filterSet = sPrefs.getStringSet("customize_home_recommend", emptySet()).orEmpty()
 
@@ -131,6 +148,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         private const val REASON_ID_UP_NAME = 1145143L
         private const val REASON_ID_CATEGORY_NAME = 1145144L
         private const val REASON_ID_CHANNEL_NAME = 1145145L
+        private const val ROAMING_BLOCK_TITLE = "漫游屏蔽"
         private val blockReasonIds = arrayOf(
             REASON_ID_TITLE,
             REASON_ID_RCMD_REASON,
@@ -298,8 +316,27 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return false
     }
 
+    /** 判断 three_point_v2 / threePoint 列表中的元素是否已经是注入过的“漫游屏蔽”分组。 */
+    private fun isRoamingBlockItem(point: Any?): Boolean {
+        if (point == null) return false
+        val title = (point.getObjectFieldOrNull("title") as? String)
+            ?: (point.callMethodOrNull("getString", "title") as? String)
+            ?: return false
+        if (title != ROAMING_BLOCK_TITLE) return false
+        val type = (point.getObjectFieldOrNull("type") as? String)
+            ?: (point.callMethodOrNull("getString", "type") as? String)
+        return type == null || type == "dislike"
+    }
+
     private fun ArrayList<Any>.appendReasons(jsonHelper: Class<JsonHelper>) = this.forEach {
         val item = it.toJsonHelper(jsonHelper)
+        val treePoint = item.getObjectOrNull("three_point_v2") as? MutableList<Any>
+        // 幂等保护：如果该卡片已经注入过“漫游屏蔽”（例如同一份响应被 convert 桥接方法
+        // 与真实解析方法各回调一次），直接跳过，避免长按反馈菜单出现两个“漫游屏蔽”。
+        val existingPoints = treePoint ?: (item.getObjectOrNull("threePoint") as? List<*>)
+        if (existingPoints?.any { point -> isRoamingBlockItem(point) } == true) {
+            return@forEach
+        }
         val title = item.getObjectAs<String?>("title").orEmpty()
         val rcmdReason = item.runCatchingOrNull {
             getObjectAsHelperOrNull("rcmd_reason")?.getObjectAs<String?>("text")
@@ -313,10 +350,9 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         val categoryName = args?.getObjectAs<String?>("rname").orEmpty()
         val channelName = args?.getObjectAs<String?>("tname").orEmpty()
-        val treePoint = item.getObjectAs<MutableList<Any>?>("three_point_v2")
         val reasons = mutableListOf<Any>()
         instance.treePointItemClass?.new()?.apply {
-            setObjectField("title", "漫游屏蔽")
+            setObjectField("title", ROAMING_BLOCK_TITLE)
             setObjectField("subtitle", "（本地屏蔽，重启生效，可前往首页推送过滤器查看）")
             setObjectField("type", "dislike")
             if (title.isNotEmpty()) {
@@ -664,7 +700,9 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val feedConvertHooker: Hooker = hooker@{ param ->
             // gate 放在反射取 data 之前：未启用时连 getObjectField 都不做
             if (!feedConvertEnabled) return@hooker
-            val data = param.result?.getObjectField("data") ?: return@hooker
+            val result = param.result ?: return@hooker
+            if (shouldSkipDuplicateConvert(result)) return@hooker
+            val data = result.getObjectField("data") ?: return@hooker
             val json = data.toJsonHelper<FastjsonHelper>()
             hookPegasusFeedConvert(json)
         }
@@ -687,7 +725,9 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val parserConvertHooker: Hooker = hooker@{ param ->
             // gate 放在反射取 data 之前：未启用时连 getObjectField 都不做
             if (!feedConvertEnabled) return@hooker
-            val data = param.result?.getObjectField("data") ?: return@hooker
+            val result = param.result ?: return@hooker
+            if (shouldSkipDuplicateConvert(result)) return@hooker
+            val data = result.getObjectField("data") ?: return@hooker
             val json = data.toJsonHelper<GsonHelper>()
             hookPegasusFeedConvert(json)
         }
