@@ -49,8 +49,10 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             // 右下：live_operation_banner_container 里竖排的 lynx 浮窗
             "verticalPopup" to PurifyRule(ids = listOf("vertical_container")),
             // 右下：一起玩 / 购物面板本体及其内部 RecyclerView
+            // tv_shopping_bubble（「快抢啊」气泡）虽然挂在底部送礼布局旁边，但属于购物入口，
+            // 勾选「一起玩/购物」时也要一并隐藏
             "outerPanel" to PurifyRule(
-                ids = listOf("live_outer_panel", "rv_outer_panel"),
+                ids = listOf("live_outer_panel", "rv_outer_panel", "tv_shopping_bubble"),
                 classes = listOf("LiveOuterPanelViewV2")
             ),
             // 右下：送人气票（极速送礼连击进度 + 底栏礼物图标）
@@ -452,6 +454,14 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 命中即隐藏的文案前缀（系统提示这类列表 item 只能按文案认）。 */
     private val purifyTexts = ArrayList<String>()
 
+    /** 是否勾选了「直播预约」：需要去掉 B 站为预约引导卡预留的弹幕区高度。 */
+    @Volatile
+    private var purifyAppointment = false
+
+    /** 是否勾选了「右下角浮窗」：需要去掉 B 站为右下浮窗预留的弹幕区右内边距。 */
+    @Volatile
+    private var purifyVerticalPopup = false
+
     /** 当前是否在直播间，热路径靠它最快短路。 */
     @Volatile
     private var inLiveRoom = false
@@ -473,6 +483,41 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 底部操作栏（横排 LinearLayout）的 id。 */
     private val bottomBarId by lazy { runCatching { getResId("ll_bottom_area", "id") }.getOrDefault(0) }
 
+    /** 弹幕列表外层 LinearLayout：B 站会把右下浮窗的宽度写成它的 paddingRight。 */
+    private val danmakuListAreaId by lazy {
+        runCatching { getResId("danmaku_list_area", "id") }.getOrDefault(0)
+    }
+
+    /** 弹幕区（InteractionBarrageView）：B 站会按预约引导卡高度把它压矮。 */
+    private val brandAnimContainerId by lazy {
+        runCatching { getResId("brand_anim_container", "id") }.getOrDefault(0)
+    }
+
+    /** 右侧运营位里的横排 chronos 浮窗；它还在显示时不能收掉弹幕区右内边距。 */
+    private val horizontalContainerId by lazy {
+        runCatching { getResId("horizontal_container", "id") }.getOrDefault(0)
+    }
+
+    /** 互动区根容器（LiveInteractionMaskView）。 */
+    private val interactionContainerId by lazy {
+        runCatching { getResId("interaction_container", "id") }.getOrDefault(0)
+    }
+
+    /** 直播预约引导卡高度 hook 是否挂上（没挂上时用兜底恢复弹幕区高度）。 */
+    private var chronosHeightHookInstalled = false
+
+    /** 弹幕区默认右内边距 = 40dp - LiveKvUtils 的 extendRight。 */
+    private val extendRightDp by lazy {
+        runCatching {
+            val kvClass = "com.bilibili.bililive.tec.kvfactory.LiveKvUtils"
+                .findClassOrNull(mClassLoader) ?: return@runCatching 0
+            val instance = kvClass.getField("INSTANCE").get(null) ?: return@runCatching 0
+            val expansion = kvClass.getMethod("getInteractionAreaExpansion").invoke(instance)
+                ?: return@runCatching 0
+            (expansion.javaClass.getMethod("getExtendRight").invoke(expansion) as? Int) ?: 0
+        }.getOrDefault(0)
+    }
+
     /** 进入直播间才安装的临时 hook，离开时卸载。 */
     private val purifyHooks = ArrayList<XC_MethodHook.Unhook>()
 
@@ -482,6 +527,8 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun startLivePopupPurify(selected: Set<String>) {
         if (!purifyInited.compareAndSet(false, true)) return
         if (selected.isEmpty()) return
+        purifyAppointment = "appointment" in selected
+        purifyVerticalPopup = "verticalPopup" in selected
         selected.forEach { applyPurifyRule(it) }
         if (purifyIds.isEmpty() && purifyClasses.isEmpty() &&
             purifyDescs.isEmpty() && purifyTexts.isEmpty()
@@ -495,6 +542,91 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
         hookPurifyLifecycle()
         hookPurifyWindowAddView()
+        if (purifyVerticalPopup) hookDanmakuRightPadding()
+        if (purifyAppointment) hookChronosGuideHeight()
+    }
+
+    /**
+     * 隐藏右下角浮窗后，B 站仍按浮窗/大卡片的显示状态给 `danmaku_list_area`
+     * 预留右内边距（`FK.g.f()` → `PaddingUtilsKt.setPaddingRight`），导致弹幕右侧
+     * 出现一大块空白。这里拦截该工具方法，把弹幕区的右内边距还原成默认值；
+     * 右侧横排 chronos 浮窗还在显示时保持原样。
+     */
+    private fun hookDanmakuRightPadding() {
+        runCatching {
+            val cls = "com.bilibili.app.comm.list.widget.utils.PaddingUtilsKt"
+                .findClassOrNull(mClassLoader) ?: return@runCatching
+            cls.hookAfterMethod(
+                "setPaddingRight",
+                View::class.java,
+                Int::class.javaPrimitiveType!!
+            ) { param ->
+                if (!purifyVerticalPopup) return@hookAfterMethod
+                val view = param.args.getOrNull(0) as? View ?: return@hookAfterMethod
+                if (danmakuListAreaId == 0 || view.id != danmakuListAreaId) {
+                    return@hookAfterMethod
+                }
+                applyDanmakuRightPadding(view)
+            }
+        }.onFailure { Log.d("[LivePurify] 跳过弹幕区右内边距 hook: $it") }
+    }
+
+    /**
+     * 隐藏「直播预约」引导卡后，B 站仍按引导卡高度压缩弹幕区高度
+     * （`vertical.c.a()` 会调用 `LiveRoomChronosGuideServiceImpl.Fd()` 取高度，
+     * 导致弹幕底部与输入框之间空出一截）。`Fd()` 只被这一处布局计算使用，
+     * 勾选「直播预约」时直接返回 0，让弹幕区铺满互动区域。
+     */
+    private fun hookChronosGuideHeight() {
+        runCatching {
+            val cls = "com.bilibili.bililive.room.ui.chronosguidecard.service.LiveRoomChronosGuideServiceImpl"
+                .findClassOrNull(mClassLoader) ?: return@runCatching
+            val unhook = cls.hookBeforeMethod("Fd") { param ->
+                param.result = 0
+            }
+            chronosHeightHookInstalled = unhook != null
+            Log.d("[LivePurify] 直播预约引导卡高度接管：${chronosHeightHookInstalled}")
+        }.onFailure { Log.d("[LivePurify] 跳过直播预约引导卡高度 hook: $it") }
+    }
+
+    private fun applyDanmakuRightPadding(area: View) {
+        if (hasVisibleRightBanner(area.rootView)) return
+        val target = defaultDanmakuRightPadding(area)
+        if (area.paddingRight == target) return
+        runCatching {
+            area.setPadding(area.paddingLeft, area.paddingTop, target, area.paddingBottom)
+        }
+    }
+
+    private fun defaultDanmakuRightPadding(area: View): Int {
+        val dp = (40 - extendRightDp).coerceAtLeast(0)
+        return (dp * area.resources.displayMetrics.density + 0.5f).toInt()
+    }
+
+    /** 右侧横排 chronos 浮窗还在显示时，弹幕区仍需要给它留位置。 */
+    private fun hasVisibleRightBanner(root: View): Boolean {
+        if (horizontalContainerId == 0) return false
+        val horizontal = runCatching { root.findViewById<View>(horizontalContainerId) }
+            .getOrNull() ?: return false
+        return horizontal.visibility == View.VISIBLE && !isBlankSubtree(horizontal)
+    }
+
+    /** 视图层兜底：B 站直接 setPadding / 改高度时，把被隐藏浮窗占用的空间收回来。 */
+    private fun fixPurifiedLayout(root: View) {
+        if (purifyVerticalPopup && danmakuListAreaId != 0) {
+            val area = runCatching { root.findViewById<View>(danmakuListAreaId) }.getOrNull()
+            if (area != null) applyDanmakuRightPadding(area)
+        }
+        // Fd() hook 没挂上时的兜底：恢复弹幕区高度，避免预约引导卡位置留白
+        if (purifyAppointment && !chronosHeightHookInstalled && brandAnimContainerId != 0) {
+            val brand = runCatching { root.findViewById<View>(brandAnimContainerId) }
+                .getOrNull() ?: return
+            val lp = brand.layoutParams ?: return
+            if (lp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                brand.layoutParams = lp
+            }
+        }
     }
 
     private fun applyPurifyRule(key: String) {
@@ -594,6 +726,7 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val root = activity.window?.decorView ?: return
         purifyHideTree(root)
         cleanupGiftSlot(root)
+        fixPurifiedLayout(root)
     }
 
     private fun purifyHideTree(view: View) {
@@ -737,6 +870,15 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             if (purifying || !inLiveRoom) return
                             val view = param.args.firstOrNull() as? View ?: return
                             purifyHideTree(view)
+                            // 弹幕区/互动区刚挂上来时同步收掉被隐藏浮窗预留的空间
+                            if (purifyVerticalPopup || purifyAppointment) {
+                                val id = view.id
+                                if (id != View.NO_ID && (id == danmakuListAreaId ||
+                                            id == brandAnimContainerId || id == interactionContainerId)
+                                ) {
+                                    fixPurifiedLayout(view.rootView)
+                                }
+                            }
                             // 只在「直接加进底栏」时清槽位，弹幕那种高频 addView 不参与
                             val parent = param.thisObject as? View
                             if (parent != null && bottomBarId != 0 && parent.id == bottomBarId) {
