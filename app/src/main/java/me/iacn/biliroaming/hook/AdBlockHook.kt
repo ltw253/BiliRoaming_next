@@ -1,6 +1,7 @@
 package me.iacn.biliroaming.hook
 
 import android.view.View
+import android.widget.LinearLayout
 import me.iacn.biliroaming.utils.*
 import java.util.Collections
 import java.util.WeakHashMap
@@ -10,15 +11,19 @@ class AdBlockHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /**
      * 暂停广告倒计时浮层：「3秒 / 后将展示广告 / 取消」。
      *
-     * 依据 2.json（9.8.0 播放器界面快照）：它在播放器 `video_container` 里，是个
-     * **没有 id 的 ComposeView**，宽高 491x147，父链是
+     * 依据 9.8.0 播放器界面快照：它在播放器 `video_container` 里，是个**没有 id 的
+     * ComposeView**，父链是
      * `video_container > FrameLayout > FrameLayout > RecyclerView > LinearLayout > ComposeView`。
+     *
+     * 注意不能只按「video_container 内无 id 的 ComposeView」来认：播放器画面区里还有
+     * 其他正常的无 id ComposeView（长按倍速提示、全屏右下角「清晰度调节」、顶栏互动按钮等），
+     * 一刀切会把它们一起藏掉。因此这里必须同时校验固定父链结构：
+     * 直接父节点是 LinearLayout、祖父节点是 RecyclerView，且祖先链上存在 video_container。
      *
      * 为什么按结构认、不按文案认：
      *  - 里面的「3秒」「后将展示广告」「取消」是 Compose 语义节点，真机上没有对应的
      *    TextView，按文案匹配拿不到（和详情页「视频提及」卡片同一个坑）；
-     *  - 该 ComposeView 本身没有 id，只能靠「video_container 里唯一一个无 id 的
-     *    ComposeView」来定位。
+     *  - 该 ComposeView 本身没有 id，只能靠结构定位。
      */
     private val videoContainerId by lazy { runCatching { getId("video_container") }.getOrDefault(0) }
 
@@ -74,11 +79,33 @@ class AdBlockHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun hideIfPauseAdCountDown(view: View) {
-        if (videoContainerId == 0) return
-        if (!isInsideVideoContainer(view)) return
+        if (!isPauseAdCountDown(view)) return
         if (hiddenBanners.add(view)) Log.d("AdBlock: 已隐藏暂停广告倒计时浮层")
         if (view.visibility != View.GONE) view.visibility = View.GONE
         (view.parent as? View)?.requestLayout()
+    }
+
+    /**
+     * 只匹配暂停广告倒计时浮层的固定结构：
+     * `... > RecyclerView > LinearLayout > ComposeView`，且位于 `video_container` 内。
+     * 避免误伤长按倍速提示、清晰度调节等正常的 ComposeView。
+     */
+    private fun isPauseAdCountDown(view: View): Boolean {
+        if (videoContainerId == 0) return false
+        val parent = view.parent as? LinearLayout ?: return false
+        val grandParent = parent.parent as? View ?: return false
+        if (!isRecyclerView(grandParent)) return false
+        return isInsideVideoContainer(view)
+    }
+
+    /** 按类继承链判断是否为 RecyclerView（模块不直接依赖 recyclerview）。 */
+    private fun isRecyclerView(view: View): Boolean {
+        var clazz: Class<*>? = view.javaClass
+        while (clazz != null) {
+            if (clazz.name == RECYCLER_VIEW_CLASS) return true
+            clazz = clazz.superclass
+        }
+        return false
     }
 
     /** 父链上有没有 id 为 `video_container` 的容器（播放器画面区）。 */
@@ -95,5 +122,7 @@ class AdBlockHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     companion object {
         /** 9.8.0 里是 `androidx.compose.ui.platform.ComposeView`，用后缀认兼容子类。 */
         private const val COMPOSE_VIEW_SUFFIX = "ComposeView"
+
+        private const val RECYCLER_VIEW_CLASS = "androidx.recyclerview.widget.RecyclerView"
     }
 }
