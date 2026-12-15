@@ -15,12 +15,17 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import me.iacn.biliroaming.utils.*
 import java.io.File
 import java.io.FileOutputStream
+import java.lang.reflect.Method
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,9 +33,6 @@ import java.util.WeakHashMap
 
 /**
  * 长按保存封面。
- *
- * 首页视频 / 首页直播卡片原本就有长按反馈菜单，本功能不再接管任何 View 的
- * OnLongClickListener，而是把「保存封面」作为一项注入到原有反馈菜单数据里：
  *
  * 1. 首页视频（three_point_v == "v5"，Compose 菜单）：
  *    长按 -> Ns0.v.c -> Ns0.v.i 请求负反馈接口 -> Ns0.y.onDataSuccess 拿到
@@ -47,11 +49,18 @@ import java.util.WeakHashMap
  *    参考 PegasusHook 向 three_point_v2 追加「漫游屏蔽」ThreePointItem 的做法，这里在
  *    Ns0.v.a 执行前向传入的列表最前面插入一个 type=feedback（无 reasons）的「保存封面」条目，
  *    原逻辑会把它渲染成普通菜单行（点击回调为 Ns0.q）；在 Ns0.q.invoke 前按 id + title
- *    识别并保存封面后返回，其它条目仍走原逻辑。
+ *    识别并保存封面后返回，其它条目仍走原逻辑。菜单行由 adapter.f 绑定
+ *    bili_list_image_title_item，绑定后把标题改为左右居中（hookThreePointMenuRowStyle）。
  *
- * 3. 关注页（dy_item_archive / dy_item_livercmd）与番剧页（bangumi_item_common_vcard）
+ * 3. 首页「直播」标签页：
+ *    - 有反馈面板的直播间（feedback 非空）：长按弹出 ww.b 面板，适配器构造后把同款
+ *      bili_list_image_title_item 行插入面板中（标题居中），点击保存封面；
+ *    - 没有反馈面板的直播间（聊天室 / 颜值 / 虚拟主播等，feedback 为 null 或空）：
+ *      长按回调执行前直接保存封面并跳过原逻辑，与关注页一致。
+ *
+ * 4. 关注页（dy_item_archive / dy_item_livercmd）与番剧页（bangumi_item_common_vcard）
  *    卡片没有上述反馈菜单入口：仅在这些 View 原本没有长按监听时才补挂直接保存封面的
- *    长按监听；已有长按监听的 View（包括原有反馈菜单）一律不接管、不覆盖。
+ *    长按监听；已有长按监听的 View 一律不接管、不覆盖。
  */
 class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
@@ -63,9 +72,13 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 记录由本 hook 自己挂上长按监听的 View，避免把旧监听误判成“原有长按监听”。 */
     private val attachedLongClickViews = WeakHashMap<View, Boolean>()
 
+    /** 首页「直播」标签页卡片：卡片数据 -> 封面 ImageView，用于下载失败时回退。 */
+    private val liveCoverViewMap = WeakHashMap<Any, ImageView>()
+
     private val coverId by lazy { getId(ID_COVER) }
     private val dyVideoCoverId by lazy { getId(ID_DY_VIDEO_COVER) }
     private val dyLiveCoverId by lazy { getId(ID_DY_LIVE_COVER) }
+    private val ivCoverId by lazy { getId(ID_IV_COVER) }
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -84,6 +97,13 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         runCatching { hookFollowingPlayableCard() }.onFailure { Log.e(it) }
         runCatching { hookFollowingLiveCard() }.onFailure { Log.e(it) }
         runCatching { hookBangumiPageCard() }.onFailure { Log.e(it) }
+        // 首页「直播」标签页：直播间卡片长按弹出自己的反馈面板，把「保存封面」行注入该面板。
+        runCatching { hookLiveTabCards() }.onFailure { Log.e(it) }
+        runCatching { hookLiveTabFeedbackPanel() }.onFailure { Log.e(it) }
+        // 没有反馈面板的直播卡片（聊天室 / 颜值 / 虚拟主播等）：长按直接保存封面（与关注页一致）。
+        runCatching { hookLiveTabDirectLongClick() }.onFailure { Log.e(it) }
+        // 首页经典三点菜单（首页长按直播间）里注入的「保存封面」行：统一文字居中。
+        runCatching { hookThreePointMenuRowStyle() }.onFailure { Log.e(it) }
     }
 
     // ---------------------------------------------------------------- 首页视频（V5 反馈菜单）
@@ -181,17 +201,7 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             if (!isSaveCoverV5Item(item)) return@hookBeforeAllMethods
             val holder = param.args.getOrNull(0)
             val data = param.args.getOrNull(2)
-            val context = resolveContext(holder, param.args.getOrNull(4))
-            if (context != null) {
-                saveCoverAsync(
-                    context,
-                    data?.callMethodOrNull("getCover") as? String,
-                    null,
-                    data?.callMethodOrNull("getTitle") as? String
-                )
-            } else {
-                Log.toast("封面保存失败", force = true)
-            }
+            saveCoverFromMenuData(resolveContext(holder, param.args.getOrNull(4)), data)
             // 注入项永远不走原反馈处理，避免误发不感兴趣/反馈请求。
             param.result = null
         }
@@ -266,17 +276,7 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             if (!isSaveCoverThreePointItem(item)) return@hookBeforeAllMethods
             val data = self.getObjectFieldOrNull("b")
             val holder = self.getObjectFieldOrNull("c")
-            val context = resolveContext(holder, null)
-            if (context != null) {
-                saveCoverAsync(
-                    context,
-                    data?.callMethodOrNull("getCover") as? String,
-                    null,
-                    data?.callMethodOrNull("getTitle") as? String
-                )
-            } else {
-                Log.toast("封面保存失败", force = true)
-            }
+            saveCoverFromMenuData(resolveContext(holder, null), data)
             // 注入项永远不走原反馈处理，避免误发反馈请求。
             param.result = Unit
         }
@@ -291,6 +291,235 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return id == SAVE_COVER_THREE_POINT_ID &&
                 title == MENU_TITLE_SAVE_COVER &&
                 type == TYPE_FEEDBACK_THREE_POINT
+    }
+
+    // ---------------------------------------------------------------- 首页「直播」标签页
+
+    /**
+     * 首页「直播」标签页的直播间卡片（布局 bili_live_home_card_with_feedback）：
+     * - 普通推荐卡：LiveHomeCardWithFeedbackViewHolder（混淆名 viewholders.z），数据 rA.c -> LiveHomeSmallCard；
+     * - 分区 / 推荐页卡：LiveAreaVideoCardViewHolder（area.n），数据 AlignFeedLiveV2 / BiliLiveV2。
+     * 两类卡片共用同一布局（ivCover + live_card_compose_container），这里在绑定后记录封面 ImageView，
+     * 供点击「保存封面」时在下载失败的情况下从 ImageView 回退取图。
+     */
+    private fun hookLiveTabCards() {
+        val homeHolder = "com.bilibili.bililive.biz.livehome.indexfeed.ui.live.home.viewholders.z"
+            .findClassOrNull(mClassLoader)
+        if (homeHolder != null) {
+            homeHolder.hookAfterAllMethods("r0") { param ->
+                if (!enabled) return@hookAfterAllMethods
+                val data = param.args.getOrNull(0) ?: return@hookAfterAllMethods
+                val card = data.getObjectFieldOrNull("j") ?: return@hookAfterAllMethods
+                rememberLiveCoverView(card, param.thisObject)
+            }
+            Log.d("LongPressSaveCover: hooked live tab home card")
+        }
+        val areaHolder = "com.bilibili.bililive.biz.livehome.indexfeed.ui.live.area.n"
+            .findClassOrNull(mClassLoader)
+        if (areaHolder != null) {
+            areaHolder.hookAfterAllMethods("r0") { param ->
+                if (!enabled) return@hookAfterAllMethods
+                val data = param.args.getOrNull(0) ?: return@hookAfterAllMethods
+                rememberLiveCoverView(data, param.thisObject)
+            }
+            Log.d("LongPressSaveCover: hooked live tab area card")
+        }
+    }
+
+    private fun rememberLiveCoverView(card: Any, holder: Any?) {
+        val itemView = holder?.getObjectFieldOrNull("itemView") as? View ?: return
+        val coverView = findImageView(itemView, ivCoverId)
+            ?: (holder.getObjectFieldOrNull("i") as? ImageView)
+        if (coverView != null) {
+            liveCoverViewMap[card] = coverView
+        }
+    }
+
+    /**
+     * 直播标签页长按反馈面板：LiveHomeFragment$registerViewHolders$6 / area.e 会创建
+     * ww.b（BottomSheetDialog）+ LiveHomeFeedBackAdapter(List<LiveHomeFeedback>, Function3)。
+     * 为与首页长按直播间反馈面板里的「保存封面」行样式保持完全一致，这里使用与首页
+     * 经典三点菜单相同的行布局 bili_list_image_title_item（16dp 左右边距、20dp 下边距、
+     * 12dp 内边距、圆角背景），在适配器构造后把它插入到弹窗根布局的指示条与
+     * RecyclerView 之间，并将标题文字左右居中；点击时保存当前直播间封面。
+     */
+    private fun hookLiveTabFeedbackPanel() {
+        val adapter = "com.bilibili.bililive.biz.livehome.indexfeed.ui.live.home.LiveHomeFeedBackAdapter"
+            .findClassOrNull(mClassLoader) ?: return
+        adapter.hookAfterAllConstructors { param ->
+            if (!enabled) return@hookAfterAllConstructors
+            val self = param.thisObject ?: return@hookAfterAllConstructors
+            insertLiveTabSaveCoverRow(self)
+        }
+        Log.d("LongPressSaveCover: hooked live tab feedback panel")
+    }
+
+    private fun insertLiveTabSaveCoverRow(adapter: Any) {
+        // 适配器的点击回调对象同时持有卡片数据和弹窗：
+        // home.x 字段 c=ww.b、b=rA.c（卡片在 b.j）；area.c 字段 e=ww.b、b=BiliLiveV2。
+        // 注意 area.c 的字段 c 是 int 下标，不能按字段名混用，这里按类名区分。
+        val click = adapter.getObjectFieldOrNull("b") ?: return
+        val isAreaClick = click.javaClass.name == LIVE_AREA_CLICK_CLASS
+        val dialog = if (isAreaClick) {
+            click.getObjectFieldOrNull("e")
+        } else {
+            click.getObjectFieldOrNull("c")
+        } ?: return
+        val data = click.getObjectFieldOrNull("b") ?: return
+        val card = if (isAreaClick) data else (data.getObjectFieldOrNull("j") ?: data)
+
+        val binding = dialog.getObjectFieldOrNull("a")
+        val root = binding?.getObjectFieldOrNull("a") as? ViewGroup ?: return
+        if (root.findViewWithTag<View>(SAVE_COVER_ROW_TAG) != null) return
+
+        val context = dialog.callMethodOrNull("getContext") as? Context ?: root.context
+        // 与首页长按直播间反馈面板中的「保存封面」行使用同一布局，保证背景 / 圆角 / 高度 / 边距一致。
+        val layoutId = getResId("bili_list_image_title_item", "layout")
+        if (layoutId == 0) {
+            Log.e("LongPressSaveCover: save cover row layout not found")
+            return
+        }
+        val row = runCatchingOrNull {
+            LayoutInflater.from(context).inflate(layoutId, root, false)
+        } ?: return
+        row.tag = SAVE_COVER_ROW_TAG
+        val titleId = getId("title")
+        if (titleId != 0) {
+            (row.findViewById<View>(titleId) as? TextView)?.let { titleView ->
+                titleView.text = MENU_TITLE_SAVE_COVER
+                centerRowTitle(titleView)
+            }
+        }
+        val iconId = getId("icon")
+        if (iconId != 0) {
+            row.findViewById<View>(iconId)?.visibility = View.GONE
+        }
+        row.setOnClickListener {
+            performLiveTabSaveCover(card, dialog)
+        }
+        val lp = row.layoutParams
+            ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val index = if (root.childCount > 1) 1 else root.childCount
+        root.addView(row, index, lp)
+        Log.d("LongPressSaveCover: inserted save-cover row into live tab feedback panel")
+    }
+
+    /**
+     * 首页经典三点菜单（首页长按直播间）的「保存封面」行由 adapter.f 绑定 ImageTitleData
+     * （布局 bili_list_image_title_item）。这里在该行绑定完成后把标题文字改为左右居中，
+     * 与直播标签页反馈面板中插入的「保存封面」行保持一致。
+     */
+    private fun hookThreePointMenuRowStyle() {
+        val adapter = "com.bilibili.app.comm.list.common.widget.bottomsheet.drag.adapter.f"
+            .findClassOrNull(mClassLoader) ?: return
+        val holderClass = "com.bilibili.app.comm.list.common.widget.bottomsheet.drag.adapter.c"
+            .findClassOrNull(mClassLoader) ?: return
+        adapter.hookAfterAllMethods("onBindViewHolder") { param ->
+            if (!enabled) return@hookAfterAllMethods
+            val holder = param.args.getOrNull(0) ?: return@hookAfterAllMethods
+            if (!holderClass.isInstance(holder)) return@hookAfterAllMethods
+            // 持有者为 adapter.c 时字段 a 是布局绑定 Ni/p：a=根布局、c=标题 TextView。
+            val binding = holder.getObjectFieldOrNull("a") ?: return@hookAfterAllMethods
+            val titleView = binding.getObjectFieldOrNull("c") as? TextView ?: return@hookAfterAllMethods
+            if (titleView.text?.toString() != MENU_TITLE_SAVE_COVER) return@hookAfterAllMethods
+            centerRowTitle(titleView)
+        }
+        Log.d("LongPressSaveCover: hooked classic three-point menu row style")
+    }
+
+    /** 让行内标题 TextView 占满剩余宽度并左右居中（图标已隐藏，不会挤压标题）。 */
+    private fun centerRowTitle(titleView: TextView) {
+        titleView.gravity = Gravity.CENTER
+        val lp = titleView.layoutParams ?: LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+        titleView.layoutParams = lp
+    }
+
+    /**
+     * 首页「直播」标签页里没有反馈面板的卡片（聊天室 / 颜值 / 虚拟主播等标签页下
+     * feedback 为空或 null 的直播间）：
+     * - 普通推荐卡：长按回调 LiveHomeFragment$registerViewHolders$6.invoke(rA.c, View)，
+     *   原逻辑仅在 card.j.feedback != null 时弹出反馈面板；
+     * - 分区卡：长按回调 LiveHomeFragment$registerViewHolders$16.invoke(BiliLiveV2, View)，
+     *   原逻辑在 feedback 为 null / 空时直接 return。
+     * 这里在回调执行前判断 feedback 为空，直接保存封面并跳过原逻辑（与关注页长按一致）；
+     * feedback 非空的卡片仍走原逻辑弹出反馈面板（面板中已注入「保存封面」行）。
+     */
+    private fun hookLiveTabDirectLongClick() {
+        hookLiveCardLongClick(LIVE_NORMAL_LONG_CLICK_CLASS) { it.getObjectFieldOrNull("j") }
+        hookLiveCardLongClick(LIVE_AREA_LONG_CLICK_CLASS) { it }
+    }
+
+    /**
+     * 两个长按回调类都是 Kotlin Function2，同时存在 bridge invoke(Object, Object) 与
+     * 类型化 invoke(card, View)。只处理后者，避免同一次长按被处理两次。
+     */
+    private fun hookLiveCardLongClick(callbackClass: String, extractCard: (Any) -> Any?) {
+        val clazz = callbackClass.findClassOrNull(mClassLoader) ?: return
+        clazz.hookBeforeAllMethods("invoke") { param ->
+            if ((param.method as? Method)?.parameterTypes?.firstOrNull() == Any::class.java) return@hookBeforeAllMethods
+            if (!enabled) return@hookBeforeAllMethods
+            val cardArg = param.args.getOrNull(0) ?: return@hookBeforeAllMethods
+            val clickedView = param.args.getOrNull(1) as? View ?: return@hookBeforeAllMethods
+            val card = extractCard(cardArg) ?: return@hookBeforeAllMethods
+            if (hasFeedback(card)) return@hookBeforeAllMethods
+            performDirectLiveTabSaveCover(card, clickedView)
+            param.result = Unit
+        }
+        Log.d("LongPressSaveCover: hooked live tab long click $callbackClass")
+    }
+
+    private fun hasFeedback(card: Any): Boolean {
+        val feedback = card.getObjectFieldOrNull("feedback") as? List<*> ?: return false
+        return feedback.isNotEmpty()
+    }
+
+    private fun performDirectLiveTabSaveCover(card: Any, clickedView: View) {
+        val coverView = liveCoverViewMap[card] ?: findCoverViewInHierarchy(clickedView)
+        saveCoverAsync(clickedView.context, extractLiveCoverUrl(card), coverView, extractLiveTitle(card))
+    }
+
+    private fun findCoverViewInHierarchy(view: View?): ImageView? {
+        var cur: View? = view
+        while (cur != null) {
+            findImageView(cur, ivCoverId)?.let { return it }
+            cur = cur.parent as? View
+        }
+        return null
+    }
+
+    private fun findImageView(root: View, id: Int): ImageView? {
+        if (id == 0) return null
+        return runCatching { root.findViewById<View>(id) as? ImageView }.getOrNull()
+    }
+
+    private fun extractLiveCoverUrl(card: Any): String? =
+        (card.getObjectFieldOrNull("cover") as? String)
+            ?: (card.callMethodOrNull("getCover") as? String)
+            ?: (card.callMethodOrNull("getSystemCover") as? String)
+            ?: (card.getObjectFieldOrNull("mShowCover") as? String)
+            ?: (card.getObjectFieldOrNull("mSystemCover") as? String)
+
+    private fun extractLiveTitle(card: Any): String? =
+        (card.getObjectFieldOrNull("title") as? String)
+            ?: (card.getObjectFieldOrNull("uname") as? String)
+            ?: (card.getObjectFieldOrNull("mTitle") as? String)
+            ?: (card.getObjectFieldOrNull("mUname") as? String)
+
+    private fun performLiveTabSaveCover(card: Any, dialog: Any?) {
+        val context = dialog?.callMethodOrNull("getContext") as? Context
+            ?: AndroidAppHelper.currentApplication()
+        val coverUrl = extractLiveCoverUrl(card)
+        val title = extractLiveTitle(card)
+        if (context != null) {
+            saveCoverAsync(context, coverUrl, liveCoverViewMap[card], title)
+        } else {
+            Log.toast(MSG_SAVE_FAILED, force = true)
+        }
+        (dialog as? android.app.Dialog)?.let { runCatching { it.dismiss() } }
     }
 
     // ---------------------------------------------------------------- 关注页 / 番剧页卡片
@@ -360,14 +589,13 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (!enabled) return
         val itemView = holder?.getObjectFieldOrNull("itemView") as? View ?: return
         val info = CoverInfo(coverUrl, title, coverId)
-        coverInfoMap[itemView] = info
 
         val attachedByUs = attachedLongClickViews.containsKey(itemView)
         if (!attachedByUs && itemView.hasOnLongClickListeners()) {
             // 保留客户端原有的长按监听，不覆盖。
-            coverInfoMap.remove(itemView)
             return
         }
+        coverInfoMap[itemView] = info
 
         val listener = View.OnLongClickListener { v ->
             if (!enabled) {
@@ -416,12 +644,9 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun findCoverView(root: View, preferredId: Int): ImageView? {
-        if (preferredId != 0) {
-            runCatching { root.findViewById<View>(preferredId) as? ImageView }.getOrNull()?.let { return it }
-        }
+        findImageView(root, preferredId)?.let { return it }
         for (id in intArrayOf(coverId, dyVideoCoverId, dyLiveCoverId)) {
-            if (id == 0) continue
-            runCatching { root.findViewById<View>(id) as? ImageView }.getOrNull()?.let { return it }
+            findImageView(root, id)?.let { return it }
         }
         return null
     }
@@ -434,6 +659,20 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return AndroidAppHelper.currentApplication()
     }
 
+    /** 首页视频 / 首页直播反馈菜单里点击「保存封面」后，从卡片数据取封面与标题保存。 */
+    private fun saveCoverFromMenuData(context: Context?, data: Any?) {
+        if (context == null) {
+            Log.toast(MSG_SAVE_FAILED, force = true)
+            return
+        }
+        saveCoverAsync(
+            context,
+            data?.callMethodOrNull("getCover") as? String,
+            null,
+            data?.callMethodOrNull("getTitle") as? String
+        )
+    }
+
     // ---------------------------------------------------------------- save helpers
 
     private fun saveCoverAsync(context: Context, coverUrl: String?, coverView: ImageView?, title: String?) {
@@ -443,9 +682,9 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val bitmap = coverView?.let { drawableToBitmap(it) }
             if (bitmap == null) {
                 Log.toast("封面保存失败：未找到可保存的封面", force = true)
-                return
+            } else {
+                startSaveTask(appContext, bitmap, title)
             }
-            Thread({ saveBitmapAndToast(appContext, bitmap, title) }, THREAD_NAME).start()
             return
         }
         Thread({
@@ -454,25 +693,31 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 saveBitmapAndToast(appContext, bitmap, title)
             } else {
                 // 下载失败时退回使用 ImageView 里已经加载好的封面
-                mainHandler.post {
-                    val fallback = coverView?.let { drawableToBitmap(it) }
-                    if (fallback == null) {
-                        Log.toast("封面保存失败", force = true)
-                    } else {
-                        Thread({ saveBitmapAndToast(appContext, fallback, title) }, THREAD_NAME).start()
-                    }
-                }
+                mainHandler.post { saveFallbackCover(appContext, coverView, title) }
             }
         }, THREAD_NAME).start()
+    }
+
+    private fun saveFallbackCover(context: Context, coverView: ImageView?, title: String?) {
+        val fallback = coverView?.let { drawableToBitmap(it) }
+        if (fallback == null) {
+            Log.toast(MSG_SAVE_FAILED, force = true)
+        } else {
+            startSaveTask(context, fallback, title)
+        }
+    }
+
+    private fun startSaveTask(context: Context, bitmap: Bitmap, title: String?) {
+        Thread({ saveBitmapAndToast(context, bitmap, title) }, THREAD_NAME).start()
     }
 
     private fun saveBitmapAndToast(context: Context, bitmap: Bitmap, title: String?) {
         val error = runCatching { saveBitmapToGallery(context, bitmap, title) }
             .getOrElse {
                 Log.e(it)
-                "封面保存失败"
+                MSG_SAVE_FAILED
             }
-        Log.toast(error ?: "已保存到相册", force = true)
+        Log.toast(error ?: MSG_SAVE_SUCCESS, force = true)
     }
 
     private fun normalizeCoverUrl(url: String?): String? {
@@ -528,7 +773,7 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private fun buildFileName(title: String?): String {
         val safe = title.orEmpty()
-            .replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]"), "_")
+            .replace(INVALID_FILE_NAME_CHARS, "_")
             .trim()
             .trim('.')
             .take(40)
@@ -546,7 +791,7 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         val uri = runCatching {
             resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        }.getOrNull() ?: return "封面保存失败"
+        }.getOrNull() ?: return MSG_SAVE_FAILED
         return try {
             val out = resolver.openOutputStream(uri) ?: throw IOException("openOutputStream returned null")
             out.use { stream ->
@@ -560,7 +805,7 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         } catch (e: Throwable) {
             Log.e(e)
             runCatching { resolver.delete(uri, null, null) }
-            "封面保存失败"
+            MSG_SAVE_FAILED
         }
     }
 
@@ -576,18 +821,18 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
                 ALBUM_NAME
             )
-            if (!dir.exists() && !dir.mkdirs()) return "封面保存失败"
+            if (!dir.exists() && !dir.mkdirs()) return MSG_SAVE_FAILED
             val file = File(dir, fileName)
             FileOutputStream(file).use { out ->
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
-                    return "封面保存失败"
+                    return MSG_SAVE_FAILED
                 }
             }
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(MIME_JPEG), null)
             null
         } catch (e: Throwable) {
             Log.e(e)
-            "封面保存失败"
+            MSG_SAVE_FAILED
         }
     }
 
@@ -596,13 +841,26 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         private const val THREAD_NAME = "BiliRoaming-SaveCover"
         private const val ALBUM_NAME = "BiliRoaming"
         private const val MIME_JPEG = "image/jpeg"
+        private const val MSG_SAVE_FAILED = "封面保存失败"
+        private const val MSG_SAVE_SUCCESS = "已保存到相册"
+        private val INVALID_FILE_NAME_CHARS = Regex("[\\\\/:*?\"<>|\\r\\n\\t]")
 
         private const val ID_COVER = "cover"
         private const val ID_DY_VIDEO_COVER = "dy_video_cover"
         private const val ID_DY_LIVE_COVER = "dy_live_img_cover"
+        private const val ID_IV_COVER = "ivCover"
 
         // 注入到原有长按反馈菜单中的「保存封面」条目
         private const val MENU_TITLE_SAVE_COVER = "保存封面"
+        // 首页「直播」标签页反馈面板中插入的「保存封面」行（与首页长按直播间同款行布局）
+        private const val SAVE_COVER_ROW_TAG = "biliroaming_save_cover_row"
+        private const val LIVE_AREA_CLICK_CLASS =
+            "com.bilibili.bililive.biz.livehome.indexfeed.ui.live.area.c"
+        // 直播标签页两类卡片的长按回调（普通推荐卡 / 分区卡）
+        private const val LIVE_NORMAL_LONG_CLICK_CLASS =
+            "com.bilibili.bililive.biz.livehome.indexfeed.ui.live.home.LiveHomeFragment\$registerViewHolders\$6"
+        private const val LIVE_AREA_LONG_CLICK_CLASS =
+            "com.bilibili.bililive.biz.livehome.indexfeed.ui.live.home.LiveHomeFragment\$registerViewHolders\$16"
         // V5（首页视频）Compose 菜单：style=list 对应 ListIconText 行样式，type 映射为 DEFAULT 菜单项
         private const val STYLE_LIST_V5 = "list"
         private const val TYPE_SAVE_COVER_V5 = "save_cover"
