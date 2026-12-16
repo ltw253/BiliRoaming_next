@@ -103,6 +103,22 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
+    /** 旧版 hide_live_watermark/no_live_mask 迁移到新的「净化直播间浮窗」多选。 */
+    private fun migrateLivePurifyPrefs() {
+        runCatching {
+            val oldWatermark = sPrefs.getBoolean("hide_live_watermark", false)
+            val oldMask = sPrefs.getBoolean("no_live_mask", false)
+            if (!oldWatermark && !oldMask) return
+            val selected = (sPrefs.getStringSet("purify_live_popups", emptySet()) ?: emptySet()).toMutableSet()
+            if (oldWatermark) selected.add("liveWatermark")
+            if (oldMask) selected.add("liveMask")
+            sPrefs.edit().putStringSet("purify_live_popups", selected)
+                .putBoolean("hide_live_watermark", false)
+                .putBoolean("no_live_mask", false).apply()
+            Log.d("SettingHook: 已迁移直播水印/遮罩选项到净化直播间浮窗")
+        }
+    }
+
     private fun initAliases() {
         runCatching {
             aliasMap.forEach { (ref, old) ->
@@ -117,6 +133,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
         Log.d("startHook: Setting")
         initAliases()
+        migrateLivePurifyPrefs()
 
         instance.splashActivityClass?.hookBeforeMethod("onCreate", Bundle::class.java) { param ->
             val self = param.thisObject as Activity

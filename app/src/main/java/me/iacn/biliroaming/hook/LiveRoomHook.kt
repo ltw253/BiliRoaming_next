@@ -7,7 +7,9 @@ import me.iacn.biliroaming.utils.from
 
 class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
-        if (sPrefs.getBoolean("hide_live_watermark", false)) {
+        val liveWatermarkSelected =
+            sPrefs.getStringSet("purify_live_popups", emptySet())?.contains("liveWatermark") == true
+        if (liveWatermarkSelected || sPrefs.getBoolean("hide_live_watermark", false)) {
             hideLiveWatermark()
             // 直播间水印是 LiveWaterMarkView：构造后强制 GONE，并拦截任何 setVisibility(VISIBLE)
             runCatching {

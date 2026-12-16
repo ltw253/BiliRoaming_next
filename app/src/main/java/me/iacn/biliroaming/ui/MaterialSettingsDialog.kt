@@ -1080,8 +1080,8 @@ class MaterialSettingsDialog private constructor(
         "block_comment_only_at", "block_comment_goods", "block_comment_op_search",
         "block_comment_rating", "block_comment_feedback", "pic_no_fold",
         "force_old_comments", "block_follow_button",
-        // 直播
-        "disable_slide_left", "disable_auto_float", "live_no_block",
+        // 直播（PR #14 新净化规则；9.23 仅水印已验证）
+        "purify_live_popups", "disable_slide_left", "disable_auto_float", "live_no_block",
         // 首页与动态
         "force_tablet_mode", "block_recommend_guidance", "block_top_activity",
         "block_home_recent_used", "dynamic_no_up_recall", "prefer_video_tab",
