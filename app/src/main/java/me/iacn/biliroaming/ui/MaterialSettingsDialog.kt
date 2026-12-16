@@ -122,7 +122,7 @@ class MaterialSettingsDialog private constructor(
         configureWindow()
         attachPreferenceEngine()
         dialogFactory = MaterialDialogFactory(hostActivity, theme)
-        actions = MaterialSettingsActions(hostActivity, dialogFactory)
+        actions = MaterialSettingsActions(hostActivity, dialogFactory, preferenceFragment)
         setContentView(buildRootView())
         renderPreferences()
         // checkUpdate() 可能在几分钟后才往「关于」里插入“更新”项，延迟刷新一次
@@ -1024,7 +1024,7 @@ class MaterialSettingsDialog private constructor(
 
     // ------------------------------------------------------- 胶囊 Badge / 备注
 
-    /** 胶囊标签类型。优先级：已废弃 > 已知问题 > 实验。 */
+    /** 胶囊标签类型。优先级：已废弃 > 已知问题 > 未实现 > 实验。 */
     private enum class BadgeType(
         val labelRes: Int,
         val containerAttr: Int,
@@ -1052,6 +1052,13 @@ class MaterialSettingsDialog private constructor(
             R.attr.mdColorOnErrorContainer,
             R.color.md3_error_container,
             R.color.md3_on_error_container,
+        ),
+        UNIMPLEMENTED(
+            R.string.material_badge_unimplemented,
+            R.attr.mdColorWarningContainer,
+            R.attr.mdColorOnWarningContainer,
+            R.color.md3_warning_container,
+            R.color.md3_on_warning_container,
         ),
     }
 
@@ -1095,15 +1102,15 @@ class MaterialSettingsDialog private constructor(
         "disable_coloros_transitions", "disable_avif", "disallow_collect_privacy_info",
         "disable_non_official_alert", "not_suicide", "disable_comm_skin", "skin",
         "disable_hot_patch",
+        // 本次接线后待实机确认的项
+        "follow_button", "prefer_bottom_tab", "filter_popular", "filter_popular_by_keyword",
+        "filter_story", "filter_story_by_type", "filter_story_by_keyword",
+        "filter_home_recommend_by_type",
     )
-    private val knownIssueKeys = setOf(
-        // 9.23 上尚未实现/暂不可用的参考项或动作项
-        "export_video", "follow_button", "home_tab", "prefer_bottom_tab",
-        "filter_popular", "filter_popular_by_keyword", "filter_story",
-        "filter_story_by_type", "filter_story_by_keyword", "filter_home_recommend_by_type",
-        "drawer_style_value", "old_fav", "add_podcast", "customize_subtitle_style",
-        "skin_json_pref", "prefs_clear_app_icon", "prefs_themed_icon",
-        "prefs_follow_dark", "prefs_keep_data",
+    private val knownIssueKeys = emptySet<String>()
+    // 已尝试定位/接线但仍未实现的功能（诚实标注为「未实现」）
+    private val unimplementedKeys = setOf(
+        "old_fav",
     )
     private val deprecatedKeys = emptySet<String>()
 
@@ -1111,6 +1118,7 @@ class MaterialSettingsDialog private constructor(
         key == null -> null
         key in deprecatedKeys -> BadgeType.DEPRECATED
         key in knownIssueKeys -> BadgeType.KNOWN_ISSUE
+        key in unimplementedKeys -> BadgeType.UNIMPLEMENTED
         key in experimentalKeys -> BadgeType.EXPERIMENT
         else -> null
     }

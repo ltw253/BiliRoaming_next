@@ -10,6 +10,7 @@ import android.preference.Preference
 import android.preference.TwoStatePreference
 import android.widget.EditText
 import me.iacn.biliroaming.R
+import me.iacn.biliroaming.SettingDialog
 import me.iacn.biliroaming.XposedInit
 import me.iacn.biliroaming.hook.JsonHook
 import me.iacn.biliroaming.utils.Log
@@ -29,6 +30,7 @@ import java.io.File
 internal class MaterialSettingsActions(
     private val hostActivity: Activity,
     private val factory: MaterialDialogFactory,
+    private val hostFragment: SettingDialog.PrefsFragment? = null,
 ) {
 
     fun handle(preference: Preference): Boolean = when (preference.key) {
@@ -180,6 +182,28 @@ internal class MaterialSettingsActions(
 
         "customize_bottom_bar" -> {
             showItemsCustomizer(preference, bottomBar = true)
+            true
+        }
+
+        "prefer_bottom_tab" -> {
+            showItemsCustomizer(preference, bottomBar = true)
+            true
+        }
+
+        "export_video" -> {
+            val ok = hostFragment?.showVideoExportDialog() ?: false
+            if (!ok) Log.toast("导出视频功能不可用，请重启客户端后重试")
+            true
+        }
+
+        "customize_subtitle_style" -> {
+            hostFragment?.showSubtitleStyleDialog()
+            true
+        }
+
+        "filter_popular", "filter_popular_by_keyword", "filter_story",
+        "filter_story_by_type", "filter_story_by_keyword", "filter_home_recommend_by_type" -> {
+            MaterialFilterDialogs.showHomeFilter(factory, preference.sharedPreferences)
             true
         }
 

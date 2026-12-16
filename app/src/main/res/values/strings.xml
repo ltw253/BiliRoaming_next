@@ -645,4 +645,7 @@
     <string name="block_dm_feedback_summary">隐藏视频页的弹幕氛围/评论引导模块</string>
     <string name="block_comment_feedback_title">隐藏评论区反馈入口</string>
     <string name="block_comment_feedback_summary">隐藏评论区活动与反馈提示模块</string>
+
+    <string name="material_badge_unimplemented">未实现</string>
+    <string name="ext_reuse_home_filter_summary">打开首页过滤设置，复用其类型/关键词规则</string>
 </resources>

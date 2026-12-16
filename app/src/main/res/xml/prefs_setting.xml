@@ -86,14 +86,13 @@
         <Preference android:key="share_log" android:summary="@string/share_log_summary" android:title="@string/share_log_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_home_dynamic">
-        <Preference android:key="home_tab" android:summary="@string/ext_home_tab_summary" android:title="@string/ext_home_tab_title" />
         <Preference android:key="prefer_bottom_tab" android:title="@string/ext_prefer_bottom_tab_title" />
         <SwitchPreference android:defaultValue="false" android:key="force_tablet_mode" android:summary="@string/ext_force_tablet_mode_summary" android:title="@string/ext_force_tablet_mode_title" />
         <MultiSelectListPreference android:entries="@array/tab_entries" android:entryValues="@array/tab_values" android:key="customize_home_tab" android:summary="@string/customize_home_tab_summary" android:title="@string/customize_home_tab_title" />
         <MultiSelectListPreference android:entries="@array/home_recommend_entries" android:entryValues="@array/home_recommend_values" android:key="customize_home_recommend" android:summary="@string/customize_home_recommend_summary" android:title="@string/customize_home_recommend_title" />
         <Preference android:key="home_filter" android:summary="@string/home_filter_summary" android:title="@string/home_filter_title" />
-        <Preference android:key="filter_home_recommend_by_type" android:title="@string/ext_filter_home_recommend_by_type_title" />
-        <Preference android:key="filter_popular" android:title="@string/ext_filter_popular_title" />
+        <Preference android:key="filter_home_recommend_by_type" android:summary="@string/ext_reuse_home_filter_summary" android:title="@string/ext_filter_home_recommend_by_type_title" />
+        <Preference android:key="filter_popular" android:summary="@string/ext_reuse_home_filter_summary" android:title="@string/ext_filter_popular_title" />
         <Preference android:key="filter_popular_by_keyword" android:summary="@string/ext_filter_popular_by_keyword_summary" android:title="@string/ext_filter_popular_by_keyword_title" />
         <SwitchPreference android:defaultValue="false" android:key="block_popular_top_entrance" android:title="@string/ext_block_popular_top_entrance_title" />
         <SwitchPreference android:defaultValue="false" android:key="block_popular_topic_list" android:title="@string/ext_block_popular_topic_list_title" />
@@ -186,8 +185,8 @@
         <SwitchPreference android:key="purify_search" android:summary="@string/purify_search_summary" android:title="@string/purify_search_title" />
         <Preference android:key="filter_search" android:summary="@string/filter_search_summary" android:title="@string/filter_search_title" />
         <SwitchPreference android:key="block_word_search" android:summary="@string/block_word_search_summary" android:title="@string/block_word_search_title" />
-        <Preference android:key="filter_story" android:title="@string/ext_filter_story_title" />
-        <Preference android:key="filter_story_by_type" android:title="@string/ext_filter_story_by_type_title" />
+        <Preference android:key="filter_story" android:summary="@string/ext_reuse_home_filter_summary" android:title="@string/ext_filter_story_title" />
+        <Preference android:key="filter_story_by_type" android:summary="@string/ext_reuse_home_filter_summary" android:title="@string/ext_filter_story_by_type_title" />
         <Preference android:key="filter_story_by_keyword" android:summary="@string/ext_filter_story_by_keyword_summary" android:title="@string/ext_filter_story_by_keyword_title" />
         <MultiSelectListPreference android:entries="@array/space_entries" android:entryValues="@array/space_values" android:key="customize_space" android:summary="@string/customize_space_summary" android:title="@string/customize_space_title" />
         <SwitchPreference android:defaultValue="false" android:key="add_article_tab" android:summary="@string/ext_add_article_tab_summary" android:title="@string/ext_add_article_tab_title" />
@@ -195,9 +194,7 @@
         <SwitchPreference android:defaultValue="false" android:key="uid_copy_no_prefix" android:title="@string/ext_uid_copy_no_prefix_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_mine">
-        <Preference android:key="drawer_style_value" android:title="@string/ext_drawer_style_value_title" />
         <SwitchPreference android:defaultValue="false" android:key="block_tips" android:title="@string/ext_block_tips_title" />
-        <SwitchPreference android:defaultValue="false" android:key="add_podcast" android:summary="@string/ext_add_podcast_summary" android:title="@string/ext_add_podcast_title" />
         <SwitchPreference android:defaultValue="false" android:key="switch_dark_dialog" android:summary="@string/ext_switch_dark_dialog_summary" android:title="@string/ext_switch_dark_dialog_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/ai_category_title">
@@ -227,7 +224,7 @@
         <SwitchPreference android:defaultValue="false" android:key="force_browser" android:summary="@string/force_browser_summary" android:title="@string/force_browser_title" />
         <SwitchPreference android:key="block_update" android:title="@string/block_update_title" />
         <SwitchPreference android:key="block_modules" android:summary="@string/block_modules_summary" android:title="@string/block_modules_title" />
-        <Preference android:key="follow_button" android:summary="@string/ext_follow_button_summary" android:title="@string/ext_follow_button_title" />
+        <SwitchPreference android:defaultValue="false" android:key="follow_button" android:summary="@string/ext_follow_button_summary" android:title="@string/ext_follow_button_title" />
         <SwitchPreference android:defaultValue="false" android:key="text_fold" android:summary="@string/ext_text_fold_summary" android:title="@string/ext_text_fold_title" />
         <SwitchPreference android:defaultValue="true" android:key="delay_download_modules" android:summary="@string/ext_delay_download_modules_summary" android:title="@string/ext_delay_download_modules_title" />
         <SwitchPreference android:defaultValue="false" android:key="number_format" android:summary="@string/ext_number_format_summary" android:title="@string/ext_number_format_title" />
@@ -240,13 +237,8 @@
         <SwitchPreference android:defaultValue="false" android:key="not_suicide" android:summary="@string/ext_not_suicide_summary" android:title="@string/ext_not_suicide_title" />
         <SwitchPreference android:defaultValue="false" android:key="disable_comm_skin" android:summary="@string/ext_disable_comm_skin_summary" android:title="@string/ext_disable_comm_skin_title" />
         <SwitchPreference android:defaultValue="false" android:key="skin" android:title="@string/ext_skin_title" />
-        <Preference android:key="skin_json_pref" android:title="@string/ext_skin_json_pref_title" />
         <SwitchPreference android:defaultValue="false" android:key="custom_update" android:summary="@string/ext_custom_update_summary" android:title="@string/ext_custom_update_title" />
         <SwitchPreference android:defaultValue="false" android:key="disable_hot_patch" android:summary="@string/ext_disable_hot_patch_summary" android:title="@string/ext_disable_hot_patch_title" />
-        <Preference android:key="prefs_clear_app_icon" android:summary="@string/ext_prefs_clear_app_icon_summary" android:title="@string/ext_prefs_clear_app_icon_title" />
-        <Preference android:key="prefs_themed_icon" android:summary="@string/ext_prefs_themed_icon_summary" android:title="@string/ext_prefs_themed_icon_title" />
-        <Preference android:key="prefs_follow_dark" android:summary="@string/ext_prefs_follow_dark_summary" android:title="@string/ext_prefs_follow_dark_title" />
-        <Preference android:key="prefs_keep_data" android:summary="@string/ext_prefs_keep_data_summary" android:title="@string/ext_prefs_keep_data_title" />
     </PreferenceCategory>
     <PreferenceCategory android:key="about" android:title="@string/about">
         <Preference android:key="version" android:title="@string/version" />

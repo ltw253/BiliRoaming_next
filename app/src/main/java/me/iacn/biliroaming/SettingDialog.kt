@@ -356,6 +356,11 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             }
         }
 
+        /** 供 Material 设置页「字幕样式」入口调用。 */
+        fun showSubtitleStyleDialog() {
+            showCustomSubtitle()
+        }
+
         private fun showCustomSubtitle() {
             CustomSubtitleDialog(activity, this, prefs).also {
                 customSubtitleDialog = it
@@ -664,6 +669,9 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             }
             return true
         }
+
+        /** 供 Material 设置页「导出视频」入口调用。 */
+        fun showVideoExportDialog(): Boolean = onExportVideoClick()
 
         private fun onExportVideoClick(): Boolean {
             VideoExportDialog(activity, this).show()

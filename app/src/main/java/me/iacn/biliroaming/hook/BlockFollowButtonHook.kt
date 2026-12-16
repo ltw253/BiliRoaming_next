@@ -8,7 +8,9 @@ class BlockFollowButtonHook(cl: ClassLoader) : BaseHook(cl) {
     private val followTexts = setOf("关注", "+ 关注", "＋关注", "已关注")
 
     override fun startHook() {
-        if (!sPrefs.getBoolean("block_follow_button", false)) return
+        if (!sPrefs.getBoolean("block_follow_button", false) &&
+            !sPrefs.getBoolean("follow_button", false)
+        ) return
         val guard = ThreadLocal<Boolean>()
         TextView::class.java.hookAfterMethod(
             "setText", CharSequence::class.java, TextView.BufferType::class.java
