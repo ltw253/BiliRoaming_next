@@ -7,7 +7,6 @@ import android.app.AndroidAppHelper
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
-import android.text.style.ClickableSpan
 import android.text.style.LineBackgroundSpan
 import android.util.SparseArray
 import android.view.View
@@ -115,9 +114,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
         "tv.danmaku.bili.ui.splash.brand.BrandShowInfo" from mClassLoader
             ?: "tv.danmaku.bili.ui.splash.brand.model.BrandShowInfo" from mClassLoader
     }
-    val commentCopyClass by Weak { mHookInfo.commentLongClick from mClassLoader }
-    val commentCopyNewClass by Weak { mHookInfo.commentLongClickNew from mClassLoader }
-    val comment3CopyClass by Weak { mHookInfo.comment3Copy.class_ from mClassLoader }
     val kotlinJsonClass by Weak { "kotlinx.serialization.json.Json" from mClassLoader }
     val gsonConverterClass by Weak { mHookInfo.gsonHelper.gsonConverter from mClassLoader }
     val playerCoreServiceV2Class by Weak { mHookInfo.playerCoreService.class_ from mClassLoader }
@@ -132,8 +128,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
         ("tv.danmaku.bili.ui.video.api.BiliVideoDetail" from mClassLoader)
             ?: ("tv.danmaku.bili.videopage.data.view.model.BiliVideoDetail" from mClassLoader)
     }
-    val commentSpanTextViewClass by Weak { mHookInfo.commentSpan from mClassLoader }
-    val commentSpanEllipsisTextViewClass by Weak { "com.bilibili.app.comm.comment2.widget.CommentSpanEllipsisTextView" from mClassLoader }
     val liveRoomActivityClass by Weak { "com.bilibili.bililive.room.ui.roomv3.LiveRoomActivityV3" from mClassLoader }
     val storyVideoActivityClass by Weak { "com.bilibili.video.story.StoryVideoActivity" from mClassLoader }
     val okioWrapperClass by Weak { mHookInfo.okio.class_ from mClassLoader }
@@ -305,14 +299,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
 
     fun pegasusFeed() = mHookInfo.pegasusFeed.method.orNull
 
-    fun descCopy() = mHookInfo.descCopy.methodsList.map { it.orNull }
-
-    fun descCopyView() = mHookInfo.descCopy.classesList.map { it from mClassLoader }
-
-    fun comment3Copy() = mHookInfo.comment3Copy.method.orNull
-
-    fun comment3ViewIndex() = mHookInfo.comment3Copy.comment3ViewIndex
-
     fun responseDataField() = runCatchingOrNull {
         rxGeneralResponseClass?.getDeclaredField("data")?.name
     } ?: "_data"
@@ -348,12 +334,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     fun setParser() = mHookInfo.biliCall.setParser.orNull
 
     fun biliCallRequestField() = mHookInfo.biliCall.request.orNull
-
-    fun onOperateClick() = mHookInfo.onOperateClick.orNull
-
-    fun operateClickHostClass() = mHookInfo.operateClickHostClass.orNull
-
-    fun getContentString() = mHookInfo.getContentString.orNull
 
     fun check() = mHookInfo.updateInfoSupplier.check.orNull
 
@@ -1439,75 +1419,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                     c.findClass(classloader).interfaces.contains(LineBackgroundSpan::class.java)
                 } ?: return@class_
             }
-            val commentSpanClass = "com.bilibili.app.comm.comment2.widget.CommentExpandableTextView"
-                .from(classloader) ?: dexHelper.findMethodUsingString(
-                "comment.catch_on_draw_exception",
-                false,
-                -1,
-                -1,
-                null,
-                -1,
-                null,
-                null,
-                null,
-                true
-            ).asSequence().firstNotNullOfOrNull {
-                dexHelper.decodeMethodIndex(it)
-            }?.declaringClass
-            commentSpan = class_ {
-                name = commentSpanClass?.name ?: return@class_
-            }
-            val viewIndex = dexHelper.encodeClassIndex(View::class.java)
-            commentLongClick = class_ {
-                val onLongClickListenerIndex = dexHelper.encodeMethodIndex(
-                    View::class.java.getDeclaredMethod(
-                        "setOnLongClickListener",
-                        View.OnLongClickListener::class.java
-                    )
-                )
-                name = dexHelper.findMethodInvoked(
-                    onLongClickListenerIndex,
-                    -1,
-                    2,
-                    "VLL",
-                    -1,
-                    longArrayOf(viewIndex, -1),
-                    null,
-                    null,
-                    false
-                ).firstOrNull {
-                    dexHelper.decodeMethodIndex(it)?.run {
-                        this !is Constructor<*> && isStatic && isPublic && (this as? Method)?.parameterTypes.let { t ->
-                            t?.get(0) == View::class.java && t[1] != CharSequence::class.java
-                        }
-                    } == true
-                }?.let {
-                    dexHelper.findMethodInvoking(it, -1, 2, "VLL", -1, null, null, null, false)
-                        .asSequence()
-                        .firstNotNullOfOrNull { m -> dexHelper.decodeMethodIndex(m) }?.declaringClass?.name
-                } ?: return@class_
-            }
-            commentLongClickNew = class_ {
-                val setExpandLinesMethod = commentSpanClass?.declaredMethods?.find {
-                    it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType
-                } ?: return@class_
-                val setExpandLinesIndex = dexHelper.encodeMethodIndex(setExpandLinesMethod)
-                name = dexHelper.findMethodInvoked(
-                    setExpandLinesIndex,
-                    -1,
-                    1,
-                    null,
-                    -1,
-                    null,
-                    null,
-                    null,
-                    true
-                ).firstOrNull()?.let {
-                    dexHelper.findMethodInvoking(it, -1, 2, "VLL", -1, null, null, null, true)
-                        .map { m -> dexHelper.decodeMethodIndex(m) }
-                        .firstOrNull()?.declaringClass?.name
-                } ?: return@class_
-            }
             okio = okIO {
                 val responseClassIndex =
                     dexHelper.encodeClassIndex(responseBodyClass ?: return@okIO)
@@ -1594,89 +1505,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
             }.let { l ->
                 Log.d("dynamicDesc: holders=${l.count()}")
                 dynDescHolderListener.addAll(l.toList().map { class_ { name = it } })
-            }
-            descCopy = descCopy {
-                classesList.filter {
-                    it.startsWith("com.bilibili.ship.theseus.ugc.intro.ugcheadline.UgcIntroductionComponent")
-                }.map { it.on(classloader) }.flatMap { c ->
-                    c.declaredMethods.filter {
-                        it.isPublic && it.parameterCount == 2 && it.parameterTypes[0] == View::class.java && it.parameterTypes[1] == ClickableSpan::class.java
-                    }
-                }.forEach {
-                    classes += class_ { name = it.declaringClass.name }
-                    methods += method { name = it.name }
-                }
-
-                val descViewHolderClass = dexHelper.findMethodUsingString(
-                    "AV%d",
-                    false,
-                    -1,
-                    0,
-                    "V",
-                    -1,
-                    null,
-                    null,
-                    null,
-                    true
-                ).asSequence().firstNotNullOfOrNull {
-                    dexHelper.decodeMethodIndex(it)
-                }?.declaringClass ?: return@descCopy
-                val descViewHolderIndex = dexHelper.encodeClassIndex(descViewHolderClass)
-                val copyMethodIndex = dexHelper.findMethodUsingString(
-                    "clipboard",
-                    false,
-                    -1,
-                    -1,
-                    null,
-                    descViewHolderIndex,
-                    null,
-                    null,
-                    null,
-                    true
-                ).firstOrNull() ?: return@descCopy
-                val toCopyMethodIndex = dexHelper.findMethodInvoked(
-                    copyMethodIndex,
-                    -1,
-                    3,
-                    "VLZL",
-                    descViewHolderIndex,
-                    null,
-                    null,
-                    null,
-                    true
-                ).firstOrNull() ?: return@descCopy
-                val clickableSpanIndex = dexHelper.encodeClassIndex(ClickableSpan::class.java)
-                dexHelper.findMethodInvoked(
-                    toCopyMethodIndex,
-                    -1,
-                    2,
-                    "VLL",
-                    -1,
-                    longArrayOf(viewIndex, clickableSpanIndex),
-                    null,
-                    null,
-                    false
-                ).asSequence().mapNotNull {
-                    dexHelper.decodeMethodIndex(it)
-                }.forEach {
-                    classes += class_ { name = it.declaringClass.name }
-                    methods += method { name = it.name }
-                }
-            }
-            comment3Copy = comment3Copy {
-                classesList.filter {
-                    it.startsWith("com.bilibili.app.comment3.ui.holder.handle.CommentContentRichTextHandler")
-                }.map { it.on(classloader) }.flatMap { c ->
-                    c.declaredMethods.filter {
-                        (it.isPrivate && it.parameterCount == 6 && it.parameterTypes[5] == View::class.java) ||
-                                (it.isPrivate && it.parameterCount == 3 && it.parameterTypes[2] == View::class.java)
-                    }
-                }.firstOrNull()?.let {
-                    Log.d(it.declaringClass.name + it.name)
-                    class_ = class_ { name = it.declaringClass.name }
-                    method = method { name = it.name }
-                    comment3ViewIndex = it.parameterCount - 1
-                }
             }
             dexHelper.findMethodUsingString(
                 "BangumiAllButton",
@@ -1854,46 +1682,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                 }?.let {
                     getAppKey = method { name = it.name }
                 }
-            }
-            dexHelper.findMethodUsingString(
-                "im.chat-group.msg.repost.click",
-                false,
-                -1,
-                -1,
-                null,
-                -1,
-                null,
-                null,
-                null,
-                true
-            ).asSequence().mapNotNull {
-                dexHelper.decodeMethodIndex(it) as? Method
-            }.find { method ->
-                // 跨版本匹配: 方法在 ConversationActivity 中，或在捕获了
-                // ConversationActivity 的 lambda 类中。用 Activity 类型做混淆无关匹配
-                val dc = method.declaringClass
-                Activity::class.java.isAssignableFrom(dc) ||
-                        dc.declaredFields.any {
-                            Activity::class.java.isAssignableFrom(it.type)
-                        }
-            }?.let { method ->
-                // 跨版本获取 BaseTypedMessage: 旧版为方法参数，新版为 captured field
-                val btmClass = method.parameterTypes.getOrNull(1)
-                    ?: method.declaringClass.declaredFields.firstNotNullOfOrNull { f ->
-                        f.type.takeIf { t ->
-                            t != String::class.java && !t.isPrimitive &&
-                                    t.declaredMethods.any { m ->
-                                        m.returnType == String::class.java && m.parameterTypes.isEmpty()
-                                    }
-                        }
-                    }
-                    ?: return@let
-                val getContentStringMethod = btmClass.declaredMethods.find { m ->
-                    m.returnType == String::class.java && m.parameterTypes.isEmpty()
-                } ?: return@let
-                onOperateClick = method { name = method.name }
-                operateClickHostClass = class_ { name = method.declaringClass.name }
-                getContentString = method { name = getContentStringMethod.name }
             }
             livePagerRecyclerView = class_ {
                 val liveVerticalPagerView =

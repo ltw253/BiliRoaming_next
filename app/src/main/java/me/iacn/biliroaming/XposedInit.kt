@@ -124,11 +124,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { DownloadThreadHook(lpparam.classLoader) }
                     startHookDeferred { MusicNotificationHook(lpparam.classLoader) }
                     startHook { SubtitleHook(lpparam.classLoader) }
-                    if (longPressCopyEnabled) {
+                    if (longPressCopyEnabled || commentCopyEnabled) {
                     startHook { CopyHook(lpparam.classLoader) }
-                    }
-                    if (commentCopyEnabled) {
-                    startHookDeferred { CopyCommentHook(lpparam.classLoader) }
                     }
                     startHook { LiveRoomHook(lpparam.classLoader) }
                     startHook { QualityHook(lpparam.classLoader) }

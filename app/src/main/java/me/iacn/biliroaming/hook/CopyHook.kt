@@ -1,30 +1,19 @@
 package me.iacn.biliroaming.hook
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.os.SystemClock
-import android.text.SpannableStringBuilder
-import android.text.style.ClickableSpan
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.PopupWindow
 import android.widget.TextView
+import de.robv.android.xposed.XC_MethodHook
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.*
-import org.json.JSONObject
 
 class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     companion object {
-
-        /** 仅详情/动态页开启文本捕获，避免普通浏览时的捕获开销。 */
-        @Volatile
-        private var captureEnabled = false
 
         /** 当前前台是否是长按复制目标页面；非目标页面触摸回调直接返回。 */
         @Volatile
@@ -47,10 +36,12 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
         /**
          * 启用长按兜底的页面类名关键字。
-         * 9.8.0 的动态/opus 详情页类名不一定包含 "detail"，因此放宽为一组关键字。
+         * 9.8.0 的动态/opus 详情页类名不一定包含 "detail"，因此放宽为一组关键字；
+         * 私信会话页为 com.bilibili.bplus.im.conversation.ConversationActivity，需包含 "conversation"。
          */
         private val TARGET_PAGE_KEYWORDS = arrayOf(
-            "detail", "opus", "dynamic", "followinglist", "intro", "bangumi", "vertex"
+            "detail", "opus", "dynamic", "followinglist", "intro", "bangumi", "vertex",
+            "conversation"
         )
 
         /** 评论区起始标记：页面标题/排序栏/评论详情头。 */
@@ -67,24 +58,19 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         private val DATE_TIME_REGEX =
             Regex("(\\d{4})年(\\d{1,2})月(\\d{1,2})日\\s*(\\d{1,2}):(\\d{2})")
         private val DATE_ONLY_REGEX = Regex("^\\d{1,2}月\\d{1,2}日(\\s+.*)?$")
-        private val BADGE_REGEX = Regex("^CD\\.\\s*\\d+$")
+        private val BADGE_REGEX = Regex("^[A-Za-z]{2,4}\\.\\s*\\d+$")
         private val REPLY_COUNT_REGEX = Regex("^.*共\\d+条回复$")
 
         /** 动态评论详情页头部：“评论详情”或“相关回复共N条”。 */
         private val COMMENT_DETAIL_HEADER_REGEX = Regex("^(评论详情|相关回复共\\d+条)$")
 
-        /** Intent 里这些 key 虽然含 "id"，但属于作者/用户/房间/评论/视频等，不能当动态 id。 */
-        private val NON_CONTENT_ID_KEYWORDS = arrayOf(
-            "mid", "uid", "user", "author", "up_", "upid", "room", "live",
-            "cover", "avatar", "title", "comment", "reply", "aid", "bvid",
-            "spmid", "track", "session"
-        )
-
         /** 不属于正文的界面标签，长按命中时直接忽略，避免误复制标签或回落到评论区。 */
         private val META_WORDS = setOf(
             "回复", "热门评论", "全部评论", "按热度", "按时间", "展开", "收起",
             "查看更多", "查看对话", "点我发评论", "评论详情", "关注", "已关注",
-            "转发", "收藏", "点赞", "投币", "分享", "不喜欢", "发送弹幕", "关闭弹幕"
+            "转发", "收藏", "点赞", "投币", "分享", "不喜欢", "发送弹幕", "关闭弹幕",
+            "点踩", "更多", "举报", "删除", "翻译", "查看翻译", "保存图片",
+            "user level", "translate", "like", "dislike", "more"
         )
     }
 
@@ -94,6 +80,18 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 任意复制弹窗的最后显示时间：同一次长按只允许弹一个窗口。 */
     private var lastAnyCopyDialogAt = 0L
+
+    /** 当前页面路由（blrouter.pureurl），用于区分动态页与评论详情页（bilibili://comment/...）。 */
+    @Volatile
+    private var pageRoute: String? = null
+
+    /** 评论自由复制弹窗去重。 */
+    private var lastCommentCopyDialogText: String? = null
+    private var lastCommentCopyDialogAt = 0L
+
+    /** View 版评论菜单弹层（vl.h）弱引用，拦截 COPY 后用于主动关闭菜单。 */
+    private var lastCommentMenuLayer: java.lang.ref.WeakReference<Any>? = null
+    private var lastCommentMenuLayerAt = 0L
 
     /** 长按允许的手指抖动范围（按屏幕密度换算成 px）。 */
     private var pressSlopPx = 48f
@@ -113,66 +111,54 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     @Volatile
     private var pressDownY = 0f
 
-    /**
-     * B 站自身长按“全文复制”写入剪贴板的文本。
-     *
-     * 9.8.0 的 opus 详情页长按正文会触发 App 自带的复制（`J81/a` 的 `a(String)` /
-     * `c(String)`，最终写入系统剪贴板）。这里同时拦截 `J81/a` 与
-     * `ClipboardManager.setPrimaryClip`，记录这份文本作为动态正文的唯一识别来源，
-     * 不再走缓存/接口推断，避免误取到评论区文字。
-     */
+    /** 最近一次抬手时的按下信息：部分路径的原生全文复制在抬手后才执行，用它在复制前拦截。 */
     @Volatile
-    private var appCopiedText: String? = null
+    private var releaseDownAt = 0L
 
     @Volatile
-    private var appCopiedAt = 0L
+    private var releaseX = 0f
 
-    /** 本次按下前的剪贴板文本，用于识别长按后新增的“全文复制”内容。 */
     @Volatile
-    private var clipboardBeforePress: String? = null
+    private var releaseY = 0f
 
-    /** 最近一次捕获的全文复制文本（动态正文），用于评论区候选反向排除。 */
     @Volatile
-    private var lastNativeCopyText: String? = null
+    private var releaseAt = 0L
+
+    @Volatile
+    private var releaseActivity: java.lang.ref.WeakReference<Activity>? = null
+
+    /** 已由 J81.a 复制前拦截处理的按下时间戳（对应的一次长按不再重复弹窗）。 */
+    @Volatile
+    private var handledPressDownAt = 0L
+
+    /** 拦截原生全文复制后，原生“复制成功”toast 的抑制截止时间（仅吞紧随其后的那一次提示）。 */
+    @Volatile
+    private var suppressCopyToastUntil = 0L
 
     /** 已经安装过长按监听的 View（弱引用），避免重复安装。 */
     private val deepLongClickViews =
         java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
 
-    @Volatile
-    private var composeTextCaptureInstalled = false
-
     override fun startHook() {
-        // 记录当前 Activity，供需要窗口 token 的对话框使用
+        val longPressCopyEnabled = sPrefs.getBoolean("comment_copy_enhance", false)
+        val commentCopyEnabled = sPrefs.getBoolean("copy_comment", false)
+        // 对话框需要窗口 token，Application Context 会抛 BadTokenException
         CurrentActivity.install()
-        installComposeTextCapture()
-        installPageIdCapture()
 
-        // 旧版视频简介复制入口（UgcIntroductionComponent）
-        instance.descCopyView().zip(instance.descCopy()).forEach { p ->
-            val clazz = p.first ?: return@forEach
-            val method = p.second ?: return@forEach
-            clazz.replaceMethod(
-                method,
-                View::class.java,
-                ClickableSpan::class.java
-            ) { param ->
-                param.thisObject.getFirstFieldByExactTypeOrNull<SpannableStringBuilder>()?.let {
-                    val view = param.args[0] as View
-                    showCopyDialog(view.context, it, param)
-                } ?: (param.args[0] as? TextView)?.let { tv ->
-                    showCopyDialog(tv.context, tv.text, param)
-                }
-            }
+        if (commentCopyEnabled) {
+            // 「评论自由复制」：视频评论（comment3 菜单）+ 动态评论（kntr 菜单）
+            // 把菜单“复制”文案替换为“自由复制”，点击后弹自由复制窗口
+            installNativeCommentMenuHook()
         }
 
-        installAppCopyCapture()
-        installDetailLongPressFallback()
-        installVideoDescHooks()
-
-        hookDynamicDescHolders()
-        hookCommentCopies()
-        hookOperateClickCopy()
+        if (longPressCopyEnabled) {
+            // 「长按自由复制」：私信、视频标题、视频简介、动态文章
+            installPageIdCapture()
+            installAppCopyCapture()
+            installDetailLongPressFallback()
+            installVideoDescHooks()
+            hookDynamicDescHolders()
+        }
     }
 
     // ------------------------------------------------------------------ 各类控件的长按复制 hook
@@ -217,22 +203,8 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     capture(view, param.args.getOrNull(0) as? CharSequence)
                     installDescLongClick(view)
                 }
-                // 9.8.0 的简介控件在 setter 触发时尚未挂载/布局，真正的文字控件是之后才添加的子 View。
-                // 因此在挂载与每次布局时重新递归安装监听，覆盖后来加入的子 View。
-                clazz.hookAfterMethod("onAttachedToWindow") { param ->
-                    (param.thisObject as? View)?.let { installDescLongClick(it) }
-                }
-                clazz.hookAfterMethod(
-                    "onLayout",
-                    Boolean::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType
-                ) { param ->
-                    (param.thisObject as? View)?.let { installDescLongClick(it) }
-                }
-
+                // 9.8.0 的简介控件在 setter 触发时尚未挂载，真正的文字控件是之后才添加的子 View，
+                // 由 Activity 层长按兜底按坐标统一处理（见 installDetailLongPressFallback）。
                 val longClickHooker: Hooker = hooker@{ param ->
                     val view = param.thisObject as? View ?: return@hooker
                     val text = descFullText[view]?.takeIf { it.isNotEmpty() }
@@ -290,121 +262,6 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
     }
 
-    private fun hookCommentCopies() {
-        val commentCopyHook = fun(param: MethodHookParam, idName: String): Any? {
-            if (param.args[0] is FrameLayout) return param.invokeOriginalMethod()
-            val view = (param.args[0] as? View)
-                ?.findViewById<View>(getId(idName))
-                ?.takeIf {
-                    instance.commentSpanTextViewClass?.isInstance(it) == true ||
-                        instance.commentSpanEllipsisTextViewClass?.isInstance(it) == true
-                }
-            val text = view?.getFirstFieldByExactTypeOrNull<CharSequence>()
-            if (view != null && text != null) {
-                showCopyDialog(view.context, text, param)
-            } else {
-                Log.toast("找不到评论内容", true)
-            }
-            return true
-        }
-        instance.commentCopyClass?.replaceMethod("onLongClick", View::class.java) {
-            commentCopyHook(it, "message")
-        }
-        instance.commentCopyNewClass?.replaceMethod("onLongClick", View::class.java) {
-            commentCopyHook(it, "comment_message")
-        }
-
-        instance.comment3CopyClass?.let { c ->
-            instance.comment3Copy()?.let { m ->
-                val index = instance.comment3ViewIndex()
-                c.replaceAllMethods(m) { param ->
-                    val view = param.args[index] as View
-                    view.getFirstFieldByExactTypeOrNull<CharSequence>()?.let { text ->
-                        showCopyDialog(view.context, text, param)
-                    }
-                    true
-                }
-            }
-        }
-
-        // 9.8.0 的评论/动态评论存在多个渲染控件，逐个挂载以覆盖不同页面的评论
-        listOf(
-            "com.bilibili.app.comment3.ui.widget.RichTextView",
-            "com.bilibili.app.comment3.ui.nextwidget.NextExpandableTextView",
-            "com.bilibili.app.comment3.ui.nextwidget.NextExperiment3ExpandableTextView",
-            "com.bilibili.app.comment3.ui.widget.ExpandableTextView",
-            "com.bilibili.app.comm.comment2.widget.CommentExpandableTextView",
-            "com.bilibili.app.comment3.ui.widget.imagecardviewer.ui.widget.CardExpandableTextView"
-        ).forEach { className ->
-            val cls = className.findClassOrNull(mClassLoader) ?: return@forEach
-            cls.hookAfterMethod(
-                "setText", CharSequence::class.java, TextView.BufferType::class.java
-            ) { param ->
-                val view = param.thisObject as? View ?: return@hookAfterMethod
-                installLongClickDeep(view, { pressed ->
-                    (pressed as? TextView)?.text?.let { text ->
-                        showLongPressCopyDialog(pressed.context, text)
-                    }
-                    true
-                }, "评论")
-            }
-        }
-    }
-
-    /** 旧版分享面板的“复制”内容解析（保留旧版本兼容）。 */
-    private fun hookOperateClickCopy() {
-        val onClickName = instance.onOperateClick() ?: return
-        val contentStringName = instance.getContentString() ?: return
-        val hostClassName = instance.operateClickHostClass() ?: return
-        val hostClass = hostClassName.from(mClassLoader) ?: return
-        val hookMethod = hostClass.declaredMethods.find { it.name == onClickName } ?: return
-
-        fun parseContentText(json: String): String? = runCatchingOrNull { json.toJSONObject() }?.run {
-            optString("content").ifEmpty {
-                buildString {
-                    appendLine(optString("title").trim())
-                    appendLine(optString("text").trim())
-                    optJSONArray("modules")?.run {
-                        asSequence<JSONObject>().map {
-                            it.optString("title") + "：" + it.optString("detail")
-                        }.joinToString("\n").run { append(this) }
-                    }
-                }.run { removeSuffix("\n") }
-            }.ifEmpty { null }
-        }
-
-        hookMethod.hookBeforeMethod { param ->
-            // Repost guard: last arg == first arg
-            if (param.args.size >= 2 && param.args.last() != param.args.first()) {
-                return@hookBeforeMethod
-            }
-            val targetClass = param.thisObject.javaClass
-            val activity = (param.thisObject as? Activity)
-                ?: targetClass.declaredFields.find {
-                    Activity::class.java.isAssignableFrom(it.type)
-                }?.apply { isAccessible = true }?.get(param.thisObject) as? Activity
-                ?: return@hookBeforeMethod
-
-            val typedMsg = param.args.getOrNull(1)
-                ?: targetClass.declaredFields.find {
-                    runCatching { it.type.getMethod(contentStringName) }.isSuccess
-                }?.apply { isAccessible = true }?.get(param.thisObject)
-                ?: return@hookBeforeMethod
-
-            val json = typedMsg.callMethodOrNullAs<String>(contentStringName)
-                ?: return@hookBeforeMethod
-            val text = parseContentText(json) ?: return@hookBeforeMethod
-            showCopyDialog(activity, text, param)
-
-            (param.args.getOrNull(6)
-                ?: targetClass.declaredFields.find {
-                    PopupWindow::class.java.isAssignableFrom(it.type)
-                }?.apply { isAccessible = true }?.get(param.thisObject))
-                ?.callMethodOrNull("dismiss")
-            param.result = null
-        }
-    }
-
     private fun extractDescText(arg: Any?): CharSequence? {
         arg ?: return null
         runCatchingOrNull {
@@ -439,17 +296,19 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         pressDownAt = SystemClock.uptimeMillis()
                         pressDownX = event.rawX
                         pressDownY = event.rawY
+                        handledPressDownAt = 0L
+                        releaseDownAt = 0L
+                        releaseAt = 0L
+                        releaseActivity = null
                         val metrics = activity.resources.displayMetrics
                         pressSlopPx = LONG_PRESS_SLOP_DP * metrics.density
-                        // 不低于系统长按阈值：确保 App 原生“段落长按复制”先触发并写入剪贴板
+                        // 与系统长按阈值对齐，确保与 App 原生长按判定一致
                         pressThresholdMs = maxOf(
                             LONG_PRESS_MS,
                             ViewConfiguration.getLongPressTimeout().toLong() + 50L
                         )
                         pressFromGestureZone =
                             event.rawY > metrics.heightPixels - 90f * metrics.density
-                        // 记录按下前的剪贴板内容，用于判断长按后 App 全文复制写入的新文本
-                        clipboardBeforePress = readClipboardText(activity)
                     }
 
                     MotionEvent.ACTION_MOVE -> {
@@ -471,14 +330,10 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             return@hookBeforeMethod
                         }
                         if (downAt <= 0L) return@hookBeforeMethod
-                        val appCopied = consumeAppCopiedText(downAt)
-                        val longPressed = appCopied != null ||
-                            SystemClock.uptimeMillis() - downAt >= pressThresholdMs
-                        if (longPressed) {
+                        if (downAt == handledPressDownAt) return@hookBeforeMethod
+                        if (SystemClock.uptimeMillis() - downAt >= pressThresholdMs) {
                             runCatching {
-                                finishLongPress(
-                                    activity, event.rawX, event.rawY, downAt, appCopied
-                                )
+                                finishLongPress(activity, event.rawX, event.rawY, downAt)
                             }
                         }
                     }
@@ -492,13 +347,21 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         val downAt = pressDownAt
                         pressDownAt = 0L
                         if (downAt <= 0L) return@hookBeforeMethod
-                        // App 原生段落长按复制一旦已捕获，即使未到我们的阈值也按长按处理
-                        val appCopied = consumeAppCopiedText(downAt)
-                        val held = SystemClock.uptimeMillis() - downAt
-                        if (appCopied == null && held < pressThresholdMs) {
+                        // 记录本次抬手信息，供“抬手后才执行原生全文复制”的路径在复制前拦截
+                        releaseDownAt = downAt
+                        releaseX = event.rawX
+                        releaseY = event.rawY
+                        releaseAt = SystemClock.uptimeMillis()
+                        releaseActivity = java.lang.ref.WeakReference(activity)
+                        if (downAt == handledPressDownAt) {
+                            // 已在原生全文复制前拦截并弹出自由复制窗口：吞掉抬手事件，避免原生继续处理
+                            param.result = true
                             return@hookBeforeMethod
                         }
-                        if (finishLongPress(activity, event.rawX, event.rawY, downAt, appCopied)) {
+                        if (SystemClock.uptimeMillis() - downAt < pressThresholdMs) {
+                            return@hookBeforeMethod
+                        }
+                        if (finishLongPress(activity, event.rawX, event.rawY, downAt)) {
                             // 吞掉事件，避免 App 自己也弹一次菜单
                             param.result = true
                         }
@@ -519,15 +382,14 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         activity: Activity,
         x: Float,
         y: Float,
-        downAt: Long,
-        appCopied: String?
+        downAt: Long
     ): Boolean {
         val hits = runCatchingOrNull {
             viewsAtPoint(activity.window?.decorView, x, y)
         }.orEmpty()
         // 播放器/视频画面区域长按是"快进"等操作，不触发复制
         if (hits.any { isPlayerSurface(it) }) return false
-        return handleLongPress(activity, hits, x, y, downAt, appCopied)
+        return handleLongPress(activity, hits, x, y, downAt)
     }
 
     /**
@@ -540,10 +402,73 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         hits: List<View>,
         x: Float,
         y: Float,
-        downAt: Long,
-        appCopied: String?
+        downAt: Long
     ): Boolean {
-        // 1. 真实 TextView（视频简介、视频评论等）：直接取手指下最深处的文本
+        val pageName = activity.javaClass.name
+        val isVertex = pageName.contains("VertexActivity", true)
+
+        if (isVertex) {
+            // 本次长按已在原生全文复制前拦截并弹出窗口
+            if (downAt == handledPressDownAt) return true
+            val composeViews = hits.filter { it.javaClass.name.contains("AndroidComposeView", true) }
+                .ifEmpty { hits.filter { it.javaClass.name.contains("ComposeView", true) } }
+            val composeNodes = composeViews.map { cv -> cv to collectSemanticNodes(cv) }
+                .filter { it.second.isNotEmpty() }
+            val allNodes = composeNodes.flatMap { it.second }
+
+            // 评论详情页 / 动态评论区长按：完全交由 App 原生底部菜单处理。
+            // 菜单里的“复制”由 installNativeCommentMenuHook 替换为“自由复制”，
+            // 点击时直接从复制动作读取评论文字，长按阶段不再自行匹配评论。
+            val route = pageRoute.orEmpty()
+            val isCommentDetailPage = route.startsWith("bilibili://comment/") ||
+                allNodes.any { COMMENT_DETAIL_HEADER_REGEX.matches(it.text.trim()) }
+            if (isCommentDetailPage) {
+                Log.d("CopyHook: 评论详情页长按交由原生菜单处理 y=$y")
+                return false
+            }
+            val commentTopY = findCommentTopY(allNodes)
+            if (commentTopY != null && y >= commentTopY) {
+                Log.d("CopyHook: 动态评论区长按交由原生菜单处理 y=$y commentTopY=$commentTopY")
+                return false
+            }
+
+            if (composeNodes.isEmpty()) return false
+
+            // 动态正文区：真实 TextView（若有）优先
+            val viewText = findTextAtPoint(activity.window?.decorView, x, y)
+            if (!viewText.isNullOrEmpty()) {
+                val trimmed = viewText.toString().trim()
+                if (isMetaText(trimmed)) return false
+                if (trimmed.length >= 5) {
+                    showLongPressCopyDialog(activity, viewText)
+                    return true
+                }
+                return false
+            }
+
+            // 动态正文区：手指正下方是语义文本节点（作者名、标签等）：精确复制该元素
+            findSemanticTextAt(composeNodes, x, y)?.let { text ->
+                val trimmed = text.trim()
+                if (isMetaText(trimmed)) return false
+                if (trimmed.length >= 2) {
+                    showLongPressCopyDialog(activity, text)
+                    return true
+                }
+            }
+
+            // 动态正文：未命中 TextView/语义节点时返回 false 交还 App 处理；
+            // 若 App 因此触发原生全文复制，会由 J81.a 复制前拦截弹出自由复制窗口。
+            return false
+        }
+
+        // 视频评论区：长按评论由 App 原生底部菜单处理（菜单里的“复制”已替换为“自由复制”），
+        // 这里不再自动弹自由复制窗口，也不吞掉事件，避免与原生菜单重叠。
+        if (isCommentAreaHit(hits)) {
+            Log.d("CopyHook: 评论区命中评论控件，交由原生菜单处理 y=$y")
+            return false
+        }
+
+        // 非动态页（视频简介、视频评论等）：真实 TextView 直接取手指下最深处的文本
         val viewText = findTextAtPoint(activity.window?.decorView, x, y)
         if (!viewText.isNullOrEmpty()) {
             val trimmed = viewText.toString().trim()
@@ -556,196 +481,22 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             return false
         }
 
-        // 2. Compose 页面（动态/opus 详情、动态评论详情）
+        // 非动态页的 Compose 页面：命中语义文本节点则复制该元素
         val composeViews = hits.filter { it.javaClass.name.contains("AndroidComposeView", true) }
             .ifEmpty { hits.filter { it.javaClass.name.contains("ComposeView", true) } }
         if (composeViews.isEmpty()) return false
-
         val composeNodes = composeViews.map { cv -> cv to collectSemanticNodes(cv) }
             .filter { it.second.isNotEmpty() }
         if (composeNodes.isEmpty()) return false
-        val allNodes = composeNodes.flatMap { it.second }
-
-        // 2.1 手指正下方就是语义文本节点（作者名、标签等）：精确复制该元素
         findSemanticTextAt(composeNodes, x, y)?.let { text ->
             val trimmed = text.trim()
-            // 元数据/页签/按钮类节点不拦截，交还 App 处理，保持正常交互
             if (isMetaText(trimmed)) return false
             if (trimmed.length >= 2) {
                 showLongPressCopyDialog(activity, text)
                 return true
             }
         }
-
-        val pageName = activity.javaClass.name
-        val isVertex = pageName.contains("VertexActivity", true)
-        if (!isVertex) return false
-
-        // B 站自身全文复制已写入剪贴板：这份文本就是手指下内容的准确文本，
-        // 优先直接弹窗，不再按评论区/正文区推断（避免边界异常时误取评论区候选）。
-        val nativeCopy = appCopied?.takeIf { isNativeCopyText(it) }
-        if (!nativeCopy.isNullOrBlank()) {
-            Log.d("CopyHook: 使用全文复制文本 len=${nativeCopy.length}")
-            showLongPressCopyDialog(activity, nativeCopy)
-            return true
-        }
-
-        // 评论详情页：路由是 bilibili://comment/...，或页面头部有“评论详情 / 相关回复共N条”。
-        // 动态/opus 详情页（含评论区未滚动出来的情况）没有这些头部，一律按动态页处理，
-        // 避免路由缺失时把整页误判成评论区而复制到评论文字。
-        val route = DynamicTextCapture.route.orEmpty()
-        val isCommentDetailPage = route.startsWith("bilibili://comment/") ||
-            allNodes.any { COMMENT_DETAIL_HEADER_REGEX.matches(it.text.trim()) }
-        if (isCommentDetailPage) {
-            return resolveCommentCopy(activity, allNodes, y, null)
-        }
-
-        // 动态页关键：用“评论区起始位置”把页面切成上下两个区域，
-        // 动态正文区只解析动态正文，绝不回落到评论区候选。
-        val commentTopY = findCommentTopY(allNodes)
-        val inCommentArea = commentTopY != null && y >= commentTopY
-        Log.d(
-            "CopyHook: 动态页长按 y=$y commentTopY=$commentTopY inComment=$inCommentArea " +
-                "route=${DynamicTextCapture.route} nativeLen=${appCopied?.length ?: 0}"
-        )
-        return if (inCommentArea) {
-            resolveCommentCopy(activity, allNodes, y, commentTopY)
-        } else {
-            copyOpusDynamicText(activity, downAt)
-        }
-    }
-
-    /**
-     * 动态正文区域：正文识别方式为 B 站自身“全文复制”写入剪贴板的文本。
-     *
-     * 能走到这里说明长按过程中尚未捕获到复制文本（例如复制在抬手后才执行）：
-     * 不消费事件，让 App 正常执行全文复制，稍后读取本次按下后新写入剪贴板的文本再弹窗。
-     */
-    private fun copyOpusDynamicText(activity: Activity, downAt: Long): Boolean {
-        scheduleNativeCopyDialog(activity, downAt)
         return false
-    }
-
-    private fun isNativeCopyText(text: String?): Boolean {
-        val value = text?.trim().orEmpty()
-        if (value.length < 2) return false
-        return !isMetaText(value)
-    }
-
-    /** 抬手后延迟检查：读取长按期间 App 全文复制写入剪贴板的新文本并弹窗。 */
-    private fun scheduleNativeCopyDialog(activity: Activity, downAt: Long) {
-        val before = clipboardBeforePress
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            val captured = consumeAppCopiedText(downAt)?.takeIf { isNativeCopyText(it) }
-            val current = readClipboardText(activity)
-            // 只有按下前成功读到剪贴板时才用“内容变化”判断，避免把旧剪贴板当成新复制
-            val freshClip = if (before != null) {
-                current?.takeIf {
-                    it.isNotBlank() && it != before && isNativeCopyText(it)
-                }
-            } else {
-                null
-            }
-            val text = captured ?: freshClip
-            if (!text.isNullOrBlank()) {
-                runCatching { showLongPressCopyDialog(activity, text) }
-            } else {
-                Log.d("CopyHook: 动态长按后未捕获到全文复制文本")
-            }
-        }, 220L)
-    }
-
-    private fun readClipboardText(context: Context): String? = runCatchingOrNull {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = manager?.primaryClip
-        if (clip == null || clip.itemCount <= 0) return@runCatchingOrNull null
-        clip.getItemAt(0)?.coerceToText(context)?.toString()
-    }?.takeIf { it.isNotBlank() }
-
-    /**
-     * 评论区：按“作者名位置 + 评论数据源”匹配手指下的评论，
-     * 优先使用网页版预抓的评论（作者名 <-> 评论正文一一对应）。
-     */
-    private fun resolveCommentCopy(
-        activity: Activity,
-        nodes: List<SemanticNode>,
-        y: Float,
-        commentTopY: Float?
-    ): Boolean {
-        val nearby = nodes.filter { node ->
-            node.isValid &&
-                Math.abs(node.centerY - y) <= 800f &&
-                (commentTopY == null || node.bottom >= commentTopY - 40f)
-        }
-        val opusId = currentOpusId()
-        val webPairs = opusId?.let { OpusWebFetcher.getCachedComments(it) }.orEmpty()
-
-        // 已捕获的动态正文：评论区兜底候选必须排除，避免"复制评论却拿到动态正文"的反向串扰
-        val bodyText = lastNativeCopyText
-        fun isBody(text: String): Boolean {
-            val b = bodyText?.takeIf { it.length >= 6 } ?: return false
-            return text == b || text.contains(b) || (text.length >= 6 && b.contains(text))
-        }
-
-        if (webPairs.isNotEmpty()) {
-            // 评论作者名在正文上方，取按压点上方最近的一个作者名匹配
-            val matched = webPairs.asSequence()
-                .filter { it.first.length >= 2 }
-                .mapNotNull { pair ->
-                    val uname = pair.first
-                    val node = nearby
-                        .filter {
-                            val t = it.text.trim()
-                            t.length >= 2 && !isMetaText(t) &&
-                                it.centerY <= y + 30f &&
-                                (t.contains(uname) || uname.contains(t))
-                        }
-                        .maxByOrNull { it.centerY }
-                    if (node == null) null else pair to (y - node.centerY)
-                }
-                .filter { it.second in 0f..700f }
-                .minByOrNull { it.second }
-                ?.first
-            if (matched != null) {
-                showLongPressCopyDialog(activity, matched.second)
-                return true
-            }
-            val messages = webPairs.map { it.second }
-                .filter { looksLikeCommentText(it) && !isBody(it) }
-                .distinct()
-            if (messages.isNotEmpty()) {
-                showCandidatesOrSingle(activity, messages)
-                return true
-            }
-        }
-
-        val rendered = ComposeTextCapture.fresh()
-            .filter { looksLikeCommentText(it) && !isBody(it) }
-            .take(12)
-        if (rendered.isNotEmpty()) {
-            showCandidatesOrSingle(activity, rendered)
-            return true
-        }
-
-        val nearbyTexts = nearby.map { it.text }
-            .filter { looksLikeCommentText(it) && !isBody(it) }
-            .distinct()
-            .take(12)
-        if (nearbyTexts.isNotEmpty()) {
-            showCandidatesOrSingle(activity, nearbyTexts)
-            return true
-        }
-        return false
-    }
-
-    private fun showCandidatesOrSingle(context: Context, candidates: List<String>) {
-        val list = candidates.filter { it.isNotBlank() }.distinct().take(8)
-        if (list.isEmpty()) return
-        if (list.size == 1) {
-            showLongPressCopyDialog(context, list[0], force = true)
-        } else {
-            showComposeCandidatesDialog(context, list)
-        }
     }
 
     /**
@@ -1023,6 +774,26 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return null
     }
 
+    /** 命中的视图链是否属于评论区（评论正文控件/评论容器），用于交还原生评论菜单。 */
+    private fun isCommentAreaHit(hits: List<View>): Boolean {
+        for (v in hits) {
+            val name = v.javaClass.name
+            if (name.contains("comment3", ignoreCase = true) ||
+                name.contains("comment2", ignoreCase = true)
+            ) {
+                return true
+            }
+            val id = v.id
+            if (id != View.NO_ID) {
+                val idName = runCatchingOrNull {
+                    v.resources.getResourceEntryName(id)
+                }.orEmpty()
+                if (idName.contains("comment", ignoreCase = true)) return true
+            }
+        }
+        return false
+    }
+
     // ------------------------------------------------------------------ 文本类型判断
 
     private fun isMetaText(text: String): Boolean {
@@ -1039,28 +810,16 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return false
     }
 
-    /** 评论候选：评论可能很短（4 字以上），但不能是日期/元数据。 */
-    private fun looksLikeCommentText(text: String): Boolean {
-        val s = text.trim()
-        if (s.length < 4) return false
-        if (isMetaText(s)) return false
-        if (DATE_TIME_REGEX.containsMatchIn(s) || DATE_ONLY_REGEX.containsMatchIn(s)) return false
-        val cjk = s.count { it.code in 0x4E00..0x9FFF }
-        if (cjk < 2) return false
-        if (s.startsWith("@")) return false
-        if (s.all { it.isDigit() || it in " .:/-" }) return false
-        return true
-    }
-
     // ------------------------------------------------------------------ 文本捕获探针
 
     /**
-     * 捕获 B 站自身长按“全文复制”写入剪贴板的文本。
+     * 动态文章正文长按：在 App 原生“全文复制”写入剪贴板前拦截。
      *
-     * 9.8.0 的 opus 详情页长按正文会触发 App 自带的复制逻辑，最终把全文写入剪贴板：
-     *  - kntr 剪贴板封装 `J81/a.a(String)`（写入系统剪贴板）与 `J81/a.c(String)`（返回 ClipEntry）；
-     *  - 部分路径直接走 `android.content.ClipboardManager.setPrimaryClip`。
-     * 同时拦截这两层，确保无论 App 走哪条复制路径都能拿到它实际复制的文本。
+     * 9.8.0 的 opus 详情页长按正文会触发 App 自带的全文复制，最终经 kntr 剪贴板封装
+     * `J81/a.a(String)` 写入剪贴板。这里在它执行前拿到文本：
+     *  - 若本次复制来自动态文章正文区的长按（VertexActivity、非评论详情页、非评论区），
+     *    直接弹出自由复制窗口并跳过原生复制（不写剪贴板、不弹“已复制”），返回 true；
+     *  - 其它场景返回 false，不做处理（交还原生复制）。
      */
     private fun installAppCopyCapture() {
         runCatching {
@@ -1070,67 +829,91 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             } else {
                 cls.hookBeforeMethod("a", String::class.java) { param ->
                     if (!targetPageActive) return@hookBeforeMethod
-                    recordNativeCopied(param.args.getOrNull(0) as? String)
-                }
-                runCatching {
-                    cls.hookBeforeMethod("c", String::class.java) { param ->
-                        if (!targetPageActive) return@hookBeforeMethod
-                        recordNativeCopied(param.args.getOrNull(0) as? String)
+                    val text = (param.args.getOrNull(0) as? String)?.trim().orEmpty()
+                    if (text.length < 2) return@hookBeforeMethod
+                    if (interceptNativeArticleCopy(text)) {
+                        // 跳过原生全文复制（不写剪贴板）
+                        param.result = null
                     }
                 }
                 Log.d("CopyHook: 已安装 J81.a 长按复制捕获")
             }
         }.onFailure { Log.e("CopyHook: J81.a 复制捕获安装失败 $it") }
 
-        // 系统剪贴板写入：覆盖 App 自身全文复制/段落复制的所有最终路径
+        // 动态正文长按协程在 J81/c.a(String) 之后会紧接着调用 G51.d.a(Toaster, String) 弹原生“复制成功”提示。
+        // J81.a.a 被拦截跳过剪贴板写入后，该提示仍会弹出，这里把紧随其后的那一次提示一并吞掉。
         runCatching {
-            val hooker: Hooker = hooker@{ param ->
-                if (!targetPageActive) return@hooker
-                val clip = param.args.getOrNull(0) as? ClipData ?: return@hooker
-                val text = runCatchingOrNull {
-                    clip.getItemAt(0)?.text?.toString()
-                }?.takeIf { it.isNotBlank() } ?: runCatchingOrNull {
-                    clip.getItemAt(0)?.coerceToText(currentContext)?.toString()
+            val helper = "G51.d".findClassOrNull(mClassLoader)
+            val toasterCls = "kntr.common.trio.toast.Toaster".findClassOrNull(mClassLoader)
+            if (helper == null || toasterCls == null) {
+                Log.d("CopyHook: 未找到原生复制提示工具类 G51.d")
+            } else {
+                helper.hookBeforeMethod("a", toasterCls, String::class.java) { param ->
+                    val until = suppressCopyToastUntil
+                    if (until <= 0L) return@hookBeforeMethod
+                    suppressCopyToastUntil = 0L
+                    if (SystemClock.uptimeMillis() > until) return@hookBeforeMethod
+                    param.result = null
+                    Log.d("CopyHook: 已拦截原生复制成功提示")
                 }
-                recordNativeCopied(text)
+                Log.d("CopyHook: 已安装原生复制提示拦截")
             }
-            ClipboardManager::class.java.hookBeforeMethod(
-                "setPrimaryClip", ClipData::class.java, hooker = hooker
-            )
-            runCatching {
-                ClipboardManager::class.java.hookBeforeMethod(
-                    "setPrimaryClipNoPreview", ClipData::class.java, hooker = hooker
-                )
-            }
-            Log.d("CopyHook: 已安装系统剪贴板写入捕获")
-        }.onFailure { Log.e("CopyHook: 剪贴板写入捕获安装失败 $it") }
-    }
-
-    private fun recordNativeCopied(text: String?) {
-        val value = text?.trim().orEmpty()
-        if (value.length < 2) return
-        appCopiedText = value
-        appCopiedAt = SystemClock.uptimeMillis()
-        lastNativeCopyText = value
-        Log.d(
-            "CopyHook: 捕获全文复制文本 len=${value.length} " +
-                "preview=${value.take(40).replace("\n", "\\n")}"
-        )
-    }
-
-    private fun consumeAppCopiedText(downAt: Long): String? {
-        val at = appCopiedAt
-        if (at <= 0L || at < downAt) return null
-        if (SystemClock.uptimeMillis() - at > 2500L) return null
-        val text = appCopiedText?.takeIf { it.isNotBlank() } ?: return null
-        appCopiedText = null
-        appCopiedAt = 0L
-        return text
+        }.onFailure { Log.e("CopyHook: 原生复制提示拦截安装失败 $it") }
     }
 
     /**
-     * 捕获 Compose 动态详情页（VertexActivity）Intent 里的 ID。
-     * 有了动态 id / opus id，就能在 JSON 里精确匹配当前这一条动态，避免同名作者/缓存串内容。
+     * 判断本次 `J81.a.a(text)` 是否来自动态文章正文区长按：是则直接弹自由复制窗口并返回 true。
+     */
+    private fun interceptNativeArticleCopy(text: String): Boolean {
+        if (isMetaText(text)) return false
+        val now = SystemClock.uptimeMillis()
+        val pressing = pressDownAt > 0L
+        val downAt = if (pressing) {
+            pressDownAt
+        } else {
+            if (releaseDownAt <= 0L || now - releaseAt > 800L) return false
+            releaseDownAt
+        }
+        val activity = if (pressing) {
+            CurrentActivity.activity
+        } else {
+            releaseActivity?.get()
+        } ?: return false
+        if (!activity.javaClass.name.contains("VertexActivity", true)) return false
+        if (pageRoute.orEmpty().startsWith("bilibili://comment/")) return false
+        if (downAt == handledPressDownAt) {
+            suppressCopyToastUntil = now + 500L
+            return true
+        }
+
+        val x = if (pressing) pressDownX else releaseX
+        val y = if (pressing) pressDownY else releaseY
+        val hits = runCatchingOrNull {
+            viewsAtPoint(activity.window?.decorView, x, y)
+        }.orEmpty()
+        val composeViews = hits.filter { it.javaClass.name.contains("AndroidComposeView", true) }
+            .ifEmpty { hits.filter { it.javaClass.name.contains("ComposeView", true) } }
+        val allNodes = composeViews.map { cv -> cv to collectSemanticNodes(cv) }
+            .filter { it.second.isNotEmpty() }
+            .flatMap { it.second }
+        if (allNodes.any { COMMENT_DETAIL_HEADER_REGEX.matches(it.text.trim()) }) return false
+        val commentTopY = findCommentTopY(allNodes)
+        if (commentTopY != null && y >= commentTopY) return false
+
+        handledPressDownAt = downAt
+        suppressCopyToastUntil = now + 500L
+        Log.d(
+            "CopyHook: 在原生全文复制前拦截动态正文 len=${text.length} " +
+                "preview=${text.take(40).replace("\n", "\\n")}"
+        )
+        showLongPressCopyDialog(activity, text)
+        return true
+    }
+
+    /**
+     * 记录 Compose 动态详情页（VertexActivity）的路由。
+     * 路由用于区分动态页（bilibili://opus/...）与评论详情页（bilibili://comment/...）：
+     * 评论详情页与动态评论区长按直接交给 App 原生菜单处理。
      */
     private fun installPageIdCapture() {
         val activityClass = "kntr.common.compose.launcher.VertexActivity"
@@ -1142,22 +925,17 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val reader = { intent: Any? ->
             if (intent != null) {
                 runCatching {
-                    // 新页面：递增页面代次并清空旧页面所有文本捕获，避免串页
-                    DynamicTextCapture.newPageSession()
-
+                    // 新页面：清空旧页面路由，避免串页
+                    pageRoute = null
                     val extras = intent.callMethodAs<Any?>("getExtras")
                     val keys = runCatchingOrNull {
                         extras?.callMethodAs<Set<String>>("keySet")
                     }.orEmpty()
-
-                    // 先解析路由并把它里面的 opus id 排在页面 ID 列表首位，
-                    // 保证 currentOpusId() 优先拿到真正的动态 id。
-                    val routeKeys = keys.filter { key ->
-                        key == "blrouter.pureurl" || key.lowercase().let {
-                            it.contains("pureurl") || it.contains("route")
-                        }
-                    }
-                    for (key in routeKeys) {
+                    for (key in keys) {
+                        val lower = key.lowercase()
+                        if (key != "blrouter.pureurl" &&
+                            !lower.contains("pureurl") && !lower.contains("route")
+                        ) continue
                         val value = runCatchingOrNull {
                             extras?.callMethodAs<Any?>("get", key)
                         }?.toString()
@@ -1165,43 +943,8 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         if (key == "blrouter.pureurl" ||
                             value.startsWith("bilibili://") || value.startsWith("brouter://")
                         ) {
-                            DynamicTextCapture.storeRoute(value)
+                            pageRoute = value.trim()
                         }
-                        Regex("opus/(?:cmp/)?detail/(\\d{6,})")
-                            .find(value)?.groupValues?.get(1)
-                            ?.let { DynamicTextCapture.storePageId(it) }
-                    }
-
-                    for (key in keys) {
-                        if (key in routeKeys) continue
-                        val lowerKey = key.lowercase()
-                        val value = runCatchingOrNull {
-                            extras?.callMethodAs<Any?>("get", key)
-                        }?.toString() ?: continue
-                        if (value.isEmpty()) continue
-                        val isIdKey = lowerKey.contains("id")
-                        val isUrlKey = lowerKey.contains("url") || lowerKey.contains("uri")
-                        // 只采集页面内容相关 ID，排除作者/用户/房间/评论/视频等无关 ID，
-                        // 避免 Moss/JSON 按 ID 匹配时串到评论或其它动态。
-                        if (isIdKey && NON_CONTENT_ID_KEYWORDS.none { lowerKey.contains(it) }) {
-                            DynamicTextCapture.storePageId(value)
-                        } else if (isIdKey || isUrlKey) {
-                            Regex("(\\d{10,})").findAll(value).forEach {
-                                DynamicTextCapture.storePageId(it.groupValues[1])
-                            }
-                        }
-                    }
-                    val data = intent.callMethodAs<Any?>("getData")?.toString()
-                    if (!data.isNullOrEmpty() &&
-                        !DynamicTextCapture.route.orEmpty().startsWith("bilibili://comment/")
-                    ) {
-                        Regex("(\\d{10,})").findAll(data).forEach {
-                            DynamicTextCapture.storePageId(it.groupValues[1])
-                        }
-                    }
-                    // opus 详情页：拿到 id 后立刻在后台预抓正文，长按时直接命中缓存
-                    if (DynamicTextCapture.route.orEmpty().startsWith("bilibili://opus/")) {
-                        currentOpusId()?.let { OpusWebFetcher.prefetch(currentContext, it) }
                     }
                 }.onFailure { Log.e("CopyHook: 读取 Intent 失败 $it") }
             }
@@ -1210,141 +953,206 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             activityClass.hookAfterMethod("onCreate", android.os.Bundle::class.java) { param ->
                 reader(runCatchingOrNull { param.thisObject?.callMethodAs<Any?>("getIntent") })
             }
-            activityClass.hookAfterMethod(
-                "onNewIntent", android.content.Intent::class.java
-            ) { param ->
-                reader(param.args[0])
-            }
-            // 回到前台（例如从视频页/评论页返回）：新代次并清空捕获，丢弃其它页面的数据。
-            // 只对 VertexActivity 开启文本捕获；视频详情页走 TextView 命中，不需要捕获。
-            runCatching {
-                Activity::class.java.hookAfterMethod("onResume") { param ->
-                    val target = param.thisObject as? Activity ?: return@hookAfterMethod
-                    val targetName = target.javaClass.name
-                    captureEnabled = targetName.contains("VertexActivity", true)
-                    targetPageActive = TARGET_PAGE_KEYWORDS.any {
-                        targetName.contains(it, true)
-                    }
-                    if (targetName.contains("VertexActivity", true)) {
-                        DynamicTextCapture.newPageSession(clearIds = false)
-                    }
+            Activity::class.java.hookAfterMethod("onResume") { param ->
+                val target = param.thisObject as? Activity ?: return@hookAfterMethod
+                val targetName = target.javaClass.name
+                targetPageActive = TARGET_PAGE_KEYWORDS.any {
+                    targetName.contains(it, true)
                 }
-            }.onFailure { Log.e("CopyHook: onResume 钩子失败 $it") }
+            }
         }.onFailure { Log.e("CopyHook: 安装失败 $it") }
     }
 
-    /** 当前 opus 详情页的 opus id（路由优先，兼容 /opus/detail/ 与 /opus/cmp/detail/）。 */
-    private fun currentOpusId(): String? {
-        val route = DynamicTextCapture.route
-        if (!route.isNullOrEmpty()) {
-            // 明确是其它路由（如评论详情 bilibili://comment/...）时不能用页面 id 兜底
-            if (!route.startsWith("bilibili://opus/")) return null
-            Regex("opus/(?:cmp/)?detail/(\\d{6,})").find(route)
-                ?.groupValues?.get(1)?.let { return it }
-        }
-        // 路由未取到（Intent 没有 blrouter.pureurl）时退回 Intent 里的页面 id
-        return DynamicTextCapture.pageIdSnapshot().firstOrNull { it.length >= 10 }
-    }
-
     /**
-     * 安装 Compose 文本捕获：`AnnotatedString` 构造 / Builder 构建时记录文本。
-     * 动态详情等页面的正文/评论没有进入语义树，但渲染时一定经过 AnnotatedString，
-     * 用于日期匹配和候选兜底。
+     * 评论长按菜单（原生底部工作表）：“复制”文案改为“自由复制”，点击后弹自由复制窗口。
+     *
+     * 9.8.0 评论区有两套菜单实现需要兼容：
+     *  - comment3 旧版（视频评论区）：View 版由适配器 `vl.e` 绑定 `CommentItem$MenuItem`、
+     *      `vl.h` 展示，点击经 `holder.U.invoke(Action)`；
+     *  - kntr 新版 Compose 评论模块（`kntr.common.comment.*`，动态/图文评论页 VertexActivity 使用）：
+     *      菜单行由 `kntr.common.comment.page.ui.O0.c/d` 渲染（参数 1 为已解析的标题字符串），
+     *      点击“复制”经 `O0` 里的 `S0` 协程关闭工作表后回调 `kntr.common.comment.page.ui.x0.invoke(String)`，
+     *      参数 0 就是该条评论的正文，随后 `x0` 调 `J81.a.a(String)` 写剪贴板并弹 toast。
+     *
+     * 这里统一处理：
+     *  1. 把 COPY 项文案替换为“自由复制”；
+     *  2. 拦截复制动作，读取评论正文弹出自由复制弹窗并跳过原生复制与 toast。
      */
-    private fun installComposeTextCapture() {
-        if (composeTextCaptureInstalled) return
-        val cls = "androidx.compose.ui.text.AnnotatedString"
-            .findClassOrNull(mClassLoader) ?: run {
-            Log.d("CopyHook: AnnotatedString 未加载，稍后重试")
-            return
-        }
-        composeTextCaptureInstalled = true
+    private fun installNativeCommentMenuHook() {
+        // 1) comment3 View 版菜单：适配器 vl.e 绑定 COPY 项时替换 TextView 文案
         runCatching {
-            cls.hookAfterAllConstructors { param ->
-                if (!captureEnabled) return@hookAfterAllConstructors
-                val text = runCatchingOrNull {
-                    param.thisObject?.callMethodAs<String?>("getText")
-                }
-                if (!text.isNullOrEmpty()) ComposeTextCapture.store(text)
-            }
-            val builderClass = "androidx.compose.ui.text.AnnotatedString\$Builder"
-                .findClassOrNull(mClassLoader)
-            if (builderClass != null) {
-                for (method in builderClass.declaredMethods) {
-                    if (method.name == "append" && method.parameterTypes.size == 1) {
-                        val paramType = method.parameterTypes[0]
-                        if (paramType != String::class.java &&
-                            !CharSequence::class.java.isAssignableFrom(paramType)
-                        ) {
-                            continue
-                        }
-                        runCatching {
-                            method.hookAfterMethod { param ->
-                                if (!captureEnabled) return@hookAfterMethod
-                                val value = param.args.firstOrNull()?.toString()
-                                if (!value.isNullOrEmpty() && value.any { it.code > 0x2E80 }) {
-                                    ComposeTextCapture.store(value)
-                                }
+            val adapterClass = "vl.e".findClassOrNull(mClassLoader)
+            if (adapterClass == null) {
+                Log.d("CopyHook: 评论长按菜单适配器 vl.e 未找到")
+            } else {
+                adapterClass.hookAfterAllMethods("onBindViewHolder") { param ->
+                    val position = param.args.getOrNull(1) as? Int
+                        ?: return@hookAfterAllMethods
+                    val holder = param.args.getOrNull(0) ?: return@hookAfterAllMethods
+                    val items = param.thisObject?.getObjectFieldOrNull("a") as? List<*>
+                        ?: return@hookAfterAllMethods
+                    val item = items.getOrNull(position) ?: return@hookAfterAllMethods
+                    val action = item.getObjectFieldOrNull("a") as? Enum<*>
+                        ?: return@hookAfterAllMethods
+                    if (action.name != "COPY") return@hookAfterAllMethods
+                    val label = holder.getObjectFieldOrNull("b") as? TextView
+                        ?: return@hookAfterAllMethods
+                    if (label.text?.toString() != "自由复制") {
+                        label.text = "自由复制"
+                        label.contentDescription?.toString()?.let { desc ->
+                            if (desc.contains("复制")) {
+                                label.contentDescription = desc.replace("复制", "自由复制")
                             }
                         }
-                    } else if (method.name == "build" && method.parameterTypes.isEmpty()) {
-                        runCatching {
-                            method.hookAfterMethod { param ->
-                                if (!captureEnabled) return@hookAfterMethod
-                                val text = runCatchingOrNull {
-                                    param.result?.callMethodAs<String?>("getText")
-                                }
-                                if (!text.isNullOrEmpty()) ComposeTextCapture.store(text)
-                            }
-                        }
+                        Log.d("CopyHook: 评论长按菜单复制按钮文案已替换为自由复制")
                     }
                 }
+                Log.d("CopyHook: 已安装评论长按菜单文案替换(View)")
             }
-            Log.d("CopyHook: 已安装 Compose 文本捕获")
-        }.onFailure { Log.e("CopyHook: Compose 文本捕获安装失败 $it") }
+        }.onFailure { Log.e("CopyHook: 评论长按菜单文案替换安装失败 $it") }
+
+        // 记录 View 版评论菜单弹层实例，拦截 COPY 后可主动关闭菜单
+        runCatching {
+            "vl.h".findClassOrNull(mClassLoader)?.hookAllConstructors(object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    lastCommentMenuLayer = java.lang.ref.WeakReference(param.thisObject)
+                    lastCommentMenuLayerAt = SystemClock.uptimeMillis()
+                }
+            })
+        }.onFailure { Log.e("CopyHook: 评论菜单弹层捕获安装失败 $it") }
+
+        // 2) comment3 View 版菜单动作处理 U.invoke(Action)：字段 h 为复制按钮对应的评论正文
+        runCatching {
+            val handlerClass = "com.bilibili.app.comment3.ui.holder.U"
+                .findClassOrNull(mClassLoader)
+            if (handlerClass == null) {
+                Log.d("CopyHook: 评论长按菜单动作处理类 U 未找到")
+            } else {
+                handlerClass.hookBeforeAllMethods("invoke") { param ->
+                    val action = param.args.getOrNull(0) as? Enum<*>
+                        ?: return@hookBeforeAllMethods
+                    if (action.name != "COPY") return@hookBeforeAllMethods
+                    val handler = param.thisObject ?: return@hookBeforeAllMethods
+                    val text = extractCommentCopyText(handler).orEmpty()
+                    if (text.isEmpty()) {
+                        Log.d("CopyHook: 评论菜单复制动作文字为空，交还原生处理")
+                        return@hookBeforeAllMethods
+                    }
+                    Log.d(
+                        "CopyHook: 从评论菜单复制按钮获取评论 len=${text.length} " +
+                            "preview=${text.take(40).replace("\n", "\\n")}"
+                    )
+                    showCommentFreeCopy(text)
+                    dismissCommentMenuLayer()
+                    param.result = Unit
+                }
+                Log.d("CopyHook: 已安装评论菜单复制按钮捕获")
+            }
+        }.onFailure { Log.e("CopyHook: 评论菜单复制按钮捕获安装失败 $it") }
+
+        // 3) kntr 新版 Compose 评论菜单（动态/图文评论页实际使用的实现）：
+        //    - `kntr.common.comment.page.ui.O0` 的 `c`/`d` 负责渲染菜单项行，第 2 个参数是
+        //      已解析好的标题字符串（`O0$b` 里由 `stringResource(...)` 得到），这里直接把
+        //      “复制/Copy”改成“自由复制”，改的是方法实参，渲染结果必然是“自由复制”。
+        //    - 点击复制：`O0` 内 `S0` 协程先关闭底部工作表，再回调 `x0.invoke(overlay.h)`，
+        //      其中 `overlay.h` 就是当前这条评论的正文；拦截 `x0.invoke` 即可拿到评论文字并
+        //      弹出自由复制窗口，同时跳过原生写剪贴板与“已复制”toast。
+        runCatching {
+            val menuClass = "kntr.common.comment.page.ui.O0".findClassOrNull(mClassLoader)
+            if (menuClass == null) {
+                Log.d("CopyHook: kntr 评论菜单 O0 未找到")
+            } else {
+                val titleMethods = menuClass.declaredMethods.filter { m ->
+                    (m.name == "c" || m.name == "d") &&
+                        m.parameterTypes.size >= 2 &&
+                        m.parameterTypes[1] == String::class.java
+                }
+                titleMethods.forEach { method ->
+                    method.hookBeforeMethod { param ->
+                        val title = param.args.getOrNull(1) as? String
+                            ?: return@hookBeforeMethod
+                        if (title != "复制" && title != "Copy") return@hookBeforeMethod
+                        param.args[1] = "自由复制"
+                        Log.d("CopyHook: kntr 评论菜单复制按钮文案已替换为自由复制")
+                    }
+                }
+                Log.d("CopyHook: 已安装 kntr 评论菜单文案替换 count=${titleMethods.size}")
+            }
+        }.onFailure { Log.e("CopyHook: kntr 评论菜单文案替换安装失败 $it") }
+
+        runCatching {
+            val copyCallbackClass = "kntr.common.comment.page.ui.x0".findClassOrNull(mClassLoader)
+            if (copyCallbackClass == null) {
+                Log.d("CopyHook: kntr 评论菜单复制回调 x0 未找到")
+            } else {
+                copyCallbackClass.hookBeforeAllMethods("invoke") { param ->
+                    val text = (param.args.getOrNull(0) as? String)?.trim().orEmpty()
+                    if (text.isEmpty()) return@hookBeforeAllMethods
+                    Log.d(
+                        "CopyHook: 从 kntr 评论菜单复制回调获取评论 len=${text.length} " +
+                            "preview=${text.take(40).replace("\n", "\\n")}"
+                    )
+                    showCommentFreeCopy(text)
+                    param.result = Unit
+                }
+                Log.d("CopyHook: 已安装 kntr 评论菜单复制回调捕获")
+            }
+        }.onFailure { Log.e("CopyHook: kntr 评论菜单复制回调捕获安装失败 $it") }
+    }
+
+    /** 从菜单动作处理对象（U）或其绑定的 CommentItem 读取复制文字。 */
+    private fun extractCommentCopyText(handler: Any?): String? {
+        if (handler == null) return null
+        handler.getObjectFieldOrNullAs<String>("h")?.trim()
+            ?.takeIf { it.isNotEmpty() }?.let { return it }
+        // 兜底：从绑定的 CommentItem 正文读取
+        val item = handler.getObjectFieldOrNull("b") ?: return null
+        runCatchingOrNull {
+            item.callMethodOrNull("f")?.getObjectFieldOrNull("a") as? String
+        }?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        runCatchingOrNull {
+            item.getObjectFieldOrNull("s") as? String
+        }?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return null
+    }
+
+    /** 弹出评论自由复制窗口（带短暂去重，避免多个 hook 同时触发）。 */
+    private fun showCommentFreeCopy(text: String) {
+        val value = text.trim()
+        if (value.isEmpty()) return
+        val now = SystemClock.uptimeMillis()
+        if (value == lastCommentCopyDialogText && now - lastCommentCopyDialogAt < 800L) {
+            Log.d("CopyHook: 忽略重复评论自由复制弹窗")
+            return
+        }
+        lastCommentCopyDialogText = value
+        lastCommentCopyDialogAt = now
+        val dialogContext = CurrentActivity.activity ?: currentContext
+        runCatching { showFreeCopyDialog(dialogContext, value) }
+            .onFailure { Log.e("CopyHook: 评论自由复制弹窗失败 $it") }
+    }
+
+    /** 主动关闭最近展示的 View 版评论菜单弹层（vl.h.q() 会分发关闭事件）。 */
+    private fun dismissCommentMenuLayer() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastCommentMenuLayerAt > 3000L) return
+        val layer = lastCommentMenuLayer?.get() ?: return
+        runCatchingOrNull { layer.callMethodOrNull("q") }
     }
 
     // ------------------------------------------------------------------ 弹窗
 
-    /** 列出最近渲染的 Compose 文本，供用户选择要复制的内容。 */
-    private fun showComposeCandidatesDialog(context: Context, candidates: List<String>) {
-        if (System.currentTimeMillis() - lastAnyCopyDialogAt < 400L) {
-            Log.d("CopyHook: 跳过重复候选弹窗(400ms 内已有窗口)")
-            return
-        }
-        lastAnyCopyDialogAt = System.currentTimeMillis()
-        val appDialogTheme = getResId("AppTheme.Dialog.Alert", "style")
-        val items = candidates.take(8).map { text ->
-            text.replace("\n", " ").take(40)
-        }.toTypedArray()
-        AlertDialog.Builder(context, appDialogTheme)
-            .setTitle("选择要复制的内容")
-            .setItems(items) { _, which ->
-                candidates.getOrNull(which)?.let {
-                    showLongPressCopyDialog(context, it, force = true)
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun showLongPressCopyDialog(
-        context: Context,
-        text: CharSequence,
-        force: Boolean = false
-    ) {
+    private fun showLongPressCopyDialog(context: Context, text: CharSequence) {
         // 去重：同一次长按可能同时触发我们的兜底与 App 原生长按，导致连续弹两次
         val content = text.toString()
         val now = System.currentTimeMillis()
-        if (!force) {
-            if (now - lastAnyCopyDialogAt < 400L) {
-                Log.d("CopyHook: 跳过重复弹窗(400ms 内已有窗口)")
-                return
-            }
-            if (content == lastCopyDialogText && now - lastCopyDialogAt < 1500L) {
-                Log.d("CopyHook: 跳过重复复制弹窗 len=${content.length}")
-                return
-            }
+        if (now - lastAnyCopyDialogAt < 400L) {
+            Log.d("CopyHook: 跳过重复弹窗(400ms 内已有窗口)")
+            return
+        }
+        if (content == lastCopyDialogText && now - lastCopyDialogAt < 1500L) {
+            Log.d("CopyHook: 跳过重复复制弹窗 len=${content.length}")
+            return
         }
         lastAnyCopyDialogAt = now
         lastCopyDialogText = content
