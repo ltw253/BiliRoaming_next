@@ -629,4 +629,20 @@
 
     <string name="ai_clear_cache_title">清除 AI 过滤缓存</string>
     <string name="ai_clear_cache_summary">删除本地缓存的标题判定结果，下次重新请求 AI</string>
+
+    <!-- 设置分类整理 -->
+    <string name="category_player_enhance">播放器增强</string>
+    <string name="category_home_dynamic">首页与动态</string>
+    <string name="category_comment">评论区</string>
+    <string name="category_video_detail">视频详情页</string>
+    <string name="category_live">直播</string>
+    <string name="category_search_space">搜索与空间</string>
+    <string name="category_mine">我的页面</string>
+    <string name="category_misc_advanced">杂项与高级</string>
+    <string name="remove_video_popups_title">隐藏视频页浮窗与合集横幅</string>
+    <string name="remove_video_popups_summary">移除视频页相关推荐广告/商品卡、预约卡与每周必看合集横幅</string>
+    <string name="block_dm_feedback_title">屏蔽弹幕氛围反馈</string>
+    <string name="block_dm_feedback_summary">隐藏视频页的弹幕氛围/评论引导模块</string>
+    <string name="block_comment_feedback_title">隐藏评论区反馈入口</string>
+    <string name="block_comment_feedback_summary">隐藏评论区活动与反馈提示模块</string>
 </resources>

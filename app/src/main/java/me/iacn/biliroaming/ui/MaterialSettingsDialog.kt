@@ -1057,11 +1057,54 @@ class MaterialSettingsDialog private constructor(
 
     // key -> badge 类型映射（调样式/加标记只改这里）
     private val experimentalKeys = setOf(
-        // 依赖特定客户端版本 / 外部服务，仍可能失效
+        // 原有实验项
         "info_bottom_tab_entry", "auto_generate_subtitle", "fake_non_multiwindow",
         "force_th_comment", "add_custom_button",
+        // 播放器增强（参考包移植，尚待逐项验证）
+        "mini_follow_full", "subtitle_translate_server", "mini_subtitle", "subtitle_import_save",
+        "auto_select_ai_subtitle", "mini_danmaku", "remember_playback_speed",
+        "remember_lossless_setting", "disable_segmented_section", "disable_auto_next_play",
+        "scale_to_switch_ratio", "remove_video_screenshot_watermark", "clear_audio",
+        "prefer_lossless", "release_audio_focus", "trial_vip_quality",
+        // 视频详情页
+        "block_fan_guide", "block_activity_label", "block_dm_feedback", "time_airborne",
+        "relate_keyword_filter", "block_back", "fake_not_in_multi_window",
+        // 评论区
+        "block_comment_only_at", "block_comment_goods", "block_comment_op_search",
+        "block_comment_rating", "block_comment_feedback", "pic_no_fold",
+        "force_old_comments", "block_follow_button",
+        // 直播
+        "disable_slide_left", "disable_auto_float", "live_no_block",
+        // 首页与动态
+        "force_tablet_mode", "block_recommend_guidance", "block_top_activity",
+        "block_home_recent_used", "dynamic_no_up_recall", "prefer_video_tab",
+        "purify_city", "purify_campus", "dynamic_force_old_tab", "filter_apply_to_video",
+        "dynamic_rm_cm", "dynamic_rm_story", "filter_dynamic_by_type",
+        "block_popular_top_entrance", "block_popular_topic_list", "block_popular_rcmd_up",
+        "block_popular_live",
+        // 搜索与空间
+        "add_article_tab", "ignore_blacklist", "uid_copy_no_prefix",
+        // 我的页面
+        "block_tips", "switch_dark_dialog",
+        // AI 字幕翻译（画面渲染尚未最终验证）
+        "ai_subtitle_translation",
+        // 解锁
+        "add_thai_animation", "add_thai_movie", "grpc_proxies",
+        // 杂项
+        "text_fold", "delay_download_modules", "auto_receive_coupon", "enable_doc_provider",
+        "disable_coloros_transitions", "disable_avif", "disallow_collect_privacy_info",
+        "disable_non_official_alert", "not_suicide", "disable_comm_skin", "skin",
+        "disable_hot_patch",
     )
-    private val knownIssueKeys = emptySet<String>()
+    private val knownIssueKeys = setOf(
+        // 9.23 上尚未实现/暂不可用的参考项或动作项
+        "export_video", "follow_button", "home_tab", "prefer_bottom_tab",
+        "filter_popular", "filter_popular_by_keyword", "filter_story",
+        "filter_story_by_type", "filter_story_by_keyword", "filter_home_recommend_by_type",
+        "drawer_style_value", "old_fav", "add_podcast", "customize_subtitle_style",
+        "skin_json_pref", "prefs_clear_app_icon", "prefs_themed_icon",
+        "prefs_follow_dark", "prefs_keep_data",
+    )
     private val deprecatedKeys = emptySet<String>()
 
     private fun badgeTypeFor(key: String?): BadgeType? = when {
