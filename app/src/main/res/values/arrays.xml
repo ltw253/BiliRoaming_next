@@ -95,58 +95,58 @@
         <item>small_cover</item>
     </string-array>
     <string-array name="space_entries">
-        <item>分页：主页</item>
+        <item>广告卡片（含小店推广）</item>
+        <item>顶部装扮</item>
+        <item>入口卡：充电</item>
+        <item>入口卡：小店</item>
+        <item>入口卡：充电问答</item>
+        <item>入口卡：大航海</item>
+        <item>活动入口图标</item>
+        <item>大会员标识</item>
+        <item>粉丝牌与头像挂件</item>
+        <item>认证与荣誉</item>
+        <item>IP属地</item>
+        <item>学校与职业</item>
+        <item>NFT头像与数字藏品</item>
         <item>分页：动态</item>
-        <item>分页：投稿</item>
-        <item>分页：商品</item>
+        <item>分页：收藏</item>
         <item>分页：追番</item>
+        <item>分页：小店</item>
         <item>分页：课堂</item>
-        <item>直播</item>
-        <item>充电</item>
-        <item>大航海</item>
-        <item>推广橱窗</item>
-        <item>视频</item>
-        <item>专栏</item>
-        <item>音频</item>
-        <item>最近追番</item>
-        <item>最近投币</item>
-        <item>最近点赞</item>
-        <item>最近追漫</item>
-        <item>玩的游戏</item>
-        <item>课堂</item>
-        <item>粉丝装扮</item>
-        <item>收藏夹</item>
-        <item>漫画</item>
-        <item>合集</item>
-        <item>数字藏品展现</item>
-        <item>NFT头像</item>
+        <item>我的游戏（含Steam推广）</item>
+        <item>最近投币/最近点赞</item>
+        <item>直播间/正在轮播</item>
+        <item>充电面板</item>
+        <item>区块：追番/课堂/漫画</item>
+        <item>区块：音频/专栏图文</item>
+        <item>区块：收藏夹/合集与系列</item>
     </string-array>
     <string-array name="space_values">
-        <item>tab.home</item>
-        <item>tab.dynamic</item>
-        <item>tab.contribute</item>
-        <item>tab.shop</item>
-        <item>tab.bangumi</item>
-        <item>tab.cheese</item>
-        <item>liveEntry</item>
-        <item>chargeResult</item>
-        <item>guard</item>
-        <item>adV2</item>
-        <item>archiveVideo</item>
-        <item>article</item>
-        <item>audio</item>
-        <item>season</item>
-        <item>coinVideo</item>
-        <item>recommendVideo</item>
-        <item>followComicList</item>
-        <item>spaceGame</item>
-        <item>cheeseVideo</item>
-        <item>fansDress</item>
-        <item>favoriteBox</item>
-        <item>comicList</item>
-        <item>ugcSeasonList</item>
-        <item>contractResource</item>
-        <item>nftShowModule</item>
+        <item>space_ad</item>
+        <item>space_garb</item>
+        <item>space_btn_charge</item>
+        <item>space_btn_shop</item>
+        <item>space_btn_qa</item>
+        <item>space_btn_guard</item>
+        <item>space_entrance</item>
+        <item>space_badge</item>
+        <item>space_medal</item>
+        <item>space_verify</item>
+        <item>space_ip</item>
+        <item>space_school</item>
+        <item>space_nft</item>
+        <item>space_tab_dynamic</item>
+        <item>space_tab_favorite</item>
+        <item>space_tab_bangumi</item>
+        <item>space_tab_shop</item>
+        <item>space_tab_cheese</item>
+        <item>space_game</item>
+        <item>space_recent</item>
+        <item>space_live</item>
+        <item>space_elec</item>
+        <item>space_season</item>
+        <item>space_media</item>
+        <item>space_favorite</item>
     </string-array>
 
     <string-array name="block_video_ad">
@@ -222,34 +222,26 @@
         <item>26</item>
     </string-array>
     <string-array name="live_popup_entries">
-        <item>购物卡片</item>
-        <item>购物精选</item>
-        <item>关注提醒</item>
+        <item>直播间水印</item>
+        <item>直播模糊遮罩</item>
+        <item>系统提示</item>
         <item>直播预约</item>
-        <item>投喂支持</item>
-        <item>滚动横幅</item>
-        <item>电池任务</item>
-        <item>正在去买</item>
-        <item>顶部广告</item>
-        <item>赛事卡片</item>
-        <item>底部购物车按钮</item>
-        <item>底部送礼按钮</item>
-        <item>底部送人气票按钮</item>
+        <item>右上角广告</item>
+        <item>右下角浮窗</item>
+        <item>右下角一起玩/购物</item>
+        <item>右下角送人气票</item>
+        <item>右下角送礼</item>
     </string-array>
     <string-array name="live_popup_values">
-        <item>shoppingCard</item>
-        <item>shoppingSelected</item>
-        <item>follow</item>
-        <item>reserve</item>
-        <item>gift</item>
-        <item>banner</item>
-        <item>task</item>
-        <item>gotoBuy</item>
-        <item>topOperationLynx</item>
-        <item>matchCard</item>
+        <item>liveWatermark</item>
+        <item>liveMask</item>
+        <item>systemToast</item>
+        <item>appointment</item>
+        <item>topOperationAd</item>
+        <item>verticalPopup</item>
         <item>outerPanel</item>
-        <item>sendGiftButton</item>
         <item>speedySendGift</item>
+        <item>sendGift</item>
     </string-array>
     <string-array name="half_screen_quality_entries">
         <item>默认</item>

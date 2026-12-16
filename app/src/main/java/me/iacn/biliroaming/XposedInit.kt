@@ -91,8 +91,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     
                     // 按用户开关裁剪 hook：关闭的功能不安装，减少启动与运行期开销
                     val mainEnabled = sPrefs.getBoolean("main_func", false)
-                    val copyEnabled = sPrefs.getBoolean("comment_copy_enhance", false) ||
-                            sPrefs.getBoolean("copy_comment", false)
+                    val longPressCopyEnabled = sPrefs.getBoolean("comment_copy_enhance", false)
+                    val commentCopyEnabled = sPrefs.getBoolean("copy_comment", false)
                     if (BuildConfig.DEBUG) {
                         startHook { SSLHook(lpparam.classLoader) }
                     }
@@ -113,6 +113,9 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     // 自动点赞、净化分享/小程序分享都是高级设置里的独立开关，不跟主功能开关绑定
                     startHookDeferred { AutoLikeHook(lpparam.classLoader) }
                     startHookDeferred { ShareHook(lpparam.classLoader) }
+                    // 「净化用户空间」走 WebView 响应体拦截，需要 WebViewHook 常驻；
+                    // 它只挂 JS 桥 + 过滤响应文本，和「启用模块功能」总开关无关。
+                    startHook { WebViewHook(lpparam.classLoader) }
                     
                     if (mainEnabled) {
                     startHook { SplashHook(lpparam.classLoader) }
@@ -120,14 +123,9 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { EnvHook(lpparam.classLoader) }
                     startHook { DownloadThreadHook(lpparam.classLoader) }
                     startHookDeferred { MusicNotificationHook(lpparam.classLoader) }
-                    startHookDeferred { DrawerHook(lpparam.classLoader) }
-                    startHookDeferred { CoverHook(lpparam.classLoader) }
                     startHook { SubtitleHook(lpparam.classLoader) }
-                    if (copyEnabled) {
+                    if (longPressCopyEnabled || commentCopyEnabled) {
                     startHook { CopyHook(lpparam.classLoader) }
-                    }
-                    if (copyEnabled) {
-                    startHookDeferred { CopyCommentHook(lpparam.classLoader) }
                     }
                     startHook { LiveRoomHook(lpparam.classLoader) }
                     startHook { QualityHook(lpparam.classLoader) }
@@ -140,15 +138,14 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { FullStoryHook(lpparam.classLoader) }
                     startHook { DialogBlurBackgroundHook(lpparam.classLoader) }
                     startHook { PlayerLongPressHook(lpparam.classLoader) }
+                    startHook { LongPressSaveCoverHook(lpparam.classLoader) }
                     startHook { BlockUpdateHook(lpparam.classLoader) }
-                    startHook { VipSectionHook(lpparam.classLoader) }
-                    startHookDeferred { CommentImageHook(lpparam.classLoader) }
-                    startHook { WebViewHook(lpparam.classLoader) }
+                    startHookDeferred { VipSectionHook(lpparam.classLoader) }
+                    startHookDeferred { VideoPagePurifyHook(lpparam.classLoader) }
                     startHook { P2pHook(lpparam.classLoader) }
                     startHook { DanmakuHook(lpparam.classLoader) }
                     startHook { BangumiPageAdHook(lpparam.classLoader) }
                     startHook { VideoQualityHook(lpparam.classLoader) }
-                    // startHook(PublishToFollowingHook(lpparam.classLoader))
                     startHook { UposReplaceHook(lpparam.classLoader) }
                     startHook { SpeedHook(lpparam.classLoader) }
                     startHook { MultiWindowHook(lpparam.classLoader) }
@@ -178,14 +175,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
             startLateHook()
             lateInitHook?.unhook()
         }
-    }
-
-    @Deprecated(
-        "Use startHook(hookerCreater: () -> BaseHook) instead",
-        ReplaceWith("startHook { hooker }")
-    )
-    private fun startHook(hooker: BaseHook) {
-        startHook { hooker }
     }
 
 private fun startHook(hookerCreater: () -> BaseHook) {

@@ -260,18 +260,10 @@ fun <T> Any.getObjectFieldOrNullAs(field: String?) = runCatchingOrNull {
 
 fun Any.getIntField(field: String?) = getIntField(this, field)
 
-fun Any.getIntFieldOrNull(field: String?) = runCatchingOrNull {
-    getIntField(this, field)
-}
-
 fun Any.getLongField(field: String?) = getLongField(this, field)
 
 fun Any.getLongFieldOrNull(field: String?) = runCatchingOrNull {
     getLongField(this, field)
-}
-
-fun Any.getBooleanFieldOrNull(field: String?) = runCatchingOrNull {
-    getBooleanField(this, field)
 }
 
 fun Any.callMethod(methodName: String?, vararg args: Any?): Any? =
@@ -446,20 +438,12 @@ fun Class<*>.findFirstFieldByExactTypeOrNull(type: Class<*>?): Field? = runCatch
 fun Any.getFirstFieldByExactType(type: Class<*>): Any? =
     javaClass.findFirstFieldByExactType(type).get(this)
 
-@Suppress("UNCHECKED_CAST")
-fun <T> Any.getFirstFieldByExactTypeAs(type: Class<*>) =
-    javaClass.findFirstFieldByExactType(type).get(this) as? T
-
 inline fun <reified T : Any> Any.getFirstFieldByExactType() =
     javaClass.findFirstFieldByExactType(T::class.java).get(this) as? T
 
 fun Any.getFirstFieldByExactTypeOrNull(type: Class<*>?): Any? = runCatchingOrNull {
     javaClass.findFirstFieldByExactTypeOrNull(type)?.get(this)
 }
-
-@Suppress("UNCHECKED_CAST")
-fun <T> Any.getFirstFieldByExactTypeOrNullAs(type: Class<*>?) =
-    getFirstFieldByExactTypeOrNull(type) as? T
 
 inline fun <reified T> Any.getFirstFieldByExactTypeOrNull() =
     getFirstFieldByExactTypeOrNull(T::class.java) as? T

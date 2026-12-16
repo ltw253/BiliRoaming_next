@@ -25,7 +25,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private val unlockPlayLimit = sPrefs.getBoolean("play_arc_conf", false)
     private val blockCommentGuide = sPrefs.getBoolean("block_comment_guide", false)
-    private val disableMainPageStory = sPrefs.getBoolean("disable_main_page_story", false)
 
     // 以下为隐藏功能配置
     private val hidden = sPrefs.getBoolean("hidden", false)
@@ -33,7 +32,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val removeHonor = hidden && sPrefs.getBoolean("remove_video_honor", false)
     private val removeUgcSeason = hidden && sPrefs.getBoolean("remove_video_UgcSeason", false)
     private val removeCmdDms = hidden && sPrefs.getBoolean("remove_video_cmd_dms", false)
-    private val removeUpVipLabel = hidden && sPrefs.getBoolean("remove_up_vip_label", false)
 
     // 搜索过滤
     private val searchFilterUid = run {
@@ -163,23 +161,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (blockUpperRecommendAd) {
             "com.bapis.bilibili.ad.v1.SourceContentDto".from(mClassLoader)
                 ?.replaceMethod("getAdContent") { null }
-        }
-        if (disableMainPageStory) {
-            "com.bapis.bilibili.app.distribution.setting.experimental.MultipleTusConfig"
-                .from(mClassLoader)?.hookAfterMethod("getTopLeft") { param ->
-                    param.result?.runCatchingOrNull {
-                        callMethod("clearBadge")
-                        callMethod("clearListenBackgroundImage")
-                        callMethod("clearListenForegroundImage")
-                        callMethod("clearStoryBackgroundImage")
-                        callMethod("clearStoryForegroundImage")
-                        val tabUrl = "bilibili://root?tab_name=我的"
-                        callMethod("getUrl")?.callMethod("setValue", tabUrl)
-                        callMethod("getUrlV2")?.callMethod("setValue", tabUrl)
-                        callMethod("getGoto")?.callMethod("setValue", "1")
-                        callMethod("getGotoV2")?.callMethod("setValue", 1)
-                    }
-                }
         }
         if (blockCommentGuide || (hidden && blockVideoComment)) {
             "com.bapis.bilibili.main.community.reply.v1.ReplyMoss".hookBeforeMethod(
@@ -406,10 +387,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 viewReply.callMethod("clearCm")
             }
 
-            if (hidden && removeUpVipLabel) {
-                viewReply.callMethod("getOwner")?.callMethod("getVip")?.callMethod("clearLabel")
-            }
-
             viewReply.callMethod("getTab")?.run {
                 callMethod("ensureTabModuleIsMutable")
                 val tabModuleList = callMethodAs<MutableList<Any>>("getTabModuleList")
@@ -455,9 +432,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         if (hidden && blockLiveOrder) {
             viewReply.callMethod("clearLiveOrderInfo")
-        }
-        if (hidden && removeUpVipLabel) {
-            viewReply.callMethod("getOwnerExt")?.callMethod("getVip")?.callMethod("clearLabel")
         }
     }
 }

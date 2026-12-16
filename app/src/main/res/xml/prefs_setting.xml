@@ -38,6 +38,7 @@
         <SwitchPreference android:key="auto_generate_subtitle" android:summary="@string/generate_subtitle_summary" android:title="@string/generate_subtitle_title" />
         <SwitchPreference android:key="forbid_switch_live_room" android:summary="@string/forbid_switch_live_room_summary" android:title="@string/forbid_switch_live_room_title" />
         <SwitchPreference android:key="forbid_player_long_click_accelerate" android:summary="@string/forbid_player_long_click_accelerate_summary" android:title="@string/forbid_player_long_click_accelerate_title" />
+        <SwitchPreference android:defaultValue="false" android:key="long_press_save_cover" android:summary="@string/long_press_save_cover_summary" android:title="@string/long_press_save_cover_title" />
         <SwitchPreference android:key="disable_live_room_double_click" android:summary="@string/disable_live_room_double_click_summary" android:title="@string/disable_live_room_double_click_title" />
     </PreferenceCategory>
 
@@ -48,20 +49,16 @@
         <SwitchPreference android:key="custom_splash_logo" android:summary="@string/custom_splash_logo_summary" android:title="@string/custom_splash_logo_title" />
         <SwitchPreference android:key="full_splash" android:summary="@string/full_splash_summary" android:title="@string/full_splash_title" />
         <SwitchPreference android:key="music_notification" android:summary="@string/music_notification_summary" android:title="@string/music_notification_title" />
-        <SwitchPreference android:key="drawer" android:summary="@string/drawer_summary" android:title="@string/drawer_title" />
         <Preference android:key="customize_drawer" android:summary="@string/customize_drawer_summary" android:title="@string/customize_drawer_title" />
-        <SwitchPreference android:key="drawer_style_switch" android:summary="@string/drawer_style_switch_summary" android:title="@string/drawer_style_switch_title" />
-        <SwitchPreference android:dependency="drawer_style_switch" android:key="drawer_style" android:summary="@string/drawer_style_summary" android:title="@string/drawer_style_title" />
+        <SwitchPreference android:key="drawer_style" android:summary="@string/drawer_style_summary" android:title="@string/drawer_style_title" />
         <SwitchPreference android:key="purify_drawer_reddot" android:summary="@string/purify_drawer_reddot_summary" android:title="@string/purify_drawer_reddot_title" />
         <Preference android:key="customize_bottom_bar" android:summary="@string/customize_bottom_bar_summary" android:title="@string/customize_bottom_bar_title" />
         <SwitchPreference android:key="add_custom_button" android:summary="@string/add_custom_button_summary" android:title="@string/add_custom_button_title" />
         <SwitchPreference android:key="remove_vip_section" android:summary="@string/remove_vip_section_summary" android:title="@string/remove_vip_section_title" />
-        <SwitchPreference android:key="hide_live_watermark" android:summary="@string/hide_live_watermark_summary" android:title="@string/hide_live_watermark_title" />
-        <SwitchPreference android:key="no_live_mask" android:summary="@string/no_live_mask_summary" android:title="@string/no_live_mask_title" />
+        <SwitchPreference android:dependency="remove_vip_section" android:key="vip_section_pull_up" android:summary="@string/vip_section_pull_up_summary" android:title="@string/vip_section_pull_up_title" />
         <MultiSelectListPreference android:entries="@array/live_popup_entries" android:entryValues="@array/live_popup_values" android:key="purify_live_popups" android:summary="@string/purify_live_popups_summary" android:title="@string/purify_live_popups_title" />
         <SwitchPreference android:defaultValue="false" android:key="dialog_blur_background" android:summary="@string/dialog_blur_background_summary" android:title="@string/dialog_blur_background_title" />
         <SwitchPreference android:key="disable_story_full" android:summary="@string/disable_story_full_summary" android:title="@string/disable_story_full_title" />
-        <SwitchPreference android:defaultValue="false" android:key="disable_main_page_story" android:summary="@string/disable_main_page_story_summary" android:title="@string/disable_main_page_story_title" />
         <ListPreference android:defaultValue="0" android:entries="@array/pegasus_cover_ratio_entries" android:entryValues="@array/pegasus_cover_ratio_values" android:key="pegasus_cover_ratio" android:summary="@string/pegasus_cover_ratio_summary" android:title="@string/pegasus_cover_ratio_title" />
     </PreferenceCategory>
 
@@ -70,24 +67,11 @@
         <SwitchPreference android:key="purify_search" android:summary="@string/purify_search_summary" android:title="@string/purify_search_title" />
         <SwitchPreference android:defaultValue="true" android:key="remove_splash_ad" android:summary="@string/remove_splash_ad_summary" android:title="@string/remove_splash_ad_title" />
         <SwitchPreference android:defaultValue="true" android:key="remove_home_ads" android:summary="@string/remove_home_ads_summary" android:title="@string/remove_home_ads_title" />
-        <SwitchPreference android:defaultValue="true" android:key="remove_pause_ad" android:summary="@string/remove_pause_ad_summary" android:title="@string/remove_pause_ad_title" />
-        <SwitchPreference android:key="skip_reward_ad" android:summary="@string/skip_reward_ad_summary" android:title="@string/skip_reward_ad_title" />
         <Preference android:key="purify_story_video_ad" android:summary="@string/purify_story_video_ad_summary" android:title="@string/purify_story_video_ad_title" />
         <SwitchPreference android:key="purify_game" android:summary="@string/purify_game_summary" android:title="@string/purify_game_title" />
-        <SwitchPreference android:key="block_up_rcmd_ads" android:summary="@string/block_up_rcmd_ads_summary" android:title="@string/block_up_rcmd_ads_title" />
-        <SwitchPreference android:key="block_view_page_ads" android:summary="@string/block_view_page_ads_summary" android:title="@string/block_view_page_ads_title" />
         <SwitchPreference android:key="block_live_order" android:summary="@string/block_live_order_summary" android:title="@string/block_live_order_title" />
-        <SwitchPreference android:key="block_upper_recommend_ad" android:summary="@string/block_video_ad_summary" android:title="@string/block_video_ad_title" />
-        <SwitchPreference android:key="remove_video_relate_promote" android:summary="@string/remove_video_relate_promote_summary" android:title="@string/remove_video_relate_promote_title" />
-        <SwitchPreference android:dependency="remove_video_relate_promote" android:key="remove_video_relate_only_av" android:summary="@string/remove_video_relate_only_av_summary" android:title="@string/remove_video_relate_only_av_title" />
-        <SwitchPreference android:dependency="remove_video_relate_only_av" android:key="remove_video_relate_nothing" android:summary="@string/remove_video_relate_nothing_summary" android:title="@string/remove_video_relate_nothing_title" />
-        <SwitchPreference android:key="remove_video_UgcSeason" android:summary="@string/remove_video_UgcSeason_summary" android:title="@string/remove_video_UgcSeason_title" />
-        <SwitchPreference android:key="remove_video_honor" android:summary="@string/remove_video_honor_summary" android:title="@string/remove_video_honor_title" />
-        <SwitchPreference android:key="remove_video_cmd_dms" android:summary="@string/remove_video_cmd_dms_summary" android:title="@string/remove_video_cmd_dms_title" />
-        <SwitchPreference android:key="block_word_search" android:summary="@string/block_word_search_summary" android:title="@string/block_word_search_title" />
-        <SwitchPreference android:key="block_comment_guide" android:summary="@string/block_comment_guide_summary" android:title="@string/block_comment_guide_title" />
-        <SwitchPreference android:key="block_video_comment" android:title="@string/block_video_comment_title" />
-        <SwitchPreference android:key="remove_up_vip_label" android:summary="@string/remove_up_vip_label_summary" android:title="@string/remove_up_vip_label_title" />
+        <!-- 视频页相关的净化项已合并进「视频页净化」二级菜单（见 VideoPurifySpec） -->
+        <Preference android:key="purify_video_page" android:summary="@string/purify_video_page_summary" android:title="@string/purify_video_page_title" />
         <Preference android:key="home_filter" android:summary="@string/home_filter_summary" android:title="@string/home_filter_title" />
         <Preference android:key="filter_search" android:summary="@string/filter_search_summary" android:title="@string/filter_search_title" />
         <Preference android:key="filter_comment" android:summary="@string/filter_comment_summary" android:title="@string/filter_comment_title" />
@@ -96,12 +80,10 @@
         <MultiSelectListPreference android:entries="@array/space_entries" android:entryValues="@array/space_values" android:key="customize_space" android:summary="@string/customize_space_summary" android:title="@string/customize_space_title" />
         <Preference android:key="danmaku_filter" android:summary="@string/danmaku_filter_summary" android:title="@string/danmaku_filter_title" />
         <SwitchPreference android:key="disable_vip_dm_colorful" android:summary="@string/disable_vip_dm_colorful_summary" android:title="@string/disable_vip_dm_colorful_title" />
-        <SwitchPreference android:key="comment_copy" android:summary="@string/comment_copy_summary" android:title="@string/comment_copy_title" />
-        <SwitchPreference android:dependency="comment_copy" android:key="comment_copy_enhance" android:summary="@string/comment_copy_enhance_summary" android:title="@string/comment_copy_enhance_title" />
+        <SwitchPreference android:key="comment_copy_enhance" android:summary="@string/comment_copy_enhance_summary" android:title="@string/comment_copy_enhance_title" />
         <SwitchPreference android:key="copy_comment" android:summary="@string/copy_comment_summary" android:title="@string/copy_comment_title" />
         <SwitchPreference android:key="purify_share" android:summary="@string/purify_share_summary" android:title="@string/purify_share_title" />
         <SwitchPreference android:key="mini_program" android:summary="@string/mini_program_summary" android:title="@string/mini_program_title" />
-        <SwitchPreference android:key="save_comment_image" android:summary="@string/save_comment_image_summary" android:title="@string/save_comment_image_title" />
         <SwitchPreference android:key="disable_auto_refresh" android:summary="@string/disable_auto_refresh_summary" android:title="@string/disable_auto_refresh_title" />
         <Preference android:key="customize_dynamic" android:summary="@string/customize_dynamic_summary" android:title="@string/customize_dynamic_title" />
     </PreferenceCategory>

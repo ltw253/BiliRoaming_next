@@ -5,11 +5,14 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.*
 import java.lang.ref.WeakReference
 import java.lang.reflect.Type
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
@@ -19,30 +22,53 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
         /**
          * 「净化直播间浮窗」的视图层规则：key 与 `res/values/arrays.xml` 的
-         * `live_popup_values` 一一对应；id / 类名均来自 B 站 9.8.0 直播间界面的扫描结果。
+         * `live_popup_values` 一一对应，顺序也跟数组一致（左上 → 右上 → 左下 → 右下）；
+         * id / contentDescription / 文案均来自 B 站 9.8.0 直播间界面快照的扫描结果。
+         *
+         * 三类命中方式：
+         *  - ids：有稳定资源 id 的浮层，直接按 id 认；
+         *  - descs：lynx 浮层没有 id，B 站把容器名写进 contentDescription
+         *    （second-line-appointment-entry 等），按 desc 精确匹配；
+         *  - texts：系统提示是弹幕列表里的一条 item，只能按文案前缀认。
          */
         private val PURIFY_RULES: Map<String, PurifyRule> = mapOf(
-            // 顶部广告：顶部运营位右侧的 lynx 卡片
-            "topOperationLynx" to PurifyRule(
-                listOf("top_operation_right_lynx_container"),
-                emptyList()
+            // 左上：直播间画面水印（「bilibili直播」+ 房间号），整块就是一个 water_mark 线性布局
+            "liveWatermark" to PurifyRule(ids = listOf("water_mark")),
+            // 左上：模糊遮罩。它没有对应视图，要在接口层清 areaMaskInfo 字段，
+            // 见 startHook 里的 biliLiveRoomInfoClass 分支；这里登记空规则只为和数组顺序对齐。
+            "liveMask" to PurifyRule(),
+            // 左上：弹幕列表 recycler_v2 里那条「系统提示：…」
+            "systemToast" to PurifyRule(texts = listOf("系统提示")),
+            // 右上 + 底部：second line 的预约入口 + 底部 chronos 预约引导卡
+            "appointment" to PurifyRule(
+                ids = listOf("chronos_guide_card_root_view"),
+                descs = listOf("second-line-appointment-entry")
             ),
-            // 赛事卡片
-            "matchCard" to PurifyRule(listOf("match_card_root_view"), emptyList()),
-            // 底部购物车按钮：互动外挂面板及其内部 RecyclerView
+            // 右上：top_operation_container 右侧的 lynx 运营位
+            "topOperationAd" to PurifyRule(ids = listOf("top_operation_right_lynx_container")),
+            // 右下：live_operation_banner_container 里竖排的 lynx 浮窗
+            "verticalPopup" to PurifyRule(ids = listOf("vertical_container")),
+            // 右下：一起玩 / 购物面板本体及其内部 RecyclerView
+            // tv_shopping_bubble（「快抢啊」气泡）虽然挂在底部送礼布局旁边，但属于购物入口，
+            // 勾选「一起玩/购物」时也要一并隐藏
             "outerPanel" to PurifyRule(
-                listOf("live_outer_panel", "rv_outer_panel"),
-                listOf("LiveOuterPanelViewV2")
+                ids = listOf("live_outer_panel", "rv_outer_panel", "tv_shopping_bubble"),
+                classes = listOf("LiveOuterPanelViewV2")
             ),
-            // 底部送礼按钮：送礼入口 + 图标 + 数量角标
-            "sendGiftButton" to PurifyRule(
-                listOf("send_gift_layout", "live_send_gift", "iv_gift_icon", "tv_gift_num"),
-                emptyList()
-            ),
-            // 底部送人气票按钮：极速送礼连击进度
+            // 右下：送人气票（极速送礼连击进度 + 底栏礼物图标）
+            // `iv_gift_icon` 依据 1.json：在 ll_bottom_area 的 idx 7，是紧挨弹幕输入框、
+            // 送人气票入口里那个 ImageView（送礼按钮 send_gift_layout 在它的下一个 idx）。
             "speedySendGift" to PurifyRule(
-                listOf("fr_speedy_send_gift", "v_speedy_send_progress"),
-                listOf("LiveSpeedySendGiftProgress")
+                ids = listOf(
+                    "fr_speedy_send_gift", "v_speedy_send_progress", "iv_gift_icon"
+                ),
+                classes = listOf("LiveSpeedySendGiftProgress")
+            ),
+            // 右下：送礼（入口 + 图标 + 数量角标 + 购物气泡）
+            "sendGift" to PurifyRule(
+                ids = listOf(
+                    "send_gift_layout", "live_send_gift", "tv_gift_num", "tv_shopping_bubble"
+                )
             )
         )
     }
@@ -87,8 +113,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             "com.bilibili.search2.api.SearchReferral".findClassOrNull(mClassLoader)
         val followingcardSearchRanksClass =
             "com.bilibili.bplus.followingcard.net.entity.b".findClassOrNull(mClassLoader)
-        val spaceClass =
-            "com.bilibili.app.authorspace.api.BiliSpace".findClassOrNull(mClassLoader)
         val ogvApiResponseClass =
             "tv.danmaku.bili.ui.offline.api.OgvApiResponse".findClassOrNull(mClassLoader)
         val ogvApiResponseV2Class =
@@ -96,26 +120,8 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val dmAdvertClass =
             "com.bilibili.ad.adview.videodetail.danmakuv2.model.DmAdvert".from(mClassLoader)
                 ?: "com.bilibili.adcommon.data.model.DmAdvert".from(mClassLoader)
-        val liveShoppingInfoClass =
-            "com.bilibili.bililive.room.biz.shopping.beans.LiveShoppingInfo".from(mClassLoader)
-        val liveGoodsCardInfoClass =
-            "com.bilibili.bililive.room.biz.shopping.beans.LiveGoodsCardInfo".from(mClassLoader)
-        val liveRecommendCardGoodsClass =
-            "com.bilibili.bililive.room.biz.shopping.beans.LiveShoppingRecommendCardGoodsDetail"
-                .from(mClassLoader)
         val biliLiveRoomInfoClass =
             "com.bilibili.bililive.videoliveplayer.net.beans.gateway.roominfo.BiliLiveRoomInfo"
-                .from(mClassLoader)
-        val liveRoomReserveInfoClass =
-            "com.bilibili.bililive.room.biz.reverse.bean.LiveRoomReserveInfo".from(mClassLoader)
-        val biliLiveRoomUserInfoClass =
-            "com.bilibili.bililive.videoliveplayer.net.beans.gateway.userinfo.BiliLiveRoomUserInfo"
-                .from(mClassLoader)
-        val liveRoomRecommendCardClass =
-            "com.bilibili.bililive.videoliveplayer.net.beans.attentioncard.LiveRoomRecommendCard"
-                .from(mClassLoader)
-        val liveShoppingGotoBuyInfoClass =
-            "com.bilibili.bililive.room.biz.shopping.beans.LiveShoppingGotoBuyInfo"
                 .from(mClassLoader)
         val shareChannelsClass = "com.bilibili.lib.sharewrapper.online.api.ShareChannels"
             .from(mClassLoader)
@@ -151,14 +157,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             )
                         )
                         showing.not()
-                    }
-
-                    if (sPrefs.getBoolean("drawer", false) && !sPrefs.getBoolean("hidden", false)) {
-                        data?.getObjectFieldAs<MutableList<*>?>("bottom")?.removeAll {
-                            it?.getObjectFieldAs<String?>("uri")
-                                ?.startsWith("bilibili://user_center/mine")
-                                ?: false
-                        }
                     }
 
                     configTab(data, tabClass)
@@ -252,15 +250,10 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                     }
                                 }
                                 // 改变样式
-                                if (sPrefs.getBoolean("drawer_style_switch", false)) {
-                                    sections?.setIntField(
-                                        "style",
-                                        when {
-                                            sPrefs.getBoolean("drawer_style", false) -> 2
-                                            else -> 1
-                                        }
-                                    )
-                                }
+                                sections?.setIntField(
+                                    "style",
+                                    if (sPrefs.getBoolean("drawer_style", false)) 2 else 1
+                                )
                             } catch (e: Exception) {
                                 Log.d(e)
                             }
@@ -355,33 +348,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     result.setObjectField("online", null)
                     result.setObjectField("hash", "")
                 }
-                spaceClass -> {
-                    val purifySpaceSet =
-                        sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
-                    if (purifySpaceSet.isNotEmpty()) {
-                        purifySpaceSet.forEach {
-                            if (!it.contains(".")) result.setObjectField(
-                                it,
-                                null
-                            )
-                        }
-                        // Exceptions (adV2 -> ad + adV2)
-                        if (purifySpaceSet.contains("adV2")) result.setObjectField("ad", null)
-
-                        result.getObjectFieldAs<MutableList<*>?>("tab")?.removeAll {
-                            when (it?.getObjectFieldAs<String?>("param")) {
-                                "home" -> purifySpaceSet.contains("tab.home")
-                                "dynamic" -> purifySpaceSet.contains("tab.dynamic")
-                                "contribute" -> purifySpaceSet.contains("tab.contribute")
-                                "shop" -> purifySpaceSet.contains("tab.shop")
-                                "bangumi" -> purifySpaceSet.contains("tab.bangumi")
-                                "cheese" -> purifySpaceSet.contains("tab.cheese")
-                                else -> false
-                            }
-                        }
-                    }
-                }
-
                 ogvApiResponseClass -> if (sPrefs.getBoolean("allow_download", false)) {
                     result.getObjectFieldOrNullAs<ArrayList<*>>("result")?.forEach {
                         it?.setIntField("isPlayable", 1)
@@ -454,9 +420,9 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             Type::class.java,
             "com.alibaba.fastjson.parser.Feature[]"
         ) { param ->
-            // 净化直播间浮窗的视图层部分：顶部广告 / 赛事卡片 / 底部购物车 / 送礼 / 人气票按钮
-            // 都写死在布局里，没有接口字段可删，所以在这里借一次 parse 回调做初始化
-            // （id、类名规则 + 直播间生命周期 hook，内部只跑一次）
+            // 净化直播间浮窗：广告、各类浮窗、入口都写死在布局里，没有接口字段可删，
+            // 所以在这里借一次 parse 回调做初始化（id / desc / 文案规则 + 直播间生命周期 hook，
+            // 内部只跑一次）
             startLivePopupPurify(purifyLivePopups)
 
             var result = param.result ?: return@hookAfterMethod
@@ -464,57 +430,11 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 result = result.getObjectField("data") ?: return@hookAfterMethod
 
             when (result.javaClass) {
-                liveShoppingInfoClass -> {
-                    if (hidden && purifyLivePopups.contains("shoppingCard")) {
-                        result.setObjectField("shoppingCardDetail", null)
-                        result.runCatchingOrNull {
-                            setObjectField("recommendCardDetail", null)
-                        }
-                    }
-                    if (hidden && purifyLivePopups.contains("shoppingSelected"))
-                        result.runCatchingOrNull {
-                            setObjectField("selectedGoods", null)
-                        }
-                }
-
-                liveGoodsCardInfoClass, liveRecommendCardGoodsClass -> {
-                    if (hidden && purifyLivePopups.contains("shoppingCard"))
-                        param.result = null
-                }
-
+                // 浮窗净化改成按视图 id / contentDescription 匹配后，这里只剩「隐藏直播模糊遮罩」
+                // （那条要清接口字段 areaMaskInfo，没有对应的视图规则）
                 biliLiveRoomInfoClass -> {
-                    if (hidden && purifyLivePopups.contains("follow"))
-                        result.getObjectFieldOrNull("functionCard")
-                            ?.setObjectField("followCard", null)
-                    if (hidden && purifyLivePopups.contains("banner"))
-                        result.setObjectField("bannerInfo", null)
-                    if (hidden && sPrefs.getBoolean("no_live_mask", false))
+                    if ("liveMask" in purifyLivePopups)
                         result.setObjectField("areaMaskInfo", null)
-                }
-
-                liveRoomRecommendCardClass -> {
-                    if (hidden && purifyLivePopups.contains("follow"))
-                        param.result = null
-                }
-
-                liveRoomReserveInfoClass -> {
-                    if (hidden && purifyLivePopups.contains("reserve"))
-                        result.setBooleanField("showReserveDetail", false)
-                }
-
-                biliLiveRoomUserInfoClass -> {
-                    if (hidden && purifyLivePopups.contains("gift"))
-                        result.getObjectFieldOrNull("functionCard")
-                            ?.setObjectField("sengGiftCard", null)
-                    if (hidden && purifyLivePopups.contains("task"))
-                        result.runCatchingOrNull {
-                            setObjectField("taskInfo", null)
-                        }
-                }
-
-                liveShoppingGotoBuyInfoClass -> {
-                    if (hidden && purifyLivePopups.contains("gotoBuy"))
-                        param.result = null
                 }
             }
         }
@@ -528,6 +448,20 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 命中即隐藏的类简名（有些浮层没有稳定 id，只能按类名认）。 */
     private val purifyClasses = ArrayList<String>()
 
+    /** 命中即隐藏的 contentDescription（lynx 浮层没有 id，但会把容器名塞进 desc）。 */
+    private val purifyDescs = HashSet<String>()
+
+    /** 命中即隐藏的文案前缀（系统提示这类列表 item 只能按文案认）。 */
+    private val purifyTexts = ArrayList<String>()
+
+    /** 是否勾选了「直播预约」：需要去掉 B 站为预约引导卡预留的弹幕区高度。 */
+    @Volatile
+    private var purifyAppointment = false
+
+    /** 是否勾选了「右下角浮窗」：需要去掉 B 站为右下浮窗预留的弹幕区右内边距。 */
+    @Volatile
+    private var purifyVerticalPopup = false
+
     /** 当前是否在直播间，热路径靠它最快短路。 */
     @Volatile
     private var inLiveRoom = false
@@ -539,6 +473,51 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private val uiHandler by lazy { Handler(Looper.getMainLooper()) }
 
+    /** 已经藏掉的槽位（弱引用）：B 站刷新时会把它重新置 VISIBLE，要再按回去。 */
+    private val hiddenSlots: MutableSet<View> =
+        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+
+    /** 送人气票的图标 id：它外面那格空槽位要跟着一起清掉。 */
+    private val giftIconId by lazy { runCatching { getResId("iv_gift_icon", "id") }.getOrDefault(0) }
+
+    /** 底部操作栏（横排 LinearLayout）的 id。 */
+    private val bottomBarId by lazy { runCatching { getResId("ll_bottom_area", "id") }.getOrDefault(0) }
+
+    /** 弹幕列表外层 LinearLayout：B 站会把右下浮窗的宽度写成它的 paddingRight。 */
+    private val danmakuListAreaId by lazy {
+        runCatching { getResId("danmaku_list_area", "id") }.getOrDefault(0)
+    }
+
+    /** 弹幕区（InteractionBarrageView）：B 站会按预约引导卡高度把它压矮。 */
+    private val brandAnimContainerId by lazy {
+        runCatching { getResId("brand_anim_container", "id") }.getOrDefault(0)
+    }
+
+    /** 右侧运营位里的横排 chronos 浮窗；它还在显示时不能收掉弹幕区右内边距。 */
+    private val horizontalContainerId by lazy {
+        runCatching { getResId("horizontal_container", "id") }.getOrDefault(0)
+    }
+
+    /** 互动区根容器（LiveInteractionMaskView）。 */
+    private val interactionContainerId by lazy {
+        runCatching { getResId("interaction_container", "id") }.getOrDefault(0)
+    }
+
+    /** 直播预约引导卡高度 hook 是否挂上（没挂上时用兜底恢复弹幕区高度）。 */
+    private var chronosHeightHookInstalled = false
+
+    /** 弹幕区默认右内边距 = 40dp - LiveKvUtils 的 extendRight。 */
+    private val extendRightDp by lazy {
+        runCatching {
+            val kvClass = "com.bilibili.bililive.tec.kvfactory.LiveKvUtils"
+                .findClassOrNull(mClassLoader) ?: return@runCatching 0
+            val instance = kvClass.getField("INSTANCE").get(null) ?: return@runCatching 0
+            val expansion = kvClass.getMethod("getInteractionAreaExpansion").invoke(instance)
+                ?: return@runCatching 0
+            (expansion.javaClass.getMethod("getExtendRight").invoke(expansion) as? Int) ?: 0
+        }.getOrDefault(0)
+    }
+
     /** 进入直播间才安装的临时 hook，离开时卸载。 */
     private val purifyHooks = ArrayList<XC_MethodHook.Unhook>()
 
@@ -548,15 +527,106 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun startLivePopupPurify(selected: Set<String>) {
         if (!purifyInited.compareAndSet(false, true)) return
         if (selected.isEmpty()) return
+        purifyAppointment = "appointment" in selected
+        purifyVerticalPopup = "verticalPopup" in selected
         selected.forEach { applyPurifyRule(it) }
-        // 关掉底部送礼按钮时，极速送礼（送人气票）的进度层也一起藏掉，否则会留下空浮层
-        if (selected.contains("sendGiftButton")) applyPurifyRule("speedySendGift")
-        if (purifyIds.isEmpty() && purifyClasses.isEmpty()) return
+        if (purifyIds.isEmpty() && purifyClasses.isEmpty() &&
+            purifyDescs.isEmpty() && purifyTexts.isEmpty()
+        ) return
 
-        Log.d("[LivePurify] 视图层净化启用：${purifyIds.size} 个 id，${purifyClasses.size} 个类")
+        Log.d(
+            "[LivePurify] 视图层净化启用：" +
+                    "${purifyIds.size} 个 id / ${purifyClasses.size} 个类 / " +
+                    "${purifyDescs.size} 个 desc / ${purifyTexts.size} 个文案"
+        )
 
         hookPurifyLifecycle()
         hookPurifyWindowAddView()
+        if (purifyVerticalPopup) hookDanmakuRightPadding()
+        if (purifyAppointment) hookChronosGuideHeight()
+    }
+
+    /**
+     * 隐藏右下角浮窗后，B 站仍按浮窗/大卡片的显示状态给 `danmaku_list_area`
+     * 预留右内边距（`FK.g.f()` → `PaddingUtilsKt.setPaddingRight`），导致弹幕右侧
+     * 出现一大块空白。这里拦截该工具方法，把弹幕区的右内边距还原成默认值；
+     * 右侧横排 chronos 浮窗还在显示时保持原样。
+     */
+    private fun hookDanmakuRightPadding() {
+        runCatching {
+            val cls = "com.bilibili.app.comm.list.widget.utils.PaddingUtilsKt"
+                .findClassOrNull(mClassLoader) ?: return@runCatching
+            cls.hookAfterMethod(
+                "setPaddingRight",
+                View::class.java,
+                Int::class.javaPrimitiveType!!
+            ) { param ->
+                if (!purifyVerticalPopup) return@hookAfterMethod
+                val view = param.args.getOrNull(0) as? View ?: return@hookAfterMethod
+                if (danmakuListAreaId == 0 || view.id != danmakuListAreaId) {
+                    return@hookAfterMethod
+                }
+                applyDanmakuRightPadding(view)
+            }
+        }.onFailure { Log.d("[LivePurify] 跳过弹幕区右内边距 hook: $it") }
+    }
+
+    /**
+     * 隐藏「直播预约」引导卡后，B 站仍按引导卡高度压缩弹幕区高度
+     * （`vertical.c.a()` 会调用 `LiveRoomChronosGuideServiceImpl.Fd()` 取高度，
+     * 导致弹幕底部与输入框之间空出一截）。`Fd()` 只被这一处布局计算使用，
+     * 勾选「直播预约」时直接返回 0，让弹幕区铺满互动区域。
+     */
+    private fun hookChronosGuideHeight() {
+        runCatching {
+            val cls = "com.bilibili.bililive.room.ui.chronosguidecard.service.LiveRoomChronosGuideServiceImpl"
+                .findClassOrNull(mClassLoader) ?: return@runCatching
+            val unhook = cls.hookBeforeMethod("Fd") { param ->
+                param.result = 0
+            }
+            chronosHeightHookInstalled = unhook != null
+            Log.d("[LivePurify] 直播预约引导卡高度接管：${chronosHeightHookInstalled}")
+        }.onFailure { Log.d("[LivePurify] 跳过直播预约引导卡高度 hook: $it") }
+    }
+
+    private fun applyDanmakuRightPadding(area: View) {
+        if (hasVisibleRightBanner(area.rootView)) return
+        val target = defaultDanmakuRightPadding(area)
+        if (area.paddingRight == target) return
+        runCatching {
+            area.setPadding(area.paddingLeft, area.paddingTop, target, area.paddingBottom)
+        }
+    }
+
+    private fun defaultDanmakuRightPadding(area: View): Int {
+        val dp = (40 - extendRightDp).coerceAtLeast(0)
+        return (dp * area.resources.displayMetrics.density + 0.5f).toInt()
+    }
+
+    /** 右侧横排 chronos 浮窗还在显示时，弹幕区仍需要给它留位置。 */
+    private fun hasVisibleRightBanner(root: View): Boolean {
+        if (horizontalContainerId == 0) return false
+        val horizontal = runCatching { root.findViewById<View>(horizontalContainerId) }
+            .getOrNull() ?: return false
+        return horizontal.visibility == View.VISIBLE && !isBlankSubtree(horizontal)
+    }
+
+    /** 视图层兜底：B 站直接 setPadding / 改高度时，把被隐藏浮窗占用的空间收回来。 */
+    private fun fixPurifiedLayout(root: View) {
+        if (purifyVerticalPopup && danmakuListAreaId != 0) {
+            val area = runCatching { root.findViewById<View>(danmakuListAreaId) }.getOrNull()
+            if (area != null) applyDanmakuRightPadding(area)
+        }
+        // Fd() hook 没挂上时的兜底：恢复弹幕区高度，避免预约引导卡位置留白
+        if (purifyAppointment && !chronosHeightHookInstalled && brandAnimContainerId != 0) {
+            val brand = runCatching { root.findViewById<View>(brandAnimContainerId) }
+                .getOrNull() ?: return
+            val lp = brand.layoutParams ?: return
+            if (lp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                brand.layoutParams = lp
+            }
+        }
     }
 
     private fun applyPurifyRule(key: String) {
@@ -566,14 +636,41 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             if (id != 0) purifyIds.add(id)
         }
         purifyClasses.addAll(rule.classes)
+        purifyDescs.addAll(rule.descs)
+        purifyTexts.addAll(rule.texts)
     }
 
-    private fun purifyMatches(view: View): Boolean {
+    /** 有稳定标识的浮层：id / 类名 / contentDescription 三选一命中。 */
+    private fun purifyMatchesIdentity(view: View): Boolean {
         val id = view.id
         if (id != View.NO_ID && purifyIds.contains(id)) return true
-        if (purifyClasses.isEmpty()) return false
-        val name = view.javaClass.name
-        return purifyClasses.any { name.endsWith(".$it") }
+        if (purifyClasses.isNotEmpty()) {
+            val name = view.javaClass.name
+            if (purifyClasses.any { name.endsWith(".$it") }) return true
+        }
+        if (purifyDescs.isNotEmpty()) {
+            val desc = runCatching { view.contentDescription?.toString() }.getOrNull()
+            if (desc != null && purifyDescs.contains(desc)) return true
+        }
+        return false
+    }
+
+    /** 没有 id 的列表 item（系统提示）：只能按文案前缀认。 */
+    private fun purifyMatchesText(view: View): Boolean {
+        if (purifyTexts.isEmpty()) return false
+        val text = (view as? TextView)?.text?.toString() ?: return false
+        return purifyTexts.any { text.startsWith(it) }
+    }
+
+    /** 文案命中的是里层 TextView，往上找到列表 item（RecyclerView 的直接子 View）再整条隐藏。 */
+    private fun purifyItemOf(view: View): View {
+        var current = view
+        repeat(4) {
+            val parent = current.parent as? View ?: return current
+            if (parent.javaClass.name.endsWith("RecyclerView")) return current
+            current = parent
+        }
+        return view
     }
 
     private fun hookPurifyLifecycle() {
@@ -628,6 +725,8 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun purifyTree(activity: Activity) {
         val root = activity.window?.decorView ?: return
         purifyHideTree(root)
+        cleanupGiftSlot(root)
+        fixPurifiedLayout(root)
     }
 
     private fun purifyHideTree(view: View) {
@@ -642,12 +741,96 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private fun purifyHide(view: View) {
         if (view.visibility == View.GONE) return
-        if (!purifyMatches(view)) return
-        runCatching {
-            purifying = true
-            view.visibility = View.GONE
+        val target = when {
+            purifyMatchesIdentity(view) -> view
+            // 系统提示：命中的是里层 TextView，要连它所在的列表 item 一起藏
+            purifyMatchesText(view) -> purifyItemOf(view)
+            else -> return
         }
-        purifying = false
+        purifying = true
+        try {
+            target.visibility = View.GONE
+            // 列表 item 只置 GONE 仍会占着原位（RecyclerView 量高时不看 visibility），
+            // 顺手把高度和上下间距归零，弹幕区才不会留一条空白
+            if ((target.parent as? View)?.javaClass?.name?.endsWith("RecyclerView") == true) {
+                collapseItem(target)
+            }
+        } catch (t: Throwable) {
+            Log.e("[LivePurify] 隐藏失败：$t")
+        } finally {
+            purifying = false
+        }
+    }
+
+    /**
+     * 清掉「送人气票」那格槽位（`ll_bottom_area` 的直接子 View）。
+     *
+     * 4.json：底栏剩下 `FrameLayout 119x119 > LinearLayout > ViewGroup`，图标已经不在了，
+     * 三层空壳照样占着 119 宽。只藏图标不够，横排 LinearLayout 是按槽位量宽的。
+     *
+     *  1. 槽位子树里能找到 `iv_gift_icon`（GONE 也在树里）→ 藏那一格；
+     *  2. 图标整个没建出来 → 认「无 id 的 FrameLayout 且整棵子树没有可见内容」那格。
+     *     底栏其它格子要么是 ImageView、要么带 id（输入框 / 送礼 / 清晰度），不会误伤。
+     *
+     * 只在「右下角送人气票」勾选时执行（giftIconId 进了 purifyIds）。
+     */
+    private fun cleanupGiftSlot(root: View) {
+        if (giftIconId == 0 || bottomBarId == 0) return
+        if (!purifyIds.contains(giftIconId)) return
+        val bar = runCatching { root.findViewById<ViewGroup>(bottomBarId) }.getOrNull() ?: return
+        val slot = findGiftSlot(bar) ?: return
+        if (hiddenSlots.add(slot)) Log.d("[LivePurify] 清掉底栏送人气票的空槽位")
+        if (slot.visibility != View.GONE) {
+            purifying = true
+            try {
+                slot.visibility = View.GONE
+            } finally {
+                purifying = false
+            }
+        }
+    }
+
+    private fun findGiftSlot(bar: ViewGroup): View? {
+        for (i in 0 until bar.childCount) {
+            val child = runCatching { bar.getChildAt(i) }.getOrNull() ?: continue
+            val icon = runCatching { child.findViewById<View>(giftIconId) }.getOrNull()
+            if (icon != null) return child
+        }
+        // 图标整个没建出来：退一步认那格空壳
+        for (i in 0 until bar.childCount) {
+            val child = runCatching { bar.getChildAt(i) }.getOrNull() ?: continue
+            if (child.id != View.NO_ID) continue
+            if (!child.javaClass.name.endsWith("FrameLayout")) continue
+            if (isBlankSubtree(child)) return child
+        }
+        return null
+    }
+
+    /** 整棵子树里有没有「看得见的内容」：可见的叶子算有，可见的空容器不算。 */
+    private fun isBlankSubtree(view: View): Boolean {
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = runCatching { view.getChildAt(i) }.getOrNull() ?: continue
+                if (child.visibility == View.VISIBLE && !isBlankSubtree(child)) return false
+            }
+            return true
+        }
+        return view.visibility != View.VISIBLE
+    }
+
+    private fun collapseItem(view: View) {
+        val params = view.layoutParams ?: return
+        val margin = params as? ViewGroup.MarginLayoutParams
+        if (params.height == 0 && (margin == null || (margin.topMargin == 0 && margin.bottomMargin == 0))) return
+        params.height = 0
+        if (margin != null) {
+            margin.topMargin = 0
+            margin.bottomMargin = 0
+        }
+        view.layoutParams = params
+        if (view.minimumHeight != 0) view.minimumHeight = 0
+        view.requestLayout()
+        (view.parent as? View)?.requestLayout()
     }
 
     private fun installPurifyHooks() {
@@ -661,12 +844,18 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         if (purifying || !inLiveRoom) return
                         if (param.args[0] as? Int != View.VISIBLE) return
                         val view = param.thisObject as? View ?: return
-                        if (!purifyMatches(view)) return
-                        runCatching {
+                        // 底栏槽位本身没有 id，规则匹配不到它，单独按集合拦住
+                        if (view in hiddenSlots) {
                             purifying = true
-                            view.visibility = View.GONE
+                            try {
+                                view.visibility = View.GONE
+                            } finally {
+                                purifying = false
+                            }
+                            return
                         }
-                        purifying = false
+                        // 命中规则就再藏一次（purifyHide 内部自己判断，文案型规则也走这里）
+                        purifyHide(view)
                     }
                 })?.let { purifyHooks.add(it) }
         }
@@ -681,6 +870,20 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             if (purifying || !inLiveRoom) return
                             val view = param.args.firstOrNull() as? View ?: return
                             purifyHideTree(view)
+                            // 弹幕区/互动区刚挂上来时同步收掉被隐藏浮窗预留的空间
+                            if (purifyVerticalPopup || purifyAppointment) {
+                                val id = view.id
+                                if (id != View.NO_ID && (id == danmakuListAreaId ||
+                                            id == brandAnimContainerId || id == interactionContainerId)
+                                ) {
+                                    fixPurifiedLayout(view.rootView)
+                                }
+                            }
+                            // 只在「直接加进底栏」时清槽位，弹幕那种高频 addView 不参与
+                            val parent = param.thisObject as? View
+                            if (parent != null && bottomBarId != 0 && parent.id == bottomBarId) {
+                                cleanupGiftSlot(parent)
+                            }
                         }
                     })?.let { purifyHooks.add(it) }
                 }
@@ -707,7 +910,12 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         purifyHooks.clear()
     }
 
-    private class PurifyRule(val ids: List<String>, val classes: List<String>)
+    private class PurifyRule(
+        val ids: List<String> = emptyList(),
+        val classes: List<String> = emptyList(),
+        val descs: List<String> = emptyList(),
+        val texts: List<String> = emptyList(),
+    )
 
     // endregion
 

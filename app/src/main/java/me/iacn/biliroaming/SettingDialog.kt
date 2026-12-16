@@ -42,6 +42,7 @@ import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.hook.JsonHook
 import me.iacn.biliroaming.hook.SplashHook
 import me.iacn.biliroaming.ui.MaterialSettingsDialog
+import me.iacn.biliroaming.ui.VideoPurifySpec
 import me.iacn.biliroaming.utils.*
 import me.iacn.biliroaming.utils.UposReplaceHelper.isLocatedCn
 import java.io.ByteArrayOutputStream
@@ -113,6 +114,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             findPreference("filter_comment")?.onPreferenceClickListener = this
             findPreference("copy_access_key")?.onPreferenceClickListener = this
             findPreference("purify_story_video_ad")?.onPreferenceClickListener = this
+            findPreference("purify_video_page")?.onPreferenceClickListener = this
             findPreference("long_press_speed")?.onPreferenceClickListener = this
             findPreference("half_screen_quality")?.onPreferenceClickListener = this
             findPreference("full_screen_quality")?.onPreferenceClickListener = this
@@ -275,14 +277,12 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 false
             }
             val supportMain = !isBuiltIn || !is64 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            var supportDrawer = instance.homeUserCenterClass != null
             var supportDrawerStyle = true
             var supportAddTag = true
             var supportCustomTheme = true
             when (platform) {
                 "android_hd" -> {
                     supportCustomizeTab = false
-                    supportDrawer = false
                     supportDrawerStyle = false
                     supportAddTag = false
                     supportCustomTheme = false
@@ -293,8 +293,6 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             val supportStoryVideo = instance.storyVideoActivityClass != null
             val supportPurifyShare = instance.shareClickResultClass != null
             val supportDownloadThread = versionCode < 6630000 || versionCode >= 6900000
-            if (!supportDrawer)
-                disablePreference("drawer")
             if (!supportSplashHook) {
                 disablePreference("custom_splash")
                 disablePreference("custom_splash_logo")
@@ -325,7 +323,6 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 disablePreference("replace_story_video")
             }
             if (!supportDrawerStyle) {
-                disablePreference("drawer_style_switch")
                 disablePreference("drawer_style")
             }
             if (!supportPurifyShare) {
@@ -929,6 +926,45 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             return true
         }
 
+        /**
+         * 「视频页净化」旧版界面（Material 界面初始化失败时的兜底）。
+         *
+         * 条目来自 [VideoPurifySpec]，和 Material 弹窗共用一份数据，同样是一个多选列表：
+         * 确定时按勾选写回各自的 boolean key，重置写回默认值。
+         */
+        private fun onVideoPurifyClick(): Boolean {
+            val items = VideoPurifySpec.items
+            val entries = Array(items.size) { XposedInit.moduleRes.getString(items[it].titleRes) }
+            val checked = BooleanArray(items.size) {
+                prefs.getBoolean(items[it].key, items[it].default)
+            }
+            AlertDialog.Builder(activity)
+                .setTitle(XposedInit.moduleRes.getString(R.string.purify_video_page_title))
+                .setMultiChoiceItems(entries, checked) { _, which, isChecked ->
+                    checked[which] = isChecked
+                }
+                .setPositiveButton(activity.getString(android.R.string.ok)) { _, _ ->
+                    val selected = items.indices.filter { checked[it] }.toSet()
+                    val keys = VideoPurifySpec.resolve(selected)
+                    prefs.edit().apply {
+                        items.forEach { putBoolean(it.key, it.key in keys) }
+                    }.apply()
+                    Toast.makeText(
+                        activity,
+                        XposedInit.moduleRes.getString(R.string.prefs_save_success_and_reboot),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .setNeutralButton(activity.getString(R.string.material_dialog_reset)) { _, _ ->
+                    prefs.edit().apply {
+                        items.forEach { putBoolean(it.key, it.default) }
+                    }.apply()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return true
+        }
+
         private fun onLongPressSpeedClick(): Boolean {
             AlertDialog.Builder(activity).run {
                 val view = context.inflateLayout(R.layout.seekbar_dialog)
@@ -1002,6 +1038,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             "filter_comment" -> onFilterCommentClick()
             "copy_access_key" -> onCopyAccessKeyClick()
             "purify_story_video_ad" -> onPurifyStoryVideoAdClick()
+            "purify_video_page" -> onVideoPurifyClick()
             "long_press_speed" -> onLongPressSpeedClick()
             "half_screen_quality" -> onQualityClick(
                 "half_screen_quality",
