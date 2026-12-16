@@ -19,6 +19,8 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -61,6 +63,13 @@ import java.util.WeakHashMap
  * 4. 关注页（dy_item_archive / dy_item_livercmd）与番剧页（bangumi_item_common_vcard）
  *    卡片没有上述反馈菜单入口：仅在这些 View 原本没有长按监听时才补挂直接保存封面的
  *    长按监听；已有长按监听的 View 一律不接管、不覆盖。
+ *
+ * 5. 用户页（空间页为 WebView H5）投稿页：
+ *    空间页由 LocalAuthorSpaceActivity 使用 HiloWebView（内部为 android.webkit.WebView，
+ *    字段 a）加载本地 H5，WebViewClient 为 HiloClient。投稿 tab 的视频封面没有长按处理，
+ *    这里在 HiloWebView 创建时向内部 WebView 注入 JS 桥接对象，并在 HiloClient.onPageFinished
+ *    后注入事件委托脚本：长按投稿列表中的视频封面时直接回调原生保存封面并提示结果，
+ *    同时阻止 WebView 默认长按菜单以及松手后误触发的卡片点击。
  */
 class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
@@ -74,6 +83,9 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 首页「直播」标签页卡片：卡片数据 -> 封面 ImageView，用于下载失败时回退。 */
     private val liveCoverViewMap = WeakHashMap<Any, ImageView>()
+
+    /** 已经注入过保存封面 JS 桥接对象的 WebView。 */
+    private val injectedCoverBridgeViews = WeakHashMap<WebView, Boolean>()
 
     private val coverId by lazy { getId(ID_COVER) }
     private val dyVideoCoverId by lazy { getId(ID_DY_VIDEO_COVER) }
@@ -104,6 +116,8 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         runCatching { hookLiveTabDirectLongClick() }.onFailure { Log.e(it) }
         // 首页经典三点菜单（首页长按直播间）里注入的「保存封面」行：统一文字居中。
         runCatching { hookThreePointMenuRowStyle() }.onFailure { Log.e(it) }
+        // 用户页（WebView H5）投稿页：长按视频封面直接保存。
+        runCatching { hookAuthorSpaceCoverWebView() }.onFailure { Log.e(it) }
     }
 
     // ---------------------------------------------------------------- 首页视频（V5 反馈菜单）
@@ -573,6 +587,82 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         Log.d("LongPressSaveCover: hooked bangumi page card")
     }
 
+    // ---------------------------------------------------------------- 用户页（WebView H5）
+
+    /**
+     * 用户空间页（LocalAuthorSpaceActivity）使用 HiloWebView 渲染本地 H5：
+     * - HiloWebView 内部持有 android.webkit.WebView（字段 a），WebViewClient 为 HiloClient；
+     * - 投稿 tab（ArchiveVideo / ArchiveChargingVideo）的视频卡片由 VideoListCard 渲染，
+     *   封面结构为 .video-list-card__cover__content 内的 BImg（div.video-list-card__cover > img）。
+     *
+     * H5 自身没有处理长按，这里在 HiloWebView 创建时向内部 WebView 注入 JS 桥接对象，
+     * 页面加载完成后注入事件委托脚本：长按视频封面时取封面地址和标题回调原生保存，
+     * 复用 saveCoverAsync 完成下载、写入相册以及成功 / 失败提示。
+     */
+    private fun hookAuthorSpaceCoverWebView() {
+        val hiloWebViewClass = "com.bilibili.common.hilowebview.view.HiloWebView"
+            .findClassOrNull(mClassLoader)
+        if (hiloWebViewClass != null) {
+            hiloWebViewClass.hookAfterAllConstructors { param ->
+                if (!enabled) return@hookAfterAllConstructors
+                val self = param.thisObject ?: return@hookAfterAllConstructors
+                val webView = self.getObjectFieldOrNull("a") as? WebView
+                    ?: return@hookAfterAllConstructors
+                ensureCoverJsBridge(webView)
+            }
+            Log.d("LongPressSaveCover: hooked HiloWebView constructors")
+        }
+        val clientClass = "com.bilibili.common.hilowebview.client.HiloClient"
+            .findClassOrNull(mClassLoader) ?: return
+        clientClass.hookAfterAllMethods("onPageFinished") { param ->
+            if (!enabled) return@hookAfterAllMethods
+            val webView = param.args.getOrNull(0) as? WebView ?: return@hookAfterAllMethods
+            val url = param.args.getOrNull(1) as? String ?: return@hookAfterAllMethods
+            if (!isAuthorSpaceUrl(url)) return@hookAfterAllMethods
+            ensureCoverJsBridge(webView)
+            webView.evaluateJavascript(AUTHOR_SPACE_COVER_JS, null)
+        }
+        Log.d("LongPressSaveCover: hooked author space web view")
+    }
+
+    private fun isAuthorSpaceUrl(url: String): Boolean =
+        url.contains("hilo.bilibili.com/author_space") || url.contains("/author_space/")
+
+    private fun ensureCoverJsBridge(webView: WebView) {
+        if (injectedCoverBridgeViews.containsKey(webView)) return
+        val context = webView.context.applicationContext
+            ?: AndroidAppHelper.currentApplication() ?: return
+        val bridge = object : Any() {
+            @Suppress("unused")
+            @JavascriptInterface
+            fun saveCover(url: String?, title: String?) {
+                if (!enabled) return
+                saveCoverAsync(context, stripCoverResizeSuffix(url), null, title)
+            }
+        }
+        runCatching {
+            webView.addJavascriptInterface(bridge, JS_BRIDGE_SAVE_COVER)
+        }.onSuccess {
+            injectedCoverBridgeViews[webView] = true
+            Log.d("LongPressSaveCover: injected cover js bridge into web view")
+        }.onFailure { Log.e(it) }
+    }
+
+    /**
+     * BImg 会在封面地址末尾拼接图片处理参数（如 @128w_72h_1e_1c_85q.webp），
+     * 直接下载只能拿到 128x72 的缩略图；去掉处理后缀以保存原封面图。
+     */
+    private fun stripCoverResizeSuffix(url: String?): String? {
+        val raw = url?.trim().orEmpty()
+        if (raw.isEmpty()) return url
+        val queryIndex = raw.indexOf('?')
+        val base = if (queryIndex >= 0) raw.substring(0, queryIndex) else raw
+        val query = if (queryIndex >= 0) raw.substring(queryIndex) else ""
+        val at = base.lastIndexOf('@')
+        if (at <= base.lastIndexOf('/')) return raw
+        return base.substring(0, at) + query
+    }
+
     // ---------------------------------------------------------------- attach helpers
 
     /**
@@ -868,5 +958,148 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         // 经典三点菜单（首页直播）：type=feedback 且无 reasons 会被渲染成普通单行 ImageTitleData
         private const val TYPE_FEEDBACK_THREE_POINT = "feedback"
         private const val SAVE_COVER_THREE_POINT_ID = 114514201L
+
+        // 用户页（WebView H5）投稿页：注入到 HiloWebView 内部 WebView 的 JS 桥接对象名称
+        private const val JS_BRIDGE_SAVE_COVER = "biliRoamingSaveCover"
+
+        /**
+         * 注入到用户空间页（author_space H5）的事件委托脚本：
+         * - 仅处理投稿 tab（.archive-video-wrap / .archive-charging-video-wrap）内视频卡片
+         *   （.video-list-card-wrap）的封面区域（.video-list-card__cover__content），
+         *   不处理头像、头图、动态图片等其它图片；
+         * - 同时监听 contextmenu（WebView 长按图片默认派发）与 touch 长按计时（兜底），
+         *   通过时间戳去重，保证一次长按只触发一次保存；
+         * - 命中后阻止默认长按菜单，并吞掉松手后紧随的 click，避免误进视频详情页。
+         */
+        private val AUTHOR_SPACE_COVER_JS = """
+            (function () {
+              if (window.__biliRoamingSaveCoverHooked) return;
+              window.__biliRoamingSaveCoverHooked = true;
+
+              var BRIDGE_NAME = 'biliRoamingSaveCover';
+              var LONG_PRESS_MS = 500;
+              var MOVE_TOLERANCE = 12;
+              var SAVE_DEDUPE_MS = 1000;
+              var CLICK_SUPPRESS_MS = 800;
+              var lastSaveAt = 0;
+              var suppressClickUntil = 0;
+
+              function closest(el, selector) {
+                while (el) {
+                  if (el.nodeType === 1 && el.matches && el.matches(selector)) return el;
+                  el = el.parentNode;
+                }
+                return null;
+              }
+
+              function findCover(target) {
+                var cover = closest(target, '.video-list-card__cover__content');
+                if (!cover) return null;
+                var card = closest(cover, '.video-list-card-wrap');
+                if (!card) return null;
+                if (!closest(card, '.archive-video-wrap') &&
+                    !closest(card, '.archive-charging-video-wrap')) {
+                  return null;
+                }
+                var img = cover.querySelector('.video-list-card__cover img') || cover.querySelector('img');
+                if (!img) return null;
+                var url = img.currentSrc || img.src || img.getAttribute('data-src') || '';
+                if (!url) return null;
+                if (url.indexOf('data:') === 0 || url.indexOf('blob:') === 0) return null;
+                if (url.indexOf('//') === 0) url = 'https:' + url;
+                var titleEl = card.querySelector('.video-list-card__title');
+                var title = titleEl ? (titleEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+                return { url: url, title: title };
+              }
+
+              function triggerSave(cover) {
+                if (!cover || !cover.url) return false;
+                var now = Date.now();
+                if (now - lastSaveAt < SAVE_DEDUPE_MS) return false;
+                lastSaveAt = now;
+                try {
+                  var bridge = window[BRIDGE_NAME];
+                  if (bridge && typeof bridge.saveCover === 'function') {
+                    bridge.saveCover(cover.url, cover.title || '');
+                    return true;
+                  }
+                } catch (e) {}
+                return false;
+              }
+
+              document.addEventListener('contextmenu', function (e) {
+                var cover = findCover(e.target);
+                if (!cover) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (triggerSave(cover)) {
+                  suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS;
+                }
+              }, true);
+
+              document.addEventListener('click', function (e) {
+                if (Date.now() < suppressClickUntil) {
+                  suppressClickUntil = 0;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }, true);
+
+              var pressTimer = null;
+              var pressTarget = null;
+              var pressX = 0;
+              var pressY = 0;
+              var pressHandled = false;
+
+              function cancelPress() {
+                if (pressTimer !== null) {
+                  clearTimeout(pressTimer);
+                  pressTimer = null;
+                }
+                pressTarget = null;
+              }
+
+              document.addEventListener('touchstart', function (e) {
+                cancelPress();
+                pressHandled = false;
+                if (!e.touches || e.touches.length !== 1) return;
+                var touch = e.touches[0];
+                pressTarget = e.target;
+                pressX = touch.clientX;
+                pressY = touch.clientY;
+                pressTimer = setTimeout(function () {
+                  pressTimer = null;
+                  var cover = findCover(pressTarget);
+                  if (cover && triggerSave(cover)) {
+                    pressHandled = true;
+                    suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS;
+                  }
+                }, LONG_PRESS_MS);
+              }, true);
+
+              document.addEventListener('touchmove', function (e) {
+                if (pressTimer === null || !e.touches || !e.touches.length) return;
+                var touch = e.touches[0];
+                if (Math.abs(touch.clientX - pressX) > MOVE_TOLERANCE ||
+                    Math.abs(touch.clientY - pressY) > MOVE_TOLERANCE) {
+                  cancelPress();
+                }
+              }, true);
+
+              document.addEventListener('touchend', function (e) {
+                cancelPress();
+                if (pressHandled) {
+                  pressHandled = false;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }, true);
+
+              document.addEventListener('touchcancel', function () {
+                cancelPress();
+                pressHandled = false;
+              }, true);
+            })();
+        """.trimIndent()
     }
 }
