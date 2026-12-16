@@ -166,6 +166,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { LiveQualityHook(lpparam.classLoader) }
                     startHook { StoryPlayerAdHook(lpparam.classLoader) }
                     startHook { LongPressSpeed(lpparam.classLoader) }
+                    // PR #14：视频页净化（充电按钮/歌曲剧集栏/视频提及），按 9.8 视图结构编写，9.23 实测
+                    startHookDeferred { VideoPagePurifyHook(lpparam.classLoader) }
                     }
                     Log.d("HookTime: 全部 hook 安装耗时 = " + (android.os.SystemClock.elapsedRealtime() - hooksBeginAt) + "ms")
                 }

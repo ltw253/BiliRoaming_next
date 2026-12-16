@@ -185,6 +185,11 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "purify_video_page" -> {
+            MaterialFilterDialogs.showVideoPurify(factory, preference.sharedPreferences)
+            true
+        }
+
         "prefer_bottom_tab" -> {
             showItemsCustomizer(preference, bottomBar = true)
             true

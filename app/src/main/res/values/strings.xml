@@ -648,4 +648,11 @@
 
     <string name="material_badge_unimplemented">未实现</string>
     <string name="ext_reuse_home_filter_summary">打开首页过滤设置，复用其类型/关键词规则</string>
+
+    <!-- 视频页净化（PR #14） -->
+    <string name="purify_video_page_title">视频页净化</string>
+    <string name="purify_video_page_summary">充电按钮、各类广告、下方推荐、评论区等（点按选择要移除的项）</string>
+    <string name="purify_video_charge_title">移除充电按钮</string>
+    <string name="purify_video_bgm_bar_title">移除歌曲/剧集栏</string>
+    <string name="purify_video_mention_title">移除视频提及卡片</string>
 </resources>

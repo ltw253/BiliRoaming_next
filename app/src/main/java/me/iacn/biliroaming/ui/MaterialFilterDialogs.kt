@@ -890,6 +890,36 @@ internal object MaterialFilterDialogs {
         inputType = inputType,
     )
 
+    // ------------------------------------------------------------ 视频页净化（PR #14 移植）
+
+    /**
+     * 「视频页净化」二级多选菜单：PR #14 的 VideoPurifySpec 条目 + 本分支 9.23 保留项。
+     * 存储仍是每个功能自己的 boolean key。
+     */
+    fun showVideoPurify(factory: MaterialDialogFactory, prefs: SharedPreferences) {
+        val items = VideoPurifySpec.items
+        val checked = items.indices
+            .filter { prefs.getBoolean(items[it].key, items[it].default) }
+            .toSet()
+        factory.multiChoice(
+            title = factory.string(R.string.purify_video_page_title),
+            entries = items.map { factory.string(it.titleRes) },
+            checkedIndices = checked,
+            onConfirm = { selected ->
+                val keys = VideoPurifySpec.resolve(selected)
+                prefs.edit().apply {
+                    items.forEach { putBoolean(it.key, it.key in keys) }
+                }.apply()
+                Log.toast(factory.string(R.string.prefs_save_success_and_reboot))
+            },
+            onReset = {
+                prefs.edit().apply {
+                    items.forEach { putBoolean(it.key, it.default) }
+                }.apply()
+            },
+        )
+    }
+
     private fun divider(context: Context, t: MaterialThemeHelper): View =
         View(context).apply {
             setBackgroundColor(
@@ -914,5 +944,69 @@ internal object MaterialFilterDialogs {
             }
         }
         return true
+    }
+}
+
+
+/**
+ * 「视频页净化」二级菜单条目表（PR #14 移植 + 9.23 保留项）。
+ * 依赖关系：仅展示UP主投稿视频 → 移除相关推广；移除所有内容 → 仅展示UP主投稿视频。
+ * 未启用的旧 key（如 remove_elec_button / block_activity_tab）由 ProtoBufHook 兼容读取。
+ */
+internal object VideoPurifySpec {
+    class Item(
+        val key: String,
+        val titleRes: Int,
+        val default: Boolean,
+        val dependsOn: String? = null,
+    )
+
+    val items = listOf(
+        // 9.23 视图层净化（PR #14 新增）
+        Item("purify_video_charge", R.string.purify_video_charge_title, true),
+        Item("purify_video_bgm_bar", R.string.purify_video_bgm_bar_title, true),
+        Item("purify_video_mention", R.string.purify_video_mention_title, true),
+
+        // 播放器广告
+        Item("remove_pause_ad", R.string.remove_pause_ad_title, true),
+        Item("skip_reward_ad", R.string.skip_reward_ad_title, false),
+        Item("block_up_rcmd_ads", R.string.block_up_rcmd_ads_title, false),
+
+        // 详情页广告与推荐
+        Item("block_view_page_ads", R.string.block_view_page_ads_title, true),
+        Item("block_upper_recommend_ad", R.string.block_video_ad_title, true),
+        Item("remove_video_relate_promote", R.string.remove_video_relate_promote_title, false),
+        Item("remove_video_relate_only_av", R.string.remove_video_relate_only_av_title, false, "remove_video_relate_promote"),
+        Item("remove_video_relate_nothing", R.string.remove_video_relate_nothing_title, false, "remove_video_relate_only_av"),
+        Item("remove_video_UgcSeason", R.string.remove_video_UgcSeason_title, false),
+        Item("remove_video_honor", R.string.remove_video_honor_title, false),
+        Item("remove_video_cmd_dms", R.string.remove_video_cmd_dms_title, false),
+
+        // 评论区相关
+        Item("block_word_search", R.string.block_word_search_title, false),
+        Item("block_comment_guide", R.string.block_comment_guide_title, false),
+        Item("block_video_comment", R.string.block_video_comment_title, false),
+
+        // 本分支 9.23 保留项
+        Item("remove_video_popups", R.string.remove_video_popups_title, false),
+        Item("block_fan_guide", R.string.ext_block_fan_guide_title, false),
+        Item("block_activity_label", R.string.ext_block_activity_label_title, false),
+        Item("block_dm_feedback", R.string.block_dm_feedback_title, false),
+    )
+
+    fun resolve(indices: Set<Int>): Set<String> {
+        val keys = indices.mapNotNull { items.getOrNull(it)?.key }.toMutableSet()
+        var changed = true
+        while (changed) {
+            changed = false
+            items.forEach { item ->
+                val parent = item.dependsOn ?: return@forEach
+                if (item.key in keys && parent !in keys) {
+                    keys.add(parent)
+                    changed = true
+                }
+            }
+        }
+        return keys
     }
 }

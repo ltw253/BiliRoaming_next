@@ -77,7 +77,9 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val blockModules = hidden && sPrefs.getBoolean("block_modules", false)
     private val blockUpperRecommendAd = sPrefs.getBoolean("block_upper_recommend_ad", true)
     private val blockVideoComment = hidden && sPrefs.getBoolean("block_video_comment", false)
-    private val blockActivityTab = sPrefs.getBoolean("block_activity_tab", false)
+    private val blockActivityTab =
+        (hidden && sPrefs.getBoolean("purify_video_mention", true)) ||
+                sPrefs.getBoolean("block_activity_tab", false)
     private val blockFanGuide = sPrefs.getBoolean("block_fan_guide", false)
     private val blockDmFeedback = sPrefs.getBoolean("block_dm_feedback", false)
     private val blockActivityLabel = sPrefs.getBoolean("block_activity_label", false)
@@ -85,7 +87,9 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val checkComment = sPrefs.getBoolean("check_comment", false)
     private val blockCommentRating = sPrefs.getBoolean("block_comment_rating", false)
     private val blockCommentFeedback = sPrefs.getBoolean("block_comment_feedback", false)
-    private val removeElecButton = sPrefs.getBoolean("remove_elec_button", false)
+    private val removeElecButton =
+        (hidden && sPrefs.getBoolean("purify_video_charge", true)) ||
+                sPrefs.getBoolean("remove_elec_button", false)
     private val blockViewPageAds = sPrefs.getBoolean("block_view_page_ads", true)
 
 
