@@ -79,3 +79,14 @@ PR：`ltw253/BiliRoaming_next#14` —「一大堆修复与优化」
 
 - 新增：`long_press_save_cover`、`purify_video_page`、`vip_section_pull_up`
 - 从 UI 移除（22）：`block_comment_guide`、`block_up_rcmd_ads`、`block_upper_recommend_ad`、`block_video_comment`、`block_view_page_ads`、`block_word_search`、`comment_copy`、`disable_main_page_story`、`drawer`、`drawer_style_switch`、`hide_live_watermark`、`no_live_mask`、`remove_pause_ad`、`remove_up_vip_label`、`remove_video_UgcSeason`、`remove_video_cmd_dms`、`remove_video_honor`、`remove_video_relate_nothing`、`remove_video_relate_only_av`、`remove_video_relate_promote`、`save_comment_image`、`skip_reward_ad`
+
+## 9.23 实测适配记录（批次 1–3，2026-12-17）
+
+- **VideoPagePurifyHook**：9.23 可用。实机日志 `VideoPurify: 充电=true 歌曲剧集栏=true 视频提及=true`、`已隐藏充电按钮`，充电按钮消失；9.23 的 `UnitedBizDetailsActivity` 不重写 `onResume`，原 `cls.hookAfterMethod("onResume")` 抛 `NoSuchMethodError`，已改为挂 `Activity.onResume` + 类名过滤。
+- **JsonHook 直播净化**：9.23 可用；`liveWatermark` 已验证（通过本分支 Compose 水印 hook），其他 8 项待逐项验证。9.23 的 `LiveRoomActivityV3` 不重写 `onResume`，PR 的兜底 exact hook 抛 `NoSuchMethodError`，已改为只 hook 类自己声明的方法。
+- **WebViewHook 空间净化**：9.23 用户空间是原生页面（`bilibili://space/2` 打开后无 WebView 请求，日志无 `purifySpace`），PR 的 `/x/v2/space` H5 响应改写不会触发；已保留代码供旧版使用，设置标注「实验」。9.23 空间净化需另找原生数据层入口。
+- **LongPressSaveCoverHook**：PR 硬编码 `Ns0.y/Ns0.v/Ns0.q`、`com.bilibili.pegasus.feedbackdialog.model.ThreePointV5*` 等 9.8/9.22 混淆类；9.23 虽有 `ThreePointV5`/`NegativeFeedbackResponse`，但混淆类名与菜单流程不同，不能直接移植，需按 9.23 重新定位。
+- **VipSectionHook**：9.23 dex 中找不到 `bili_layout_main_user_center`、`MineVipModuleManager`、`bili_layout_mine_vip_module_refactoring`，我的页面已非该视图结构，PR 的「整体上提」方案无法直接套用。
+- **AdBlockHook**：9.23 dex 中找不到 `AdPanelHelper`，PR 的暂停广告面板/倒计时视图 hook 大概率不生效；本分支已有暂停广告处理逻辑保留。
+- **CopyHook 重写**：9.23 仍有 `comment3`、`CommentItem$MenuItem`、`CommentSpanEllipsisTextView`，但 PR 硬编码 `vl.e`/`vl.h`/`holder.U`/`kntr.common.comment.page.ui.O0/x0`，需按 9.23 混淆类重定位后才能移植。
+- **BiliBiliPackage / XposedInit**：因不整体 merge，本分支未引入 PR 对旧 hook 的删除；`WebViewHook` 已按 PR 改为常驻安装（主进程 + `:web`），启动无 `[E]`。
