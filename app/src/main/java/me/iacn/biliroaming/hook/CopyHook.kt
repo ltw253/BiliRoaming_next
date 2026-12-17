@@ -195,10 +195,10 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         }
                     }
                     // 部分路径直接用 setText 设置简介文本，同样要捕获全文并安装长按监听
-                    clazz.hookAfterMethod(
+                    clazz.hookAfterIfDeclared(
                         "setText", CharSequence::class.java, TextView.BufferType::class.java
                     ) { param ->
-                        val view = param.thisObject as? View ?: return@hookAfterMethod
+                        val view = param.thisObject as? View ?: return@hookAfterIfDeclared
                         val text = (param.args.getOrNull(0) as? CharSequence)?.toString()
                         if (!text.isNullOrEmpty()) {
                             val old = descFullText[view]
@@ -208,7 +208,7 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     }
                     // 诊断：触摸是否真的到达简介视图（用于判断长按是否被上层拦截）
                     var touchLogged = false
-                    clazz.hookAfterMethod("onTouchEvent", MotionEvent::class.java) { _ ->
+                    clazz.hookAfterIfDeclared("onTouchEvent", MotionEvent::class.java) { _ ->
                         if (!touchLogged) {
                             touchLogged = true
                             Log.d("CopyHook: 简介视图收到触摸事件")
@@ -217,10 +217,10 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     // 9.8.0 的简介控件在 setter 触发时尚未挂载/布局（日志显示 attached=false、
                     // 遍历只有 1 个 View），真正的文字控件是之后才添加的子 View。
                     // 因此在挂载与每次布局时重新递归安装监听，覆盖后来加入的子 View。
-                    clazz.hookAfterMethod("onAttachedToWindow") { param ->
+                    clazz.hookAfterIfDeclared("onAttachedToWindow") { param ->
                         (param.thisObject as? View)?.let { installDescLongClick(it) }
                     }
-                    clazz.hookAfterMethod(
+                    clazz.hookAfterIfDeclared(
                         "onLayout",
                         Boolean::class.javaPrimitiveType,
                         Int::class.javaPrimitiveType,
@@ -338,10 +338,10 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             ).forEach { className ->
                 val commentViewClass = className.findClassOrNull(mClassLoader) ?: return@forEach
                 Log.d("CopyHook: 评论长按 hook 已挂载 ${commentViewClass.name}")
-                commentViewClass.hookAfterMethod(
+                commentViewClass.hookAfterIfDeclared(
                     "setText", CharSequence::class.java, TextView.BufferType::class.java
                 ) { param ->
-                    val view = param.thisObject as? View ?: return@hookAfterMethod
+                    val view = param.thisObject as? View ?: return@hookAfterIfDeclared
                     // 首次安装监听时，若 App 已自行注册长按监听，说明模块会覆盖它
                     if (longClickViews.add(view) && view.hasOnLongClickListeners()) {
                         Log.d("CopyHook: 评论控件已有长按监听，将被模块覆盖 class=${view.javaClass.name}")
@@ -1690,11 +1690,23 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     param.thisObject?.callMethodAs<Any?>("getIntent")
                 })
             }
-            activityClass.hookAfterMethod(
-                "onNewIntent",
-                android.content.Intent::class.java
-            ) { param ->
-                reader(param.args[0])
+            val onNewIntentHooker: Hooker = { param -> reader(param.args[0]) }
+            if (activityClass.declaredMethods.any { it.name == "onNewIntent" }) {
+                activityClass.hookAfterMethod(
+                    "onNewIntent",
+                    android.content.Intent::class.java,
+                    hooker = onNewIntentHooker
+                )
+            } else {
+                // 9.23 的 VertexActivity 不重写 onNewIntent，挂基类并按类名过滤
+                Activity::class.java.hookAfterMethod(
+                    "onNewIntent",
+                    android.content.Intent::class.java
+                ) { param ->
+                    if (param.thisObject?.javaClass?.name == activityClass.name) {
+                        reader(param.args[0])
+                    }
+                }
             }
             // 回到前台（例如从视频页/评论页返回）：新代次并清空捕获，丢弃其它页面的数据。
             // VertexActivity 未覆写 onResume（exact 查找会 NoSuchMethodError），改挂基类 Activity.onResume，
@@ -1959,5 +1971,24 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (t.matches(Regex("^(播放|点赞|投币|收藏|评论|弹幕|分享)\\s*\\d+(\\.\\d+)?[万亿]?$"))) return true
         if (t.matches(Regex("^\\d{4}[-/.年]\\d{1,2}.*$"))) return true
         return false
+    }
+
+    /** 仅在类自己声明了该方法时才安装精确 hook，避免 9.23 上继承方法导致的 NoSuchMethodError 日志。 */
+    private fun Class<*>.hookAfterIfDeclared(
+        method: String,
+        vararg params: Any?,
+        hooker: (MethodHookParam) -> Unit,
+    ) {
+        if (declaredMethods.none { it.name == method }) return
+        hookAfterMethod(method, *params, hooker = hooker)
+    }
+
+    private fun Class<*>.hookBeforeIfDeclared(
+        method: String,
+        vararg params: Any?,
+        hooker: (MethodHookParam) -> Unit,
+    ) {
+        if (declaredMethods.none { it.name == method }) return
+        hookBeforeMethod(method, *params, hooker = hooker)
     }
 }

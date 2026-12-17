@@ -126,7 +126,17 @@ class DynamicHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val detailReqClass = "com.bapis.bilibili.app.dynamic.v2.DynDetailReq"
             for (methodName in arrayOf("dynDetail", "executeDynDetail")) {
                 runCatching {
-                    dynamicMossV2?.hookBeforeMethod(
+                    val moss = dynamicMossV2 ?: run {
+                        Log.d("DynamicText: DynamicMoss 未找到")
+                        return@runCatching
+                    }
+                    if (moss.declaredMethods.none {
+                            it.name == methodName && it.parameterTypes.size == 2
+                        }) {
+                        Log.d("DynamicText: 钩子 $methodName 未找到")
+                        return@runCatching
+                    }
+                    moss.hookBeforeMethod(
                         methodName,
                         detailReqClass,
                         instance.mossResponseHandlerClass
