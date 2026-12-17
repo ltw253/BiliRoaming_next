@@ -116,7 +116,7 @@
     <string name="comment_copy_summary">禁用长按评论/动态/视频简介复制到剪切板（减少误触）</string>
     <string name="comment_copy_title">去除长按复制</string>
     <string name="comment_copy_enhance_title">长按自由复制</string>
-    <string name="comment_copy_enhance_summary">长按私信/评论/动态/视频简介时弹出自由选择对话框，需要开启“去除长按复制”</string>
+    <string name="comment_copy_enhance_summary">长按私信/评论/动态/视频简介时弹出自由选择对话框，需要开启“去除长按复制”（9.23 评论区为 Compose，可能取不到正文；原生「复制」仍可用）</string>
     <string name="copy_comment_title">评论自由复制</string>
     <string name="copy_comment_summary">评论复制按钮可以自由复制</string>
     <string name="block_video_ad_title">屏蔽视频下方推荐</string>

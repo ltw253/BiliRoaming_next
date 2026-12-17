@@ -522,11 +522,15 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         ) {
                             return@hookBeforeMethod
                         }
-                        val text = runCatchingOrNull {
+                        val rawText = runCatchingOrNull {
                             findTextAtPoint(
                                 activity.window?.decorView, event.rawX, event.rawY
                             )
                         }
+                        // 9.23：评论区为 Compose 渲染，按坐标取到的往往是「938000播放」这类
+                        // 数据/元信息 TextView。把它当成正文会弹出错误的自由复制内容，
+                        // 这里过滤掉，让流程继续尝试 Compose 语义/原生菜单。
+                        val text = rawText?.takeUnless { looksLikeChromeText(it) }
                         if (text.isNullOrEmpty() || text.length < 5) {
                             val hits = runCatchingOrNull {
                                 viewsAtPoint(
@@ -1945,5 +1949,15 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }.apply {
             findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
         }
+    }
+
+    /** 是否为播放量/点赞数/日期等界面元信息，而非可复制正文。 */
+    private fun looksLikeChromeText(text: CharSequence): Boolean {
+        val t = text.toString().trim()
+        if (t.isEmpty()) return true
+        if (t.matches(Regex("^\\d+(\\.\\d+)?[万亿]?\\s*(播放|点赞|投币|收藏|评论|弹幕|分享)?$"))) return true
+        if (t.matches(Regex("^(播放|点赞|投币|收藏|评论|弹幕|分享)\\s*\\d+(\\.\\d+)?[万亿]?$"))) return true
+        if (t.matches(Regex("^\\d{4}[-/.年]\\d{1,2}.*$"))) return true
+        return false
     }
 }
