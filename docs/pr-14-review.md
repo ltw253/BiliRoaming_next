@@ -90,3 +90,12 @@ PR：`ltw253/BiliRoaming_next#14` —「一大堆修复与优化」
 - **AdBlockHook**：9.23 dex 中找不到 `AdPanelHelper`，PR 的暂停广告面板/倒计时视图 hook 大概率不生效；本分支已有暂停广告处理逻辑保留。
 - **CopyHook 重写**：9.23 仍有 `comment3`、`CommentItem$MenuItem`、`CommentSpanEllipsisTextView`，但 PR 硬编码 `vl.e`/`vl.h`/`holder.U`/`kntr.common.comment.page.ui.O0/x0`，需按 9.23 混淆类重定位后才能移植。
 - **BiliBiliPackage / XposedInit**：因不整体 merge，本分支未引入 PR 对旧 hook 的删除；`WebViewHook` 已按 PR 改为常驻安装（主进程 + `:web`），启动无 `[E]`。
+
+## 批次 4：9.23 评论复制实测（2026-12-17）
+
+- 9.23 评论区长按后出现的是**原生评论操作菜单**（回复/分享/复制/硬核会员举报/加入黑名单），点击原生「复制」会正确复制整条评论（Toast「已复制该评论」，剪贴板为完整评论正文），说明基础复制在 9.23 原生可用。
+- PR 的 CopyHook 重写硬编码 9.8/9.22 类：`vl.e`、`vl.h`、`com.bilibili.app.comment3.ui.holder.U`、`kntr.common.comment.page.ui.O0/x0`；9.23 dex 中均不存在，无法直接移植「复制」→「自由复制」菜单项替换。
+- 本分支旧 CopyHook 在 9.23 长按评论时走 Compose/坐标兜底，按坐标命中到广告卡的 `938000播放` TextView，弹出错误的「自由复制内容：938000播放」。
+- 已修复：`looksLikeChromeText()` 过滤播放量/点赞数/日期等元信息，不再把这类文本当正文；实机长按后不再弹错误内容，原生评论菜单照常可用。
+- `comment_copy` / `comment_copy_enhance` / `copy_comment` 已标注「实验」，`comment_copy_enhance` 说明补充「9.23 评论区为 Compose，可能取不到正文；原生『复制』仍可用」。
+- 待办：若要在 9.23 实现 PR 的「自由复制」菜单项，需先定位 9.23 评论 Compose 菜单的渲染与点击回调（PR 的 kntr/comment3 View 路径不适用）。
