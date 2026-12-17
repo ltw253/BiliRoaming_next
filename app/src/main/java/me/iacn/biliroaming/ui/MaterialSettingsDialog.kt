@@ -1102,6 +1102,8 @@ class MaterialSettingsDialog private constructor(
         "disable_coloros_transitions", "disable_avif", "disallow_collect_privacy_info",
         "disable_non_official_alert", "not_suicide", "disable_comm_skin", "skin",
         "disable_hot_patch",
+        // PR #14 WebView 空间净化：9.23 空间页为原生实现，实测未触发，仅旧版 H5 可能生效
+        "customize_space",
         // PR #14 视频页净化二级菜单（9.23 需实测）
         "purify_video_page", "purify_video_charge", "purify_video_bgm_bar", "purify_video_mention",
         // 本次接线后待实机确认的项

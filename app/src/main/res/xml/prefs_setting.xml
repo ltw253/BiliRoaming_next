@@ -138,7 +138,6 @@
         <SwitchPreference android:defaultValue="false" android:key="pic_no_fold" android:summary="@string/ext_pic_no_fold_summary" android:title="@string/ext_pic_no_fold_title" />
         <SwitchPreference android:defaultValue="false" android:key="force_old_comments" android:title="@string/ext_force_old_comments_title" />
         <SwitchPreference android:defaultValue="false" android:key="show_sex" android:title="@string/ext_show_sex_title" />
-        <SwitchPreference android:key="save_comment_image" android:summary="@string/save_comment_image_summary" android:title="@string/save_comment_image_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_video_detail">
         <Preference android:key="purify_video_page" android:summary="@string/purify_video_page_summary" android:title="@string/purify_video_page_title" />

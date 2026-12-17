@@ -680,13 +680,19 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         Activity::class.java.hookBeforeMethod("onPause") { param ->
             (param.thisObject as? Activity)?.let { onLiveRoomPause(it) }
         }
-        // 兜底：某些版本房间页不回调 super.onResume，直接挂到房间 Activity 上
+        // 兜底：某些版本房间页不回调 super.onResume，直接挂到房间 Activity 声明的方法上。
+        // 9.23 的 LiveRoomActivityV3 不重写 onResume，exact hook 会抛 NoSuchMethodError；
+        // 只挂它自己声明的方法（继承来的由上面的 Activity 全局 hook 覆盖）。
         instance.liveRoomActivityClass?.let { cls ->
             runCatching {
-                cls.hookAfterMethod("onResume") { param ->
+                cls.declaredMethods.firstOrNull {
+                    it.name == "onResume" && it.parameterTypes.isEmpty()
+                }?.hookAfterMethod { param ->
                     (param.thisObject as? Activity)?.let { onLiveRoomResume(it) }
                 }
-                cls.hookBeforeMethod("onPause") { param ->
+                cls.declaredMethods.firstOrNull {
+                    it.name == "onPause" && it.parameterTypes.isEmpty()
+                }?.hookBeforeMethod { param ->
                     (param.thisObject as? Activity)?.let { onLiveRoomPause(it) }
                 }
             }
