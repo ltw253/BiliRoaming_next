@@ -25,7 +25,7 @@
 | `*_noroot.apk` | LSPatch 整合版，**无需 root**，也无需安装 LSPatch 管理器 |
 | `BiliRoaming_*.apk` | Xposed 模块，供 root / LSPosed 用户使用 |
 
-支持的客户端：哔哩哔哩 Android **9.8.0**（`tv.danmaku.bili`，versionCode `9080300`）。
+支持的客户端：哔哩哔哩 Android **9.23.0**（`tv.danmaku.bili`，versionCode `9230300`），并保留 **9.8.0** 兼容路径（9.8 未实机回归）。
 
 > 免 root 版与官方版签名不同，安装前请先卸载官方哔哩哔哩或旧版整合包，否则会提示签名冲突。
 

@@ -12,9 +12,13 @@ plugins {
 }
 
 val appVerCode = jgit.repo()?.let { repo ->
-    repo.commitCount("refs/remotes/origin/master")
-        ?: repo.commitCount("refs/remotes/origin/main")
-        ?: repo.commitCount("HEAD")
+    // 取 origin/main 与 HEAD 提交数的较大值：分支合并后版本号仍单调递增，
+    // 避免本地 release 构建与已发布版本 versionCode 相同。
+    listOfNotNull(
+        repo.commitCount("refs/remotes/origin/master"),
+        repo.commitCount("refs/remotes/origin/main"),
+        repo.commitCount("HEAD"),
+    ).maxOrNull()
 } ?: 0
 val appVerName: String by rootProject
 
