@@ -140,6 +140,12 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     if (copyEnabled) {
                     startHookDeferred { CopyCommentHook(lpparam.classLoader) }
                     }
+                    // 9.23 评论长按菜单：在 K3 的点击回调前拦截 COPY（BiliRoamingX 同款思路）
+                    if (sPrefs.getBoolean("copy_comment", false) ||
+                        sPrefs.getBoolean("comment_copy_enhance", false)
+                    ) {
+                    startHook { CommentMenuFreeCopyHook(lpparam.classLoader) }
+                    }
                     startHook { LiveRoomHook(lpparam.classLoader) }
                     startHook { QualityHook(lpparam.classLoader) }
                     startHook { DynamicHook(lpparam.classLoader) }
