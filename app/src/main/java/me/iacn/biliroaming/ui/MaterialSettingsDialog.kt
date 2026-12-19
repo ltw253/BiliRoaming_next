@@ -1077,7 +1077,7 @@ class MaterialSettingsDialog private constructor(
         "block_fan_guide", "block_activity_label", "block_dm_feedback", "time_airborne",
         "relate_keyword_filter", "block_back", "fake_not_in_multi_window",
         // 评论区
-        "comment_copy", "comment_copy_enhance",
+        "comment_copy", "comment_copy_enhance", "copy_comment",
         "block_comment_only_at", "block_comment_goods", "block_comment_op_search",
         "block_comment_rating", "block_comment_feedback", "pic_no_fold",
         "force_old_comments", "block_follow_button",

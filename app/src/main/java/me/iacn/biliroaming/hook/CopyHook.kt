@@ -63,10 +63,6 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 任意复制弹窗的最后显示时间：同一次长按只允许弹一个窗口。 */
     private var lastAnyCopyDialogAt = 0L
 
-    /** 9.23：记录最近一次评论区/详情页长按抬起时间，用于原生「复制」写入剪贴板后弹出自由复制对话框。 */
-    private var lastLongPressUpAt = 0L
-    private var lastLongPressPage = ""
-
     /** 长按允许的手指抖动范围（按屏幕密度换算成 px，默认 20dp）。 */
     private var pressSlopPx = 48f
 
@@ -113,9 +109,6 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         CurrentActivity.install()
         installComposeTextCapture()
         installPageIdCapture()
-        if (sPrefs.getBoolean("copy_comment", false)) {
-            installClipboardFreeCopyHook()
-        }
         instance.descCopyView().zip(instance.descCopy()).forEach { p ->
             val clazz = p.first ?: return@forEach
             val method = p.second ?: return@forEach
@@ -511,12 +504,6 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         // 9.8.0 的动态/opus 页类名不一定含 detail，这里放宽为一组关键字。
                         val pageName = activity.javaClass.name
                         val isTargetPage = TARGET_PAGE_KEYWORDS.any { pageName.contains(it, true) }
-                        if (isTargetPage) {
-                            // 记录这次长按：部分页面（9.23 评论区）正文在 Compose 里取不到，
-                            // 用户随后点原生菜单「复制」时由剪贴板 hook 弹出自由复制对话框。
-                            lastLongPressUpAt = SystemClock.uptimeMillis()
-                            lastLongPressPage = pageName
-                        }
                         if (!isTargetPage) {
                             if (loggedSkipPages.size < 30 && loggedSkipPages.add(pageName)) {
                                 Log.d("CopyHook: 长按兜底跳过 class=$pageName（非目标页面）")
@@ -1878,42 +1865,6 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             calendar.set(year, month - 1, day, hour, minute, 0)
             calendar.timeInMillis / 1000
         } ?: 0L
-    }
-
-    /**
-     * 9.23 评论区是 Compose 原生菜单，无法像 9.8 那样挂到「复制」菜单项上；
-     * 改在原生「复制」写入剪贴板后捕获文本，弹出同样的自由复制对话框（复制的文本已正确）。
-     */
-    private fun installClipboardFreeCopyHook() {
-        runCatching {
-            android.content.ClipboardManager::class.java.hookAfterMethod(
-                "setPrimaryClip",
-                android.content.ClipData::class.java
-            ) { param ->
-                if (!sPrefs.getBoolean("copy_comment", false)) return@hookAfterMethod
-                val now = SystemClock.uptimeMillis()
-                if (lastLongPressUpAt == 0L || now - lastLongPressUpAt > 15000L) {
-                    return@hookAfterMethod
-                }
-                if (lastLongPressPage.isEmpty()) return@hookAfterMethod
-                val activity = CurrentActivity.activity ?: return@hookAfterMethod
-                val clip = param.args.getOrNull(0) as? android.content.ClipData ?: return@hookAfterMethod
-                if (clip.itemCount <= 0) return@hookAfterMethod
-                val text = runCatching {
-                    clip.getItemAt(0).coerceToText(activity)?.toString()
-                }.getOrNull()?.trim().orEmpty()
-                if (text.length < 2) return@hookAfterMethod
-                // 只消费一次长按，避免后续其它复制重复弹窗
-                lastLongPressUpAt = 0L
-                lastLongPressPage = ""
-                Log.d("CopyHook: 捕获评论原生复制 len=${text.length} preview=${text.take(30).replace("\n", "\\n")}")
-                activity.runOnUiThread {
-                    runCatching { showLongPressCopyDialog(activity, text) }
-                        .onFailure { Log.e("CopyHook: 自由复制弹窗失败 $it") }
-                }
-            }
-            Log.d("CopyHook: 已安装评论原生复制捕获（剪贴板）")
-        }.onFailure { Log.e("CopyHook: 评论原生复制捕获安装失败 $it") }
     }
 
     private fun showLongPressCopyDialog(context: Context, text: CharSequence) {
