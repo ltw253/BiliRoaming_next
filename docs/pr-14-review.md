@@ -99,3 +99,20 @@ PR：`ltw253/BiliRoaming_next#14` —「一大堆修复与优化」
 - 已修复：`looksLikeChromeText()` 过滤播放量/点赞数/日期等元信息，不再把这类文本当正文；实机长按后不再弹错误内容，原生评论菜单照常可用。
 - `comment_copy` / `comment_copy_enhance` / `copy_comment` 已标注「实验」，`comment_copy_enhance` 说明补充「9.23 评论区为 Compose，可能取不到正文；原生『复制』仍可用」。
 - 待办：若要在 9.23 实现 PR 的「自由复制」菜单项，需先定位 9.23 评论 Compose 菜单的渲染与点击回调（PR 的 kntr/comment3 View 路径不适用）。
+
+## 重要更正与后续方案（2026-12-19）
+
+- 此前只解包了 39 个 dex 中的 12 个，导致「9.23 不存在目标类」的结论不完全准确。已重新解包全部 dex（`tools/new923_all_dex`）并复查：
+  - `com.bilibili.app.comment3.ui.widget.menu.CommentMoreMenuDialog` 存在（classes6/25/18）
+  - `MineVipModuleManager` 存在（classes31）
+  - `AdPanelHelper` 存在（classes18）
+  - `ThreePointV5Item`、`ThreePointV5` 存在（classes16/21/26/30 等）
+  - `Ns0.*`、`vl.e/vl.h`、`holder.U`、`kntr...O0` 确实不在 9.23（这些是旧混淆名）
+- **评论自由复制**：用户否决了剪贴板捕获方案（改变了原操作流程），已 revert（`be0734c7`），`copy_comment` 恢复「实验」。
+- 9.23 原逻辑的正确挂点：
+  - 菜单：`CommentMoreMenuDialog`（BottomSheetDialogFragment + RecyclerView）
+  - 适配器：`defpackage.g1w`（`b: List<CommentItem.MenuItem>`、`c: Function1<CommentItem.MenuItem.Action, Unit>`）
+  - 点击：`g1w.c` 回调 → `CommentMoreMenuDialog.M(action)` → 原生复制/关闭
+  - 复制动作：`CommentItem.MenuItem.Action.COPY`
+  - 方案：hook `g1w.onBindViewHolder` 后把 COPY 行文案「复制」→「自由复制」；hook 行点击/`g1w.c`，COPY 时不走原生复制而是取评论正文弹自由复制对话框，其它 Action 保持原逻辑。需从 `CommentMoreMenuDialog` 调用方捕获当前 `CommentItem` 正文。
+- 我的服务上提、暂停广告、长按保存封面也需按完整 dex 重新评估（比之前判断更可行）。
