@@ -116,3 +116,11 @@ PR：`ltw253/BiliRoaming_next#14` —「一大堆修复与优化」
   - 复制动作：`CommentItem.MenuItem.Action.COPY`
   - 方案：hook `g1w.onBindViewHolder` 后把 COPY 行文案「复制」→「自由复制」；hook 行点击/`g1w.c`，COPY 时不走原生复制而是取评论正文弹自由复制对话框，其它 Action 保持原逻辑。需从 `CommentMoreMenuDialog` 调用方捕获当前 `CommentItem` 正文。
 - 我的服务上提、暂停广告、长按保存封面也需按完整 dex 重新评估（比之前判断更可行）。
+
+### 进一步纠正（2026-12-19 晚）
+
+- 实测发现 `CommentMoreMenuDialog` + `g1w` 是 **「更多」菜单**，不是长按评论弹出的菜单；长按菜单的祖先节点是 Compose View 链，不是 RecyclerView。
+- 长按菜单对应 `x9q1.c`（`ShowLayer(menuItems, onItemClickFn)`）：`CommentContainerImpl$attachRepository$27$a.emit` 收到 `x9q1.c` 后调用 `commentContainerImpl.d().K3(cVar.a, cVar.b)` 显示 Compose 图层。
+- 因此「原逻辑」实现需从 `K3(menuItems, onItemClickFn)` / Compose 菜单层的 `ynv` 回调入手，而不是 `g1w`。
+- 临时写的 `CommentMenuFreeCopyHook`（基于 g1w）实测未生效，已删除，未进入任何提交/构建产物；设备已恢复 1.7.6。
+- 结论：评论自由复制的原逻辑**尚未实现**，剪贴板方案已撤销；下一步沿 `x9q1.c` / `K3` / `ynv` 继续定位 Compose 菜单行渲染与点击回调。
