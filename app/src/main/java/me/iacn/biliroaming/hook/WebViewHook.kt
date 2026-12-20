@@ -194,13 +194,9 @@ private fun purifyTabs(data: JSONObject, params: Set<String>): Boolean {
     return changed
 }
 
-/** 净化空间页 JSON。返回 null 表示无需改写（调用方保持原文）。 */
-internal fun purifySpaceJson(text: String): String? {
-    val purifySet = sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
-    if (purifySet.isEmpty() || !looksLikeSpaceJson(text)) return null
-
-    val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
-    val data = root.optJSONObject("data") ?: return null
+/** 净化空间页 JSON 根对象，返回是否有改动。 */
+private fun purifySpaceRoot(root: JSONObject, purifySet: Set<String>): Boolean {
+    val data = root.optJSONObject("data") ?: return false
     var changed = false
 
     // 固定字段：走规则表
@@ -216,14 +212,31 @@ internal fun purifySpaceJson(text: String): String? {
     val dropTabs = SPACE_TABS.filter { "space_tab_$it" in purifySet }.toSet()
     if (dropTabs.isNotEmpty() && purifyTabs(data, dropTabs)) changed = true
 
-    return if (changed) root.toString() else null
+    return changed
 }
 
 private fun isSpaceMainApi(url: String): Boolean =
     url.substringBefore('?').substringBefore('#').endsWith(SPACE_API_PATH)
 
+/** 从空间页主数据根对象中取后端返回的精确粉丝数（data.fans / data.card.fans）。 */
+private fun extractSpaceFans(root: JSONObject): String? {
+    val data = root.optJSONObject("data") ?: root
+    val raw = when {
+        data.has("fans") && !data.isNull("fans") -> data.opt("fans")
+        else -> data.optJSONObject("card")?.takeIf { it.has("fans") && !it.isNull("fans") }?.opt("fans")
+    } ?: return null
+    return when (raw) {
+        is Number -> raw.toLong().toString()
+        is String -> raw.trim().toLongOrNull()?.toString()
+        else -> null
+    }
+}
+
 class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val hookedClient = HashSet<Class<*>>()
+
+    @Volatile
+    private var spaceFansFull: String? = null
 
     private val jsHooker = object : Any() {
         @Suppress("UNUSED")
@@ -231,6 +244,10 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         fun hook(url: String, text: String): String {
             return this@WebViewHook.hook(url, text)
         }
+
+        @Suppress("UNUSED")
+        @JavascriptInterface
+        fun getSpaceFans(): String = spaceFansFull.orEmpty()
     }
 
     private val js by lazy {
@@ -256,6 +273,16 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
               if (!url) return res;
               try {
                 return res.clone().text().then(function(t){
+                  try {
+                    if (url.indexOf('/x/v2/space') !== -1) {
+                      var sj = JSON.parse(t), sd = sj && (sj.data || sj);
+                      var sf = sd && (sd.fans != null ? sd.fans : sd.card && sd.card.fans);
+                      if (sf != null) {
+                        window.__biliRoamingSpaceFans = String(sf);
+                        if (window.__biliRoamingPatchSpaceFans) window.__biliRoamingPatchSpaceFans();
+                      }
+                    }
+                  } catch (e) {}
                   var nt = hooker.hook(url, t);
                   if (typeof nt === 'string' && nt !== t) {
                     return new Response(nt, {status: res.status, statusText: res.statusText, headers: res.headers});
@@ -265,6 +292,68 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
               } catch (e) { return res; }
             });
           };
+        })();
+        """.trimIndent()
+    }
+
+    /**
+     * 用户空间 H5 粉丝数：H5 的 format 函数会把超过 1 万的 fans 格式化成「12.3万」，
+     * 这里把粉丝数字节点替换成后端返回的原始 fans 数值，并持续跟随页面更新。
+     */
+    private val spaceFansPatch by lazy {
+        """
+        (function(){
+          if (window.__biliRoamingSpaceFansHooked) return;
+          window.__biliRoamingSpaceFansHooked = true;
+          var scheduled = false;
+          function pickFans(res){
+            var d = res && (res.data || res);
+            var f = d && (d.fans != null ? d.fans : d.card && d.card.fans);
+            return f == null ? '' : String(f);
+          }
+          function getFans(){
+            if (window.__biliRoamingSpaceFans) return window.__biliRoamingSpaceFans;
+            if (!window.__biliRoamingSpacePrefetchRead && typeof window.getSpaceMainData === 'function') {
+              window.__biliRoamingSpacePrefetchRead = true;
+              try {
+                Promise.resolve(window.getSpaceMainData()).then(function(res){
+                  var f = pickFans(res);
+                  if (f) { window.__biliRoamingSpaceFans = f; patch(); }
+                }).catch(function(){});
+              } catch (e) {}
+            }
+            try {
+              var v = (window.hooker && window.hooker.getSpaceFans) ? window.hooker.getSpaceFans() : '';
+              if (v) { window.__biliRoamingSpaceFans = String(v); return window.__biliRoamingSpaceFans; }
+            } catch (e) {}
+            return '';
+          }
+          function patch(){
+            var fans = getFans();
+            if (!fans) return;
+            var nodes = document.querySelectorAll('.user-relation__follower .user-relation__item__text__normal');
+            for (var i = 0; i < nodes.length; i++) {
+              if (nodes[i].textContent !== fans) nodes[i].textContent = fans;
+            }
+          }
+          function schedule(){
+            if (scheduled) return;
+            scheduled = true;
+            var run = function(){ scheduled = false; patch(); };
+            if (window.requestAnimationFrame) window.requestAnimationFrame(run); else setTimeout(run, 16);
+          }
+          window.__biliRoamingPatchSpaceFans = patch;
+          try {
+            var attach = function(){
+              if (!document.documentElement) return;
+              new MutationObserver(schedule).observe(document.documentElement, {
+                childList: true, subtree: true, characterData: true
+              });
+              patch();
+            };
+            if (document.documentElement) attach();
+            else document.addEventListener('DOMContentLoaded', attach);
+          } catch (e) {}
         })();
         """.trimIndent()
     }
@@ -281,7 +370,14 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 clazz.getDeclaredMethod(
                     "onPageStarted", WebView::class.java, String::class.java, Bitmap::class.java
                 ).hookBeforeMethod { p ->
-                    (p.args[0] as WebView).evaluateJavascript("(function(){$js\n$fetchPatch})()", null)
+                    val webView = p.args[0] as WebView
+                    val url = p.args[1] as? String ?: ""
+                    val injectFans = sPrefs.getBoolean("space_full_fans_count", false) &&
+                            (url.contains("/author_space") || url.isBlank() ||
+                                    url.startsWith("about:") || url.startsWith("data:"))
+                    if (injectFans) spaceFansFull = null
+                    val fansPatch = if (injectFans) "\n$spaceFansPatch" else ""
+                    webView.evaluateJavascript("(function(){$js\n$fetchPatch$fansPatch})()", null)
                 }
                 hookedClient.add(clazz)
                 Log.d("hook webview $clazz")
@@ -294,16 +390,27 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             ?.hookBeforeConstructor(Int::class.javaPrimitiveType, String::class.java) { param ->
                 val body = param.args.getOrNull(1) as? String ?: return@hookBeforeConstructor
                 if (body.isEmpty()) return@hookBeforeConstructor
-                val purified = runCatching { purifySpaceJson(body) }.getOrNull()
+                val replaced = runCatching { handleSpaceResponse(body) }.getOrNull()
                     ?: return@hookBeforeConstructor
-                param.args[1] = purified
-                Log.d("purifySpace: body replaced (${body.length} -> ${purified.length})")
+                param.args[1] = replaced
+                Log.d("purifySpace: body replaced (${body.length} -> ${replaced.length})")
             }
+    }
+
+    /** 一次解析同时处理空间页粉丝数提取与净化，返回改写后的 JSON（无需改写返回 null）。 */
+    private fun handleSpaceResponse(text: String): String? {
+        val fansEnabled = sPrefs.getBoolean("space_full_fans_count", false) && text.contains("\"fans\"")
+        val purifySet = sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
+        val purifyEnabled = purifySet.isNotEmpty() && looksLikeSpaceJson(text)
+        if (!fansEnabled && !purifyEnabled) return null
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        if (fansEnabled) extractSpaceFans(root)?.let { spaceFansFull = it }
+        return if (purifyEnabled && purifySpaceRoot(root, purifySet)) root.toString() else null
     }
 
     fun hook(url: String, text: String): String {
         if (text.isEmpty() || !isSpaceMainApi(url)) return text
-        return runCatching { purifySpaceJson(text) }.getOrNull() ?: text
+        return runCatching { handleSpaceResponse(text) }.getOrNull() ?: text
     }
 
     override fun lateInitHook() {

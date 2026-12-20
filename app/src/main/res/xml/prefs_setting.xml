@@ -40,6 +40,7 @@
         <SwitchPreference android:key="forbid_player_long_click_accelerate" android:summary="@string/forbid_player_long_click_accelerate_summary" android:title="@string/forbid_player_long_click_accelerate_title" />
         <SwitchPreference android:defaultValue="false" android:key="long_press_save_cover" android:summary="@string/long_press_save_cover_summary" android:title="@string/long_press_save_cover_title" />
         <SwitchPreference android:key="disable_live_room_double_click" android:summary="@string/disable_live_room_double_click_summary" android:title="@string/disable_live_room_double_click_title" />
+        <SwitchPreference android:key="live_full_online_count" android:summary="@string/live_full_online_count_summary" android:title="@string/live_full_online_count_title" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/beautify_category">
@@ -78,6 +79,7 @@
         <MultiSelectListPreference android:entries="@array/tab_entries" android:entryValues="@array/tab_values" android:key="customize_home_tab" android:summary="@string/customize_home_tab_summary" android:title="@string/customize_home_tab_title" />
         <MultiSelectListPreference android:entries="@array/home_recommend_entries" android:entryValues="@array/home_recommend_values" android:key="customize_home_recommend" android:summary="@string/customize_home_recommend_summary" android:title="@string/customize_home_recommend_title" />
         <MultiSelectListPreference android:entries="@array/space_entries" android:entryValues="@array/space_values" android:key="customize_space" android:summary="@string/customize_space_summary" android:title="@string/customize_space_title" />
+        <SwitchPreference android:key="space_full_fans_count" android:summary="@string/space_full_fans_count_summary" android:title="@string/space_full_fans_count_title" />
         <Preference android:key="danmaku_filter" android:summary="@string/danmaku_filter_summary" android:title="@string/danmaku_filter_title" />
         <SwitchPreference android:key="disable_vip_dm_colorful" android:summary="@string/disable_vip_dm_colorful_summary" android:title="@string/disable_vip_dm_colorful_title" />
         <SwitchPreference android:key="comment_copy_enhance" android:summary="@string/comment_copy_enhance_summary" android:title="@string/comment_copy_enhance_title" />

@@ -116,6 +116,10 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     // 「净化用户空间」走 WebView 响应体拦截，需要 WebViewHook 常驻；
                     // 它只挂 JS 桥 + 过滤响应文本，和「启用模块功能」总开关无关。
                     startHook { WebViewHook(lpparam.classLoader) }
+                    // 直播间完整观看人数：独立开关，不跟主功能开关绑定
+                    if (sPrefs.getBoolean("live_full_online_count", false)) {
+                        startHook { LiveOnlineCountHook(lpparam.classLoader) }
+                    }
                     
                     if (mainEnabled) {
                     startHook { SplashHook(lpparam.classLoader) }

@@ -1340,6 +1340,7 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("customize_") || key.startsWith("keyword") -> R.drawable.ic_m3_widgets
         key.startsWith("hide_") -> R.drawable.ic_m3_visibility
         key.startsWith("show_") -> R.drawable.ic_m3_visibility
+        key.startsWith("live_full_") || key.startsWith("space_full_") -> R.drawable.ic_m3_visibility
         key.startsWith("search_") -> R.drawable.ic_m3_filter_list
         else -> R.drawable.ic_m3_tune
     }
