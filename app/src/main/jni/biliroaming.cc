@@ -1060,7 +1060,7 @@ Java_me_iacn_biliroaming_utils_DexHelper_createFullCache(JNIEnv *env,
 // ---------------------------------------------------------------------------
 // 播放器倍速上限 native hook
 //
-// 哔哩哔哩新旧播放器（libijkplayer.so / libijk.so）都通过 libijkffext.so 导出的
+// 哔哩哔哩播放器（libijk.so）通过 libijkffext.so 导出的
 // GetAICenterOutput(9, &out, 4, ...) 读取最大倍速，默认上限为 3.0，因此长按倍速
 // 设置超过 300% 时会被 native 层截断到 300%。
 //
@@ -1487,11 +1487,9 @@ struct PlayRateScanState {
 };
 
 bool play_rate_is_player_lib(const char *name) {
-  return strcmp(name, "libijkffext.so") == 0 ||
-         strcmp(name, "libijkffext_v2.so") == 0 ||
-         strcmp(name, "libijkplayer.so") == 0 ||
-         strcmp(name, "libijkplayer_v2.so") == 0 ||
-         strcmp(name, "libijk.so") == 0;
+  return strcmp(name, "libijk.so") == 0 ||
+         strcmp(name, "libijkffext.so") == 0 ||
+         strcmp(name, "libijkffext_v2.so") == 0;
 }
 
 int play_rate_scan_all_callback(struct dl_phdr_info *info, size_t, void *data) {

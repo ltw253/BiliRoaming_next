@@ -173,25 +173,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     BiliBiliPackage(lpparam.classLoader, param.args[0] as Context)
                     startHook { BangumiPlayUrlHook(lpparam.classLoader) }
                 }
-
-                lpparam.processName.endsWith(":ijkservice") -> {
-                    // 9.8.0 旧版 IJK 播放器默认运行在独立 :ijkservice 进程（libijkplayer.so），
-                    // 倍速上限的 native 截断发生在这里，需在该进程打补丁
-                    runCatching {
-                        NativePlayRateHook.ensureHooked()
-                    }.onFailure { Log.e(it) }
-                    // 服务绑定后加载 native 库，加载完成立即尝试打补丁（轮询线程兜底）
-                    runCatching {
-                        "tv.danmaku.ijk.media.player.services.IjkMediaPlayerService"
-                            .from(lpparam.classLoader)
-                            ?.hookAfterMethod("loadLibrariesOnce", android.os.Bundle::class.java) {
-                                runCatching { NativePlayRateHook.ensureHooked() }
-                                    .onFailure { Log.e(it) }
-                            }
-                    }.onFailure {
-                        Log.d("ijkservice: hook loadLibrariesOnce failed: ${it.message}")
-                    }
-                }
             }
         }
         lateInitHook = Activity::class.java.hookBeforeMethod("onResume") {

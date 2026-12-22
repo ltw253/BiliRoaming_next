@@ -4,7 +4,6 @@ import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.Log
 import me.iacn.biliroaming.utils.NativePlayRateHook
 import me.iacn.biliroaming.utils.hookAfterAllConstructors
-import me.iacn.biliroaming.utils.hookAfterAllMethods
 import me.iacn.biliroaming.utils.hookAfterMethod
 import me.iacn.biliroaming.utils.from
 import me.iacn.biliroaming.utils.sPrefs
@@ -44,33 +43,5 @@ class LongPressSpeed(cl: ClassLoader) : BaseHook(cl) {
                 triggerNativeHook()
             }
         }.onFailure { Log.d("LongPressSpeed: hook IJKLibLoader failed: ${it.message}") }
-        // 旧版 IJK 播放器（libijkplayer.so + libijkffext.so）加载完成后立即打补丁
-        runCatching {
-            ("tv.danmaku.ijk.media.player.services.IjkMediaPlayerService" from mClassLoader)
-                ?.hookAfterMethod("loadLibrariesOnce", android.os.Bundle::class.java) {
-                    triggerNativeHook()
-                }
-        }.onFailure { Log.d("LongPressSpeed: hook loadLibrariesOnce failed: ${it.message}") }
-        // 长按倍速 >300% 时强制旧版 IJK 播放器在主进程内运行本地服务：
-        // 默认会绑定到独立 :ijkservice 进程，若该进程未被注入模块，native 补丁无法生效；
-        // 切到本地服务后播放器库加载在主进程，确保上面的 native hook 可以打上。
-        runCatching {
-            val resolver = ("tv.danmaku.ijk.media.player.services.IjkMediaPlayerServiceResolver"
-                from mClassLoader) ?: return@runCatching
-            resolver.hookAfterAllMethods("disableIjkServiceProcess", hooker = { param ->
-                if (sPrefs.getInt("long_press_speed", 300) > 300) {
-                    param.result = true
-                }
-            })
-            val localService = ("tv.danmaku.ijk.media.player.services.IjkMediaPlayerService"
-                from mClassLoader)
-            if (localService != null) {
-                resolver.hookAfterAllMethods("getServiceClass", hooker = { param ->
-                    if (sPrefs.getInt("long_press_speed", 300) > 300) {
-                        param.result = localService
-                    }
-                })
-            }
-        }.onFailure { Log.d("LongPressSpeed: hook IjkMediaPlayerServiceResolver failed: ${it.message}") }
     }
 }

@@ -5,17 +5,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 解除播放器 native 层的倍速上限（默认 3 倍）。
  *
- * 9.8.0 的新旧播放器（libijkplayer.so / libijk.so）都通过 libijkffext.so 导出的
+ * 9.8.0 播放器（libijk.so）通过 libijkffext.so 导出的
  * `GetAICenterOutput(9, &out, 4, ...)` 读取最大倍速，默认上限为 3.0，导致长按倍速
  * 设置超过 300% 时被 native 层截断。
  *
  * 这里由 native 定位 `GetAICenterOutput` 的 opcode 9 处理入口，直接改写为写入 10.0
  * （设置滑块最大值即 1000%），不依赖版本字符串。
  *
- * 注意：相关库由播放器首次初始化时加载（`:ijkservice` 进程的
- * `IjkMediaPlayerService.loadLibrariesOnce`，或新播放器的 `IJKLibLoader.ensureLoaded`），
- * 启动时可能尚未加载，native 返回 0 表示未加载，此时启动后台线程轮询等待；定位失败也会
- * 以较慢间隔持续重试。
+ * 注意：相关库由播放器首次初始化时加载（`IJKLibLoader.ensureLoaded`），启动时可能
+ * 尚未加载，native 返回 0 表示未加载，此时启动后台线程轮询等待；定位失败也会以较慢
+ * 间隔持续重试。
  */
 object NativePlayRateHook {
     private const val MAX_PLAY_RATE = 10f
