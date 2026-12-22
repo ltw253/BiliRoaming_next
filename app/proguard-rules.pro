@@ -14,6 +14,10 @@
  java.lang.ClassLoader classLoader;
 }
 
+-keep class me.iacn.biliroaming.utils.NativePlayRateHook {
+    native <methods>;
+}
+
 -keepattributes RuntimeVisible*Annotations
 
 -keepclassmembers class * {

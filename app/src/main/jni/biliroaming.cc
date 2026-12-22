@@ -1,10 +1,15 @@
 #include <algorithm>
 #include <android/log.h>
+#include <cstring>
+#include <dlfcn.h>
+#include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <link.h>
 #include <list>
 #include <map>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1050,4 +1055,508 @@ Java_me_iacn_biliroaming_utils_DexHelper_createFullCache(JNIEnv *env,
     return;
   auto &[helper, _] = *handler;
   helper->CreateFullCache();
+}
+
+// ---------------------------------------------------------------------------
+// 播放器倍速上限 native hook
+//
+// 哔哩哔哩新旧播放器（libijkplayer.so / libijk.so）都通过 libijkffext.so 导出的
+// GetAICenterOutput(9, &out, 4, ...) 读取最大倍速，默认上限为 3.0，因此长按倍速
+// 设置超过 300% 时会被 native 层截断到 300%。
+//
+// 这里定位 libijkffext.so 的 GetAICenterOutput，解析其跳转表分发逻辑找到 opcode 9
+// 的处理入口，把入口改写为写入 10.0 后跳回原函数公共收尾段。播放器库在客户端首次
+// 使用播放器时才加载，未加载时返回 0 供 Java 侧轮询等待。
+// ---------------------------------------------------------------------------
+namespace {
+
+constexpr int kPlayRateHookNotLoaded = 0;
+constexpr int kPlayRateHookSuccess = 1;
+constexpr int kPlayRateHookFailed = -1;
+
+struct PlayRateLibImage {
+  uintptr_t base = 0;
+  const Elf64_Phdr *phdr = nullptr;
+  size_t phnum = 0;
+};
+
+bool play_rate_is_readable(const PlayRateLibImage &img, uintptr_t addr,
+                           size_t len) {
+  if (addr + len < addr)
+    return false;
+  for (size_t i = 0; i < img.phnum; ++i) {
+    const auto &p = img.phdr[i];
+    if (p.p_type != PT_LOAD || !(p.p_flags & PF_R))
+      continue;
+    uintptr_t start = img.base + static_cast<uintptr_t>(p.p_vaddr);
+    uintptr_t end = start + static_cast<uintptr_t>(p.p_memsz);
+    if (addr >= start && addr + len <= end)
+      return true;
+  }
+  return false;
+}
+
+bool play_rate_read_memory(const PlayRateLibImage &img, uintptr_t addr,
+                           void *out, size_t len) {
+  if (!play_rate_is_readable(img, addr, len))
+    return false;
+  memcpy(out, reinterpret_cast<const void *>(addr), len);
+  return true;
+}
+
+int64_t play_rate_sign_extend(uint64_t value, unsigned bits) {
+  uint64_t sign = 1ULL << (bits - 1);
+  return static_cast<int64_t>((value ^ sign) - sign);
+}
+
+bool play_rate_decode_adrp(uint32_t insn, uintptr_t pc, uintptr_t *page_out) {
+  if ((insn & 0x9F000000u) != 0x90000000u)
+    return false;
+  uint64_t immlo = (insn >> 29) & 0x3u;
+  uint64_t immhi = (insn >> 5) & 0x7FFFFu;
+  int64_t imm = play_rate_sign_extend((immhi << 2) | immlo, 21);
+  int64_t offset = static_cast<int64_t>(static_cast<uint64_t>(imm) << 12);
+  *page_out = static_cast<uintptr_t>(
+      static_cast<int64_t>(pc & ~static_cast<uintptr_t>(0xFFFu)) + offset);
+  return true;
+}
+
+bool play_rate_decode_add_imm(uint32_t insn, unsigned *rd, unsigned *rn,
+                              uint64_t *imm) {
+  // ADD (immediate), 64-bit: sf=1 op=0 S=0 bits[28:24]=10001
+  if ((insn & 0xFF800000u) != 0x91000000u)
+    return false;
+  *rd = insn & 0x1Fu;
+  *rn = (insn >> 5) & 0x1Fu;
+  uint64_t imm12 = (insn >> 10) & 0xFFFu;
+  unsigned shift = (insn >> 22) & 0x3u;
+  if (shift == 0) {
+    *imm = imm12;
+  } else if (shift == 1) {
+    *imm = imm12 << 12;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool play_rate_decode_adr(uint32_t insn, uintptr_t pc, uintptr_t *out) {
+  // ADR: bits[31:24] = 0x10
+  if ((insn & 0x9F000000u) != 0x10000000u)
+    return false;
+  uint64_t immlo = (insn >> 29) & 0x3u;
+  uint64_t immhi = (insn >> 5) & 0x7FFFFu;
+  int64_t imm = play_rate_sign_extend((immhi << 2) | immlo, 21);
+  *out = static_cast<uintptr_t>(static_cast<int64_t>(pc) + imm);
+  return true;
+}
+
+bool play_rate_write_code(uintptr_t addr, const void *data, size_t len) {
+  if (!data || !len)
+    return false;
+  const uintptr_t page_size = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
+  bool rwx_ok = false;
+  uintptr_t page_start = 0;
+  size_t page_len = 0;
+  if (page_size) {
+    page_start = addr & ~(page_size - 1);
+    uintptr_t page_end = (addr + len + page_size - 1) & ~(page_size - 1);
+    page_len = static_cast<size_t>(page_end - page_start);
+    if (mprotect(reinterpret_cast<void *>(page_start), page_len,
+                 PROT_READ | PROT_WRITE | PROT_EXEC) == 0) {
+      rwx_ok = true;
+    }
+  }
+  if (rwx_ok) {
+    memcpy(reinterpret_cast<void *>(addr), data, len);
+    __builtin___clear_cache(reinterpret_cast<char *>(addr),
+                            reinterpret_cast<char *>(addr + len));
+    mprotect(reinterpret_cast<void *>(page_start), page_len,
+             PROT_READ | PROT_EXEC);
+    return true;
+  }
+  // Android 高版本 W^X 可能拒绝 RWX：先用 /proc/self/mem（FOLL_FORCE 可写只读代码页）
+  int fd = open("/proc/self/mem", O_RDWR | O_CLOEXEC);
+  if (fd >= 0) {
+    ssize_t written = pwrite(fd, data, len, static_cast<off_t>(addr));
+    int saved_errno = errno;
+    close(fd);
+    if (written == static_cast<ssize_t>(len)) {
+      __builtin___clear_cache(reinterpret_cast<char *>(addr),
+                              reinterpret_cast<char *>(addr + len));
+      return true;
+    }
+    LOGW("write /proc/self/mem %p failed: %s", reinterpret_cast<void *>(addr),
+         strerror(saved_errno));
+  }
+  // 最后退化为短暂 RW 后恢复 RX
+  if (page_size &&
+      mprotect(reinterpret_cast<void *>(page_start), page_len,
+               PROT_READ | PROT_WRITE) == 0) {
+    memcpy(reinterpret_cast<void *>(addr), data, len);
+    __builtin___clear_cache(reinterpret_cast<char *>(addr),
+                            reinterpret_cast<char *>(addr + len));
+    mprotect(reinterpret_cast<void *>(page_start), page_len,
+             PROT_READ | PROT_EXEC);
+    return true;
+  }
+  LOGW("write code %p failed: %s", reinterpret_cast<void *>(addr),
+       strerror(errno));
+  return false;
+}
+
+// 从加载镜像的 .dynsym 中按名字查找导出符号（不依赖 dlsym 的命名空间行为）。
+uintptr_t play_rate_lookup_exported(const PlayRateLibImage &img,
+                                    const char *name,
+                                    size_t *size_out = nullptr) {
+  const Elf64_Dyn *dyn = nullptr;
+  for (size_t i = 0; i < img.phnum; ++i) {
+    const auto &p = img.phdr[i];
+    if (p.p_type == PT_DYNAMIC) {
+      uintptr_t addr = img.base + static_cast<uintptr_t>(p.p_vaddr);
+      if (play_rate_is_readable(img, addr, sizeof(Elf64_Dyn)))
+        dyn = reinterpret_cast<const Elf64_Dyn *>(addr);
+      break;
+    }
+  }
+  if (!dyn)
+    return 0;
+  uintptr_t symtab = 0, strtab = 0, hash = 0, gnu_hash = 0;
+  size_t syment = sizeof(Elf64_Sym);
+#ifndef DT_GNU_HASH
+  constexpr uint64_t kDtGnuHash = 0x6ffffef5u;
+#else
+  constexpr uint64_t kDtGnuHash = DT_GNU_HASH;
+#endif
+  for (size_t i = 0; i < 4096; ++i) {
+    if (!play_rate_is_readable(img, reinterpret_cast<uintptr_t>(&dyn[i]),
+                               sizeof(Elf64_Dyn)))
+      break;
+    if (dyn[i].d_tag == DT_NULL)
+      break;
+    switch (dyn[i].d_tag) {
+    case DT_SYMTAB:
+      symtab = dyn[i].d_un.d_ptr;
+      break;
+    case DT_STRTAB:
+      strtab = dyn[i].d_un.d_ptr;
+      break;
+    case DT_HASH:
+      hash = dyn[i].d_un.d_ptr;
+      break;
+    case DT_SYMENT:
+      syment = dyn[i].d_un.d_val;
+      break;
+    default:
+      if (dyn[i].d_tag == kDtGnuHash)
+        gnu_hash = dyn[i].d_un.d_ptr;
+      break;
+    }
+  }
+  if (!symtab || !strtab || syment < sizeof(Elf64_Sym))
+    return 0;
+  if (symtab < img.base)
+    symtab += img.base;
+  if (strtab < img.base)
+    strtab += img.base;
+  if (hash && hash < img.base)
+    hash += img.base;
+  if (gnu_hash && gnu_hash < img.base)
+    gnu_hash += img.base;
+  if (!play_rate_is_readable(img, symtab, sizeof(Elf64_Sym)) ||
+      !play_rate_is_readable(img, strtab, 1))
+    return 0;
+
+  size_t count = 0;
+  if (hash && play_rate_is_readable(img, hash, 8)) {
+    uint32_t nchain = 0;
+    memcpy(&nchain, reinterpret_cast<const void *>(hash + 4), 4);
+    count = nchain;
+  } else if (gnu_hash && play_rate_is_readable(img, gnu_hash, 16)) {
+    uint32_t header[4] = {0, 0, 0, 0};
+    memcpy(header, reinterpret_cast<const void *>(gnu_hash), sizeof(header));
+    uint32_t nbuckets = header[0];
+    uint32_t symoffset = header[1];
+    uint32_t bloom_size = header[2];
+    if (nbuckets > 0 && nbuckets < (1u << 24) && bloom_size > 0 &&
+        bloom_size < (1u << 20)) {
+      uintptr_t buckets_addr =
+          gnu_hash + 16 + static_cast<uintptr_t>(bloom_size) * 8;
+      uintptr_t chains_addr =
+          buckets_addr + static_cast<uintptr_t>(nbuckets) * 4;
+      if (play_rate_is_readable(img, buckets_addr,
+                                static_cast<size_t>(nbuckets) * 4)) {
+        uint32_t max_sym = 0;
+        for (uint32_t i = 0; i < nbuckets; ++i) {
+          uint32_t b = 0;
+          memcpy(&b, reinterpret_cast<const void *>(buckets_addr + i * 4), 4);
+          if (b > max_sym)
+            max_sym = b;
+        }
+        if (max_sym < symoffset) {
+          count = symoffset;
+        } else {
+          uint32_t idx = max_sym;
+          for (uint32_t step = 0; step < (1u << 22); ++step, ++idx) {
+            uintptr_t chain_addr =
+                chains_addr +
+                static_cast<uintptr_t>(idx - symoffset) * 4;
+            uint32_t chain = 0;
+            if (!play_rate_is_readable(img, chain_addr, 4))
+              break;
+            memcpy(&chain, reinterpret_cast<const void *>(chain_addr), 4);
+            if (chain & 1u) {
+              count = static_cast<size_t>(idx) + 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (!count && strtab > symtab)
+    count = (strtab - symtab) / syment;
+  if (!count || count > 2000000)
+    return 0;
+
+  for (size_t i = 0; i < count; ++i) {
+    uintptr_t sym_addr = symtab + i * syment;
+    if (!play_rate_is_readable(img, sym_addr, sizeof(Elf64_Sym)))
+      break;
+    Elf64_Sym s {};
+    memcpy(&s, reinterpret_cast<const void *>(sym_addr), sizeof(s));
+    if (s.st_value == 0 || s.st_name == 0)
+      continue;
+    uintptr_t name_addr = strtab + s.st_name;
+    if (!play_rate_is_readable(img, name_addr, 1))
+      continue;
+    if (strcmp(reinterpret_cast<const char *>(name_addr), name) == 0) {
+      if (size_out)
+        *size_out = static_cast<size_t>(s.st_size);
+      return img.base + s.st_value;
+    }
+  }
+  return 0;
+}
+
+// 将 GetAICenterOutput 的 opcode 9（GetMaxPlayRate）分发处理入口改写为：
+//   cmp x2, #4; b.ne exit; fmov s0, #10.0; str s0, [x19]; b exit
+// exit 取自原 handler 开头 `cmp x2, #4; b.ne exit` 的目标，即函数公共收尾段
+// （恢复 x19/x20/x21/x29/x30 并 add sp/ret）。不能自行 `add sp; ret`：
+// 函数入口的 `mov x19, x1` 已覆盖调用者的 callee-saved x19，必须走原收尾恢复。
+bool play_rate_patch_aicenter_at(const PlayRateLibImage &img, uintptr_t fn,
+                                 size_t fn_size, float rate) {
+  if (!fn)
+    return false;
+  size_t limit = 0x180u;
+  if (fn_size && fn_size < limit)
+    limit = fn_size;
+  for (size_t off = 0; off + 8 <= limit; off += 4) {
+    uintptr_t pc = fn + off;
+    uint32_t w = 0;
+    if (!play_rate_read_memory(img, pc, &w, 4))
+      break;
+    // ldrb wT, [xN, xM]
+    if ((w & 0xFFE00C00u) != 0x38600800u)
+      continue;
+    unsigned rt = w & 0x1Fu;
+    unsigned rn = (w >> 5) & 0x1Fu;
+    // 其后 1~4 条指令内应出现 add xD, xB, xT, lsl #2
+    for (unsigned j = 1; j <= 4; ++j) {
+      uint32_t w2 = 0;
+      if (!play_rate_read_memory(img, pc + j * 4, &w2, 4))
+        break;
+      if ((w2 & 0xFF200000u) != 0x8B000000u)
+        continue;
+      if (((w2 >> 10) & 0x3Fu) != 2u)
+        continue;
+      if (((w2 >> 16) & 0x1Fu) != rt)
+        continue;
+      unsigned add_rd = w2 & 0x1Fu;
+      unsigned add_base = (w2 >> 5) & 0x1Fu;
+      // 再往后 1~4 条指令内应出现 br xD
+      for (unsigned k = j + 1; k <= j + 4; ++k) {
+        uint32_t w3 = 0;
+        if (!play_rate_read_memory(img, pc + k * 4, &w3, 4))
+          break;
+        if ((w3 & 0xFFFFFC1Fu) != 0xD61F0000u ||
+            ((w3 >> 5) & 0x1Fu) != add_rd)
+          continue;
+        // 向前解析出表地址与跳转基址
+        uintptr_t reg_page[32] = {0};
+        uintptr_t reg_val[32] = {0};
+        uintptr_t base_addr = 0;
+        for (uintptr_t p = fn; p < pc; p += 4) {
+          uint32_t wi = 0;
+          if (!play_rate_read_memory(img, p, &wi, 4))
+            break;
+          uintptr_t page = 0;
+          if (play_rate_decode_adrp(wi, p, &page)) {
+            unsigned rd = wi & 0x1Fu;
+            reg_page[rd] = page;
+            reg_val[rd] = 0;
+            continue;
+          }
+          unsigned rd = 0, rn2 = 0;
+          uint64_t imm = 0;
+          if (play_rate_decode_add_imm(wi, &rd, &rn2, &imm)) {
+            if (rd == rn && rn2 == rn && reg_page[rn] && !reg_val[rn])
+              reg_val[rn] = reg_page[rn] + static_cast<uintptr_t>(imm);
+            continue;
+          }
+          uintptr_t adr_target = 0;
+          if (play_rate_decode_adr(wi, p, &adr_target) &&
+              (wi & 0x1Fu) == add_base) {
+            base_addr = adr_target;
+          }
+        }
+        uintptr_t table = reg_val[rn];
+        if (!table || !base_addr)
+          continue;
+        uint8_t index = 0;
+        if (!play_rate_read_memory(img, table + 9, &index, 1))
+          continue;
+        uintptr_t handler = base_addr + static_cast<uintptr_t>(index) * 4;
+        uint32_t h0 = 0, h1 = 0;
+        if (!play_rate_read_memory(img, handler, &h0, 4) ||
+            !play_rate_read_memory(img, handler + 4, &h1, 4))
+          continue;
+        // 原处理入口：cmp x2, #4; b.ne exit
+        if (h0 != 0xF100105Fu || (h1 & 0xFF00001Fu) != 0x54000001u)
+          continue;
+        int64_t imm19 = play_rate_sign_extend((h1 >> 5) & 0x7FFFFu, 19);
+        int64_t exit_addr =
+            static_cast<int64_t>(handler) + 4 + (imm19 << 2);
+        if (exit_addr <= static_cast<int64_t>(handler) ||
+            !play_rate_is_readable(img, static_cast<uintptr_t>(exit_addr), 4))
+          continue;
+        auto encode_bcond = [&](uintptr_t at) -> uint32_t {
+          int64_t delta = (exit_addr - static_cast<int64_t>(at)) >> 2;
+          return 0x54000001u |
+                 ((static_cast<uint32_t>(delta) & 0x7FFFFu) << 5);
+        };
+        auto encode_b = [&](uintptr_t at) -> uint32_t {
+          int64_t delta = (exit_addr - static_cast<int64_t>(at)) >> 2;
+          return 0x14000000u |
+                 (static_cast<uint32_t>(delta) & 0x03FFFFFFu);
+        };
+        bool ok = false;
+        if (rate == 10.0f) {
+          const uint32_t patch[5] = {
+              0xF100105Fu,               // cmp x2, #4
+              encode_bcond(handler + 4), // b.ne exit
+              0x1E249000u,               // fmov s0, #10.0
+              0xBD000260u,               // str s0, [x19]
+              encode_b(handler + 16),    // b exit
+          };
+          ok = play_rate_write_code(handler, patch, sizeof(patch));
+        } else {
+          uint32_t bits = 0;
+          memcpy(&bits, &rate, sizeof(bits));
+          const uint32_t patch[6] = {
+              0xF100105Fu,               // cmp x2, #4
+              encode_bcond(handler + 4), // b.ne exit
+              0x1C000060u,               // ldr s0, [pc, #12] -> handler+20
+              0xBD000260u,               // str s0, [x19]
+              encode_b(handler + 16),    // b exit
+              bits,                      // literal float rate
+          };
+          ok = play_rate_write_code(handler, patch, sizeof(patch));
+        }
+        if (!ok)
+          return false;
+        LOGI("GetAICenterOutput(9) patched at %p (handler=%p exit=%p)",
+             reinterpret_cast<void *>(fn),
+             reinterpret_cast<void *>(handler),
+             reinterpret_cast<void *>(static_cast<uintptr_t>(exit_addr)));
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+pthread_mutex_t g_play_rate_mutex = PTHREAD_MUTEX_INITIALIZER;
+int g_play_rate_patched = 0;
+
+struct PlayRateScanState {
+  bool has_player_lib = false;
+  bool aicenter_found = false;
+  bool aicenter_patched = false;
+  float rate = 10.0f;
+};
+
+bool play_rate_is_player_lib(const char *name) {
+  return strcmp(name, "libijkffext.so") == 0 ||
+         strcmp(name, "libijkffext_v2.so") == 0 ||
+         strcmp(name, "libijkplayer.so") == 0 ||
+         strcmp(name, "libijkplayer_v2.so") == 0 ||
+         strcmp(name, "libijk.so") == 0;
+}
+
+int play_rate_scan_all_callback(struct dl_phdr_info *info, size_t, void *data) {
+  auto *st = static_cast<PlayRateScanState *>(data);
+  const char *path = info->dlpi_name;
+  if (!path || !path[0])
+    return 0;
+  const char *base_name = strrchr(path, '/');
+  base_name = base_name ? base_name + 1 : path;
+  if (!play_rate_is_player_lib(base_name))
+    return 0;
+  st->has_player_lib = true;
+  PlayRateLibImage img{static_cast<uintptr_t>(info->dlpi_addr), info->dlpi_phdr,
+                       static_cast<size_t>(info->dlpi_phnum)};
+  size_t fn_size = 0;
+  uintptr_t fn = play_rate_lookup_exported(img, "GetAICenterOutput", &fn_size);
+  if (!fn)
+    return 0;
+  st->aicenter_found = true;
+  if (play_rate_patch_aicenter_at(img, fn, fn_size, st->rate)) {
+    st->aicenter_patched = true;
+  } else {
+    LOGW("GetAICenterOutput found at %p but opcode 9 handler patch failed",
+         reinterpret_cast<void *>(fn));
+  }
+  return 0;
+}
+
+int play_rate_hook_locked(float rate) {
+  if (__atomic_load_n(&g_play_rate_patched, __ATOMIC_ACQUIRE))
+    return kPlayRateHookSuccess;
+
+  PlayRateScanState st;
+  st.rate = rate;
+  dl_iterate_phdr(play_rate_scan_all_callback, &st);
+
+  if (st.aicenter_patched) {
+    __atomic_store_n(&g_play_rate_patched, 1, __ATOMIC_RELEASE);
+    return kPlayRateHookSuccess;
+  }
+  if (st.aicenter_found) {
+    LOGW("native play-rate hook found GetAICenterOutput but patch failed");
+    return kPlayRateHookFailed;
+  }
+  if (!st.has_player_lib) {
+    // 播放器相关库尚未加载，等待 Java 侧轮询
+    return kPlayRateHookNotLoaded;
+  }
+  LOGW("native play-rate hook: GetAICenterOutput not found in loaded player libraries");
+  return kPlayRateHookFailed;
+}
+
+int play_rate_hook(float rate) {
+  pthread_mutex_lock(&g_play_rate_mutex);
+  int result = play_rate_hook_locked(rate);
+  pthread_mutex_unlock(&g_play_rate_mutex);
+  return result;
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jint JNICALL
+Java_me_iacn_biliroaming_utils_NativePlayRateHook_hookMaxPlayRate(
+    JNIEnv *env, jobject thiz, jfloat rate) {
+  (void) env;
+  (void) thiz;
+  return play_rate_hook(static_cast<float>(rate));
 }
