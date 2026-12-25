@@ -1,16 +1,25 @@
 package me.iacn.biliroaming.hook
 
 import android.app.Activity
+import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.SettingDialog
 import me.iacn.biliroaming.ui.MaterialSettingsActions
 import me.iacn.biliroaming.utils.*
 import java.lang.reflect.Constructor
 import java.lang.reflect.Proxy
+import kotlin.math.abs
 
 
 class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
@@ -39,6 +48,25 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 底部标签长按入口是否已提示过失败（避免刷屏）。 */
     @Volatile
     private var bottomTabEntryReported = false
+
+    /** Compose 底部栏宿主（app:id/tab_host，弱引用）。 */
+    private var composeTabHostRef: java.lang.ref.WeakReference<View>? = null
+
+    /** Compose 底部栏长按的 dispatchTouchEvent 钩子是否已安装（全局只装一次）。 */
+    @Volatile
+    private var composeTouchHookInstalled = false
+
+    /** Compose 底部栏长按状态。 */
+    private val composeMainHandler = Handler(Looper.getMainLooper())
+    private var composeLongPressRunnable: Runnable? = null
+    private var composeDownEvent: MotionEvent? = null
+    private var composeDownX = 0f
+    private var composeDownY = 0f
+    private var composeDownOnMine = false
+    private var composeDownSlop = 0f
+    private var composeLongPressFired = false
+    private var composeDownActivityRef: java.lang.ref.WeakReference<Activity>? = null
+    private var composeDownTabHostRef: java.lang.ref.WeakReference<View>? = null
 
     /**
      * RecyclerView.Adapter.notify* 的统一回调。
@@ -76,6 +104,19 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         instance.splashActivityClass?.hookBeforeMethod("onCreate", Bundle::class.java) { param ->
             val self = param.thisObject as Activity
             startSetting = self.intent.hasExtra(START_SETTING_KEY)
+        }
+
+        instance.mainActivityClass?.hookAfterMethod("onNewIntent", Intent::class.java) { param ->
+            val activity = param.thisObject as? Activity ?: return@hookAfterMethod
+            val intent = param.args[0] as? Intent
+            // 独立模块 App 改用 NEW_TASK | SINGLE_TOP | CLEAR_TOP 后，已有实例会走
+            // onNewIntent 而不是 onResume 检查 Intent；这里补上 START_SETTING_KEY 的处理。
+            if (startSetting || intent?.hasExtra(START_SETTING_KEY) == true) {
+                startSetting = false
+                intent?.removeExtra(START_SETTING_KEY)
+                activity.intent?.removeExtra(START_SETTING_KEY)
+                SettingDialog.show(activity)
+            }
         }
 
         instance.mainActivityClass?.hookAfterMethod("onResume") { param ->
@@ -210,6 +251,10 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         installGenericAdapterInjection()
+
+        // 9.8.0 新版 Compose「我的」页（MineV2）：数据层注入 + 点击处理 + BLRouter 兜底
+        runCatching { MineV2Hook(mClassLoader).startHook() }
+            .onFailure { Log.e("SettingHook: MineV2Hook 启动失败 $it") }
     }
 
     /**
@@ -342,9 +387,12 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (decor.width <= 0 || decor.height <= 0) return
         val target = findBottomMineTab(decor, decor.height)
         if (target == null) {
+            // 9.8.0 大屏/折叠屏/灰度设备切到全 Compose 底部栏后，View 树里没有 TextView，
+            // 传统 findBottomMineTab 必然返回 null，改用 Compose 语义树 + 触摸兜底。
+            installComposeMineTabLongPress(activity)
             if (!bottomTabEntryReported) {
                 bottomTabEntryReported = true
-                Log.d("SettingHook: 未找到底部「我的」标签（稍后重试）")
+                Log.d("SettingHook: 未找到底部「我的」标签（尝试 Compose 兜底）")
             }
             return
         }
@@ -392,6 +440,266 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         walk(root, 0)
         return found
+    }
+
+    // ------------------------------------------------------------------ Compose 底部栏长按
+
+    /**
+     * Compose 底部栏长按打开设置。
+     *
+     * 1) 定位 app:id/tab_host 内的 AndroidComposeView，通过 accessibilityNodeProvider
+     *    遍历语义节点，取文本/描述含「我的」的屏幕矩形；语义树尚未就绪时退回右侧区域；
+     * 2) 沿 superclass 找到真正声明 dispatchTouchEvent(MotionEvent) 的类（MainActivityV2
+     *    本身没有覆写，通常是 android.app.Activity）挂 before hook，按 mainCls.isInstance
+     *    过滤；检测到在「我的」标签区域长按后弹出设置并吞掉抬手事件，同时向 tab_host
+     *    补发 ACTION_CANCEL，避免 Compose 把这次抬手当成点击切页。
+     */
+    private fun installComposeMineTabLongPress(activity: Activity) {
+        val tabHostId = runCatchingOrNull { getId("tab_host") } ?: 0
+        if (tabHostId == 0) return
+        val decor = activity.window?.decorView ?: return
+        val tabHost = runCatchingOrNull { decor.findViewById<View>(tabHostId) }
+            ?: runCatchingOrNull { activity.findViewById<View>(tabHostId) }
+            ?: return
+        if (!tabHost.isShown) return
+        composeTabHostRef = java.lang.ref.WeakReference(tabHost)
+        if (!composeTouchHookInstalled) {
+            installComposeTouchHook()
+        }
+        Log.dThrottled(
+            "composeTabEntry",
+            "SettingHook: 已为 Compose 底部栏安装长按设置入口"
+        )
+    }
+
+    private fun installComposeTouchHook() {
+        val mainCls = instance.mainActivityClass ?: return
+        var declaring: Class<*>? = mainCls
+        var target: java.lang.reflect.Method? = null
+        while (declaring != null && declaring != Any::class.java) {
+            target = declaring.declaredMethods.firstOrNull { m ->
+                m.name == "dispatchTouchEvent" &&
+                        m.parameterTypes.size == 1 &&
+                        m.parameterTypes[0] == MotionEvent::class.java
+            }
+            if (target != null) break
+            declaring = declaring.superclass
+        }
+        val method = target ?: run {
+            Log.d("SettingHook: 未找到 dispatchTouchEvent(MotionEvent) 声明类")
+            return
+        }
+        method.hookBeforeMethod { param ->
+            if (!mainCls.isInstance(param.thisObject)) return@hookBeforeMethod
+            val activity = param.thisObject as? Activity ?: return@hookBeforeMethod
+            val event = param.args.getOrNull(0) as? MotionEvent ?: return@hookBeforeMethod
+            handleComposeTouch(activity, event, param)
+        }
+        composeTouchHookInstalled = true
+        Log.d("SettingHook: Compose 底部栏触摸钩子已安装（${declaring?.name}）")
+    }
+
+    private fun handleComposeTouch(
+        activity: Activity,
+        event: MotionEvent,
+        param: de.robv.android.xposed.XC_MethodHook.MethodHookParam
+    ) {
+        val action = event.actionMasked
+        // 长按已经触发：吞掉本次手势剩余事件（MOVE/UP），等抬手后复位；
+        // 若等不到抬手就来了新的 DOWN，则直接复位并正常处理。
+        if (composeLongPressFired) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                composeLongPressFired = false
+            } else {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    composeLongPressFired = false
+                }
+                param.result = true
+                return
+            }
+        }
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelComposeLongPress()
+                composeDownOnMine = false
+                val tabHost = composeTabHostRef?.get()
+                    ?.takeIf { it.isAttachedToWindow && it.isShown }
+                    ?: findTabHost(activity) ?: return
+                composeTabHostRef = java.lang.ref.WeakReference(tabHost)
+                val hostRect = viewScreenRect(tabHost)
+                if (hostRect.width() <= 0 || hostRect.height() <= 0) return
+                val x = event.rawX.toInt()
+                val y = event.rawY.toInt()
+                if (!hostRect.contains(x, y)) return
+                val mineRect = findComposeMineTabRect(tabHost, hostRect)
+                    ?: fallbackMineRect(hostRect)
+                if (!mineRect.contains(x, y)) return
+                composeDownX = event.rawX
+                composeDownY = event.rawY
+                composeDownSlop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
+                composeDownOnMine = true
+                composeDownActivityRef = java.lang.ref.WeakReference(activity)
+                composeDownTabHostRef = java.lang.ref.WeakReference(tabHost)
+                composeDownEvent = runCatchingOrNull { MotionEvent.obtain(event) }
+                scheduleComposeLongPress()
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (!composeDownOnMine) return
+                if (abs(event.rawX - composeDownX) > composeDownSlop ||
+                    abs(event.rawY - composeDownY) > composeDownSlop
+                ) {
+                    composeDownOnMine = false
+                    cancelComposeLongPress()
+                }
+            }
+
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                composeDownOnMine = false
+                cancelComposeLongPress()
+            }
+        }
+    }
+
+    /** 到点直接触发长按并立即补发 ACTION_CANCEL，不必等抬手，手感更自然。 */
+    private fun scheduleComposeLongPress() {
+        val threshold = ViewConfiguration.getLongPressTimeout()
+            .toLong().coerceAtLeast(400L)
+        val runnable = Runnable {
+            composeLongPressRunnable = null
+            if (!composeDownOnMine) return@Runnable
+            composeDownOnMine = false
+            composeLongPressFired = true
+            val downEvent = composeDownEvent
+            composeDownEvent = null
+            val host = composeDownTabHostRef?.get() ?: composeTabHostRef?.get()
+            if (host != null && downEvent != null) sendComposeCancel(host, downEvent)
+            downEvent?.let { runCatching { it.recycle() } }
+            val act = composeDownActivityRef?.get()
+            if (act == null || act.isFinishing || act.isDestroyed) return@Runnable
+            Log.d("SettingHook: 通过底部「我的」标签长按打开设置（Compose）")
+            runCatching { SettingDialog.show(act) }
+                .onFailure { Log.e("SettingHook: Compose 长按打开设置失败 $it") }
+        }
+        composeLongPressRunnable = runnable
+        composeMainHandler.postDelayed(runnable, threshold)
+    }
+
+    private fun cancelComposeLongPress() {
+        composeLongPressRunnable?.let { composeMainHandler.removeCallbacks(it) }
+        composeLongPressRunnable = null
+        composeDownEvent?.let { runCatching { it.recycle() } }
+        composeDownEvent = null
+    }
+
+    private fun findTabHost(activity: Activity): View? {
+        val id = runCatchingOrNull { getId("tab_host") } ?: 0
+        if (id == 0) return null
+        val decor = activity.window?.decorView ?: return null
+        return runCatchingOrNull { decor.findViewById<View>(id) }
+            ?: runCatchingOrNull { activity.findViewById<View>(id) }
+    }
+
+    private fun viewScreenRect(view: View): Rect {
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return Rect(
+            location[0], location[1],
+            location[0] + view.width, location[1] + view.height
+        )
+    }
+
+    private fun fallbackMineRect(hostRect: Rect): Rect {
+        val width = hostRect.width()
+        return Rect(hostRect.left + width * 3 / 4, hostRect.top, hostRect.right, hostRect.bottom)
+    }
+
+    private fun findAndroidComposeView(root: View): View? {
+        if (root.javaClass.name.contains("AndroidComposeView", true)) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val child = runCatchingOrNull { root.getChildAt(i) } ?: continue
+                findAndroidComposeView(child)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
+     * 遍历 Compose 语义树，返回文本/描述含「我的」的节点屏幕矩形并集；
+     * 同时把矩形扩展到 tab_host 的完整高度，避免只点到文字本身才算命中。
+     */
+    private fun findComposeMineTabRect(tabHost: View, hostRect: Rect): Rect? {
+        val composeView = findAndroidComposeView(tabHost) ?: return null
+        val provider = runCatchingOrNull { composeView.accessibilityNodeProvider } ?: return null
+        val root = runCatchingOrNull {
+            provider.createAccessibilityNodeInfo(AccessibilityNodeProvider.HOST_VIEW_ID)
+        } ?: return null
+        val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        val union = Rect()
+        var found = false
+        var visited = 0
+        while (queue.isNotEmpty() && visited++ < 3000) {
+            val node = queue.removeFirst()
+            val text = runCatchingOrNull { node.text?.toString() }.orEmpty()
+            val desc = runCatchingOrNull { node.contentDescription?.toString() }.orEmpty()
+            if (text.contains("我的") || desc.contains("我的")) {
+                val rect = Rect()
+                runCatching { node.getBoundsInScreen(rect) }
+                if (rect.width() > 0 && rect.height() > 0) {
+                    if (!found) {
+                        union.set(rect)
+                        found = true
+                    } else {
+                        union.union(rect)
+                    }
+                }
+            }
+            val childCount = runCatchingOrNull { node.childCount } ?: 0
+            for (i in 0 until childCount) {
+                val child = getAccessibilityChild(provider, node, i) ?: continue
+                queue.add(child)
+            }
+        }
+        if (!found) return null
+        val density = tabHost.resources.displayMetrics.density
+        val horizontalPad = (16f * density).toInt()
+        union.left -= horizontalPad
+        union.right += horizontalPad
+        union.top = minOf(union.top, hostRect.top)
+        union.bottom = maxOf(union.bottom, hostRect.bottom)
+        if (!union.intersect(hostRect)) return null
+        return union
+    }
+
+    private fun getAccessibilityChild(
+        provider: AccessibilityNodeProvider,
+        node: AccessibilityNodeInfo,
+        index: Int
+    ): AccessibilityNodeInfo? {
+        runCatchingOrNull { node.getChild(index) }?.let { return it }
+        // 部分 ROM 上直接 getChild 拿不到虚拟子节点，退回 hidden getChildId + provider 构造
+        val childId = runCatchingOrNull {
+            val method = AccessibilityNodeInfo::class.java.getMethod(
+                "getChildId", Int::class.javaPrimitiveType
+            )
+            method.isAccessible = true
+            (method.invoke(node, index) as Number).toLong()
+        } ?: return null
+        // AccessibilityNodeInfo.getChildId 返回的 long 中，高 32 位才是虚拟节点 ID，
+        // 低 32 位是宿主视图 ID；直接 toInt() 会拿到宿主 ID，导致遍历不到 Compose 子节点。
+        val virtualViewId = (childId ushr 32).toInt()
+        return runCatchingOrNull { provider.createAccessibilityNodeInfo(virtualViewId) }
+    }
+
+    private fun sendComposeCancel(tabHost: View, event: MotionEvent) {
+        runCatching {
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            tabHost.dispatchTouchEvent(cancel)
+            cancel.recycle()
+        }.onFailure { Log.d("SettingHook: 补发 ACTION_CANCEL 失败 $it") }
     }
 
     private fun hookAdapterFallback(adapterClass: Class<*>): java.lang.reflect.Field? {

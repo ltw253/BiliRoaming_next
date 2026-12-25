@@ -105,6 +105,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { CustomThemeHook(lpparam.classLoader) }
                     startHook { TeenagersModeHook(lpparam.classLoader) }
                     startHook { JsonHook(lpparam.classLoader) }
+                    startHook { HomeTabV2Hook(lpparam.classLoader) }
                     startHook { GsonHook(lpparam.classLoader) }
                     startHook { KotlinxJsonHook(lpparam.classLoader) }
                     }

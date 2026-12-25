@@ -523,7 +523,11 @@ class MainActivity : Activity() {
 
     private fun startSetting(packageName: String) {
         packageManager.getLaunchIntentForPackage(packageName)?.run {
-            addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
             putExtra(SettingHook.START_SETTING_KEY, true)
             startActivity(this)
         }
