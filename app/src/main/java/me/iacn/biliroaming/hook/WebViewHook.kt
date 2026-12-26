@@ -195,16 +195,11 @@ private fun purifyTabs(data: JSONObject, params: Set<String>): Boolean {
     return changed
 }
 
-/** 净化空间页 JSON。返回 null 表示无需改写（调用方保持原文）。 */
-internal fun purifySpaceJson(text: String, prefetch: Boolean = false): String? {
-    val purifySet = sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
-    if (purifySet.isEmpty() || !looksLikeSpaceJson(text)) return null
-
-    val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
-    val data = root.optJSONObject("data") ?: return null
+/** 净化空间页 JSON 根对象，返回是否有改动。 */
+private fun purifySpaceRoot(root: JSONObject, purifySet: Set<String>): Boolean {
+    val data = root.optJSONObject("data") ?: return false
     var changed = false
 
-    if (prefetch && (!data.has("card") || !(data.has("tab2") || data.has("space_button_list") || data.has("fans_dress")))) return null
     // 固定字段：走规则表
     for (entry in SPACE_RULES) {
         if (entry.key in purifySet && data.at(entry.target)?.fill(*entry.pairs) == true) changed = true
@@ -218,7 +213,33 @@ internal fun purifySpaceJson(text: String, prefetch: Boolean = false): String? {
     val dropTabs = SPACE_TABS.filter { "space_tab_$it" in purifySet }.toSet()
     if (dropTabs.isNotEmpty() && purifyTabs(data, dropTabs)) changed = true
 
-    return if (changed) root.toString() else null
+    return changed
+}
+
+/** 从空间页主数据根对象中取后端返回的精确粉丝数（data.fans / data.card.fans）。 */
+private fun extractSpaceFans(root: JSONObject): String? {
+    val data = root.optJSONObject("data") ?: root
+    val raw = when {
+        data.has("fans") && !data.isNull("fans") -> data.opt("fans")
+        else -> data.optJSONObject("card")?.takeIf { it.has("fans") && !it.isNull("fans") }?.opt("fans")
+    } ?: return null
+    return when (raw) {
+        is Number -> raw.toLong().toString()
+        is String -> raw.trim().toLongOrNull()?.toString()
+        else -> null
+    }
+}
+
+/** 净化空间页 JSON。返回 null 表示无需改写（调用方保持原文）。 */
+internal fun purifySpaceJson(text: String, prefetch: Boolean = false): String? {
+    val purifySet = sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
+    if (purifySet.isEmpty() || !looksLikeSpaceJson(text)) return null
+
+    val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+    val data = root.optJSONObject("data") ?: return null
+    if (prefetch && (!data.has("card") || !(data.has("tab2") || data.has("space_button_list") || data.has("fans_dress")))) return null
+
+    return if (purifySpaceRoot(root, purifySet)) root.toString() else null
 }
 
 private fun isSpaceMainApi(url: String): Boolean =
@@ -227,12 +248,19 @@ private fun isSpaceMainApi(url: String): Boolean =
 class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val hookedClient = HashSet<Class<*>>()
 
+    @Volatile
+    private var spaceFansFull: String? = null
+
     private val jsHooker = object : Any() {
         @Suppress("UNUSED")
         @JavascriptInterface
         fun hook(url: String, text: String): String {
             return this@WebViewHook.hook(url, text)
         }
+
+        @Suppress("UNUSED")
+        @JavascriptInterface
+        fun getSpaceFans(): String = spaceFansFull.orEmpty()
     }
 
     private val js by lazy {
@@ -258,6 +286,16 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
               if (!url) return res;
               try {
                 return res.clone().text().then(function(t){
+                  try {
+                    if (url.indexOf('/x/v2/space') !== -1) {
+                      var sj = JSON.parse(t), sd = sj && (sj.data || sj);
+                      var sf = sd && (sd.fans != null ? sd.fans : sd.card && sd.card.fans);
+                      if (sf != null) {
+                        window.__biliRoamingSpaceFans = String(sf);
+                        if (window.__biliRoamingPatchSpaceFans) window.__biliRoamingPatchSpaceFans();
+                      }
+                    }
+                  } catch (e) {}
                   var nt = hooker.hook(url, t);
                   if (typeof nt === 'string' && nt !== t) {
                     return new Response(nt, {status: res.status, statusText: res.statusText, headers: res.headers});
@@ -267,6 +305,70 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
               } catch (e) { return res; }
             });
           };
+        })();
+        """.trimIndent()
+    }
+
+    /**
+     * 用户空间 H5 粉丝数：H5 的 format 函数会把超过 1 万的 fans 格式化成「12.3万」，
+     * 这里把粉丝数字节点替换成后端返回的原始 fans 数值，并持续跟随页面更新。
+     * 9.23.0 空间页仍为 HiloWebView 内置 H5，节点类名保持
+     * `.user-relation__follower .user-relation__item__text__normal`。
+     */
+    private val spaceFansPatch by lazy {
+        """
+        (function(){
+          if (window.__biliRoamingSpaceFansHooked) return;
+          window.__biliRoamingSpaceFansHooked = true;
+          var scheduled = false;
+          function pickFans(res){
+            var d = res && (res.data || res);
+            var f = d && (d.fans != null ? d.fans : d.card && d.card.fans);
+            return f == null ? '' : String(f);
+          }
+          function getFans(){
+            if (window.__biliRoamingSpaceFans) return window.__biliRoamingSpaceFans;
+            if (!window.__biliRoamingSpacePrefetchRead && typeof window.getSpaceMainData === 'function') {
+              window.__biliRoamingSpacePrefetchRead = true;
+              try {
+                Promise.resolve(window.getSpaceMainData()).then(function(res){
+                  var f = pickFans(res);
+                  if (f) { window.__biliRoamingSpaceFans = f; patch(); }
+                }).catch(function(){});
+              } catch (e) {}
+            }
+            try {
+              var v = (window.hooker && window.hooker.getSpaceFans) ? window.hooker.getSpaceFans() : '';
+              if (v) { window.__biliRoamingSpaceFans = String(v); return window.__biliRoamingSpaceFans; }
+            } catch (e) {}
+            return '';
+          }
+          function patch(){
+            var fans = getFans();
+            if (!fans) return;
+            var nodes = document.querySelectorAll('.user-relation__follower .user-relation__item__text__normal');
+            for (var i = 0; i < nodes.length; i++) {
+              if (nodes[i].textContent !== fans) nodes[i].textContent = fans;
+            }
+          }
+          function schedule(){
+            if (scheduled) return;
+            scheduled = true;
+            var run = function(){ scheduled = false; patch(); };
+            if (window.requestAnimationFrame) window.requestAnimationFrame(run); else setTimeout(run, 16);
+          }
+          window.__biliRoamingPatchSpaceFans = patch;
+          try {
+            var attach = function(){
+              if (!document.documentElement) return;
+              new MutationObserver(schedule).observe(document.documentElement, {
+                childList: true, subtree: true, characterData: true
+              });
+              patch();
+            };
+            if (document.documentElement) attach();
+            else document.addEventListener('DOMContentLoaded', attach);
+          } catch (e) {}
         })();
         """.trimIndent()
     }
@@ -283,7 +385,14 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 clazz.getDeclaredMethod(
                     "onPageStarted", WebView::class.java, String::class.java, Bitmap::class.java
                 ).hookBeforeMethod { p ->
-                    (p.args[0] as WebView).evaluateJavascript("(function(){$js\n$fetchPatch})()", null)
+                    val webView = p.args[0] as WebView
+                    val url = p.args[1] as? String ?: ""
+                    val injectFans = sPrefs.getBoolean("number_format", false) &&
+                            (url.contains("author_space") || url.isBlank() ||
+                                    url.startsWith("about:") || url.startsWith("data:"))
+                    if (injectFans) spaceFansFull = null
+                    val fansPatch = if (injectFans) "\n$spaceFansPatch" else ""
+                    webView.evaluateJavascript("(function(){$js\n$fetchPatch$fansPatch})()", null)
                 }
                 hookedClient.add(clazz)
                 Log.d("hook webview $clazz")
@@ -291,7 +400,9 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         // 9.23 空间页预取成功时，SpaceMainRequest 会把缓存字节包装成 e$b。
-        if (sPrefs.getStringSet("customize_space", emptySet()).isNullOrEmpty()) return
+        val purifyEnabled = !sPrefs.getStringSet("customize_space", emptySet()).isNullOrEmpty()
+        val fansEnabled = sPrefs.getBoolean("number_format", false)
+        if (!purifyEnabled && !fansEnabled) return
         val success = if (packageName != "tv.danmaku.bili" || getVersionCode(packageName) < 9230000) null
         else "com.bilibili.common.hilowebview.http.e\$b".findClassOrNull(mClassLoader)
         success?.hookBeforeAllConstructors { param ->
@@ -318,16 +429,17 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 stream.reset()
             }
             val body = bytes.toString(Charsets.UTF_8)
-            val purified = runCatching { purifySpaceJson(body, prefetch = true) }.getOrNull()
+            val replaced = runCatching { handleSpaceResponse(body, prefetch = true) }.getOrNull()
                 ?: return@hookBeforeAllConstructors
-            val updated = purified.toByteArray(Charsets.UTF_8)
+            val updated = replaced.toByteArray(Charsets.UTF_8)
             val headers = param.args[2] as? Map<*, *> ?: return@hookBeforeAllConstructors
             param.args[2] = headers.filterKeys { !it.toString().equals("Content-Length", true) }
             param.args[3] = ByteArrayInputStream(updated)
             runCatching { stream.close() }
             Log.d("purifySpace: SpaceMainRequest ${bytes.size} -> ${updated.size}")
         }
-        for (name in listOf("l\$a")) {
+        // 9.23 中 hilowebview 的响应包装类是 e$a（旧版为 l$a），两者都挂。
+        for (name in listOf("l\$a", "e\$a")) {
             val response = "com.bilibili.common.hilowebview.http.$name".findClassOrNull(mClassLoader)
                 ?: continue
             val constructor = response.declaredConstructors.firstOrNull {
@@ -335,17 +447,31 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             } ?: continue
             constructor.hookBeforeMethod { param ->
                 val body = param.args.getOrNull(1) as? String ?: return@hookBeforeMethod
-                val purified = runCatching { purifySpaceJson(body) }.getOrNull()
+                val replaced = runCatching { handleSpaceResponse(body) }.getOrNull()
                     ?: return@hookBeforeMethod
-                param.args[1] = purified
-                Log.d("purifySpace: $name body replaced (${body.length} -> ${purified.length})")
+                param.args[1] = replaced
+                Log.d("purifySpace: $name body replaced (${body.length} -> ${replaced.length})")
             }
         }
     }
 
+    /** 一次解析同时处理空间页粉丝数提取与净化，返回改写后的 JSON（无需改写返回 null）。 */
+    private fun handleSpaceResponse(text: String, prefetch: Boolean = false): String? {
+        val fansEnabled = sPrefs.getBoolean("number_format", false) && text.contains("\"fans\"")
+        val purifySet = sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
+        val purifyEnabled = purifySet.isNotEmpty() && looksLikeSpaceJson(text)
+        if (!fansEnabled && !purifyEnabled) return null
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        val data = root.optJSONObject("data") ?: return null
+        if (prefetch && (!data.has("card") || !(data.has("tab2") || data.has("space_button_list") || data.has("fans_dress")))) return null
+        if (fansEnabled) extractSpaceFans(root)?.let { spaceFansFull = it }
+        if (!purifyEnabled) return null
+        return if (purifySpaceRoot(root, purifySet)) root.toString() else null
+    }
+
     fun hook(url: String, text: String): String {
         if (text.isEmpty() || !isSpaceMainApi(url)) return text
-        return runCatching { purifySpaceJson(text) }.getOrNull() ?: text
+        return runCatching { handleSpaceResponse(text) }.getOrNull() ?: text
     }
 
     override fun lateInitHook() {
