@@ -355,7 +355,7 @@ class BangumiSeasonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         instance.viewMossClass?.hookAfterMethod(
-            if (instance.useNewMossFunc) "executeView" else "view",
+            "executeView",
             instance.viewReqClass
         ) { param ->
             param.result?.let { return@hookAfterMethod }
@@ -368,7 +368,7 @@ class BangumiSeasonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         instance.viewUniteMossClass?.hookAfterMethod(
-            if (instance.useNewMossFunc) "executeView" else "view",
+            "executeView",
             "com.bapis.bilibili.app.viewunite.v1.ViewReq"
         ) { param ->
             if (instance.networkExceptionClass?.isInstance(param.throwable) == true) return@hookAfterMethod

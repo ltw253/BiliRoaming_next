@@ -115,7 +115,6 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private val mainFunc by lazy { sPrefs.getBoolean("main_func", false) }
     private val generateSubtitle by lazy { sPrefs.getBoolean("auto_generate_subtitle", false) }
-    private val addCloseSubtitle by lazy { mainFunc && getVersionCode(packageName) >= 6750300 }
     private val customSubtitle by lazy { sPrefs.getBoolean("custom_subtitle", false) }
     private val autoSelectChinese by lazy { sPrefs.getBoolean("auto_select_ai_subtitle", false) }
     private val aiTranslation get() = AiSubtitleTranslator.enabled() &&
@@ -319,7 +318,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private fun hookSubtitleList() {
         instance.dmMossClass?.hookAfterMethod(
-            if (instance.useNewMossFunc) "executeDmView" else "dmView",
+            "executeDmView",
             instance.dmViewReqClass,
         ) { param ->
             val reply = param.result ?: return@hookAfterMethod
@@ -406,7 +405,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         val fromPGC = originalReq.callMethodAs<String>("getSpmid").contains("pgc")
-        val dmViewReply = if (generateSubtitle || aiTranslation || autoSelectChinese || (addCloseSubtitle && fromPGC)) {
+        val dmViewReply = if (generateSubtitle || aiTranslation || autoSelectChinese || (mainFunc && fromPGC)) {
             parseDmViewReply(originalReply)
         } else null
         if (generateSubtitle) {
@@ -430,7 +429,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        if (addCloseSubtitle && fromPGC
+        if (mainFunc && fromPGC
             && (!dmViewReply?.subtitle?.subtitlesList.isNullOrEmpty() || extraSubtitles.isNotEmpty())
         ) {
             subtitleItem {

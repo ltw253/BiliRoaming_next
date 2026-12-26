@@ -94,7 +94,7 @@ message PcsFacade {
 
 message PegasusFeed {
   optional Class class = 1;
-  optional Method method = 2;
+  reserved 2;
 }
 
 message Popular {
@@ -166,7 +166,7 @@ message AutoLike {
 
 message KingPositionComponent {
   optional Class class = 1;
-  optional Field componentMap = 2;
+  reserved 2;
 }
 
 message StoryAbsController {
@@ -246,15 +246,6 @@ message PlayerSettingHelper {
   optional Method get_default_qn = 2;
 }
 
-message AutoSupremumQuality {
-  optional Class class = 1;
-}
-
-message QualityStrategyProvider {
-  optional Class class = 1;
-  optional Method selectQuality = 2;
-}
-
 message LiveRtcHelper {
   optional Class live_rtc_enable_class = 1;
   optional Method live_rtc_enable_method = 2;
@@ -273,12 +264,6 @@ message BiliGlobalPreference {
 message CardClickProcessor {
   optional Class class = 1;
   optional Method on_feed_clicked = 2;
-}
-
-message Comment3Copy {
-  optional Class class = 1;
-  optional Method method = 2;
-  optional int32 comment3ViewIndex = 3;
 }
 
 message Continuation {
@@ -372,10 +357,8 @@ message HookInfo {
   optional Popular popular = 50;
   optional Class chronos_switch = 51;
   optional Class subtitle_span = 52;
-  optional Class comment_long_click = 53;
   optional OkIO okio = 54;
   optional OkIOBuffer okio_buffer = 55;
-  optional Class comment_span = 57;
   repeated Class dyn_desc_holder_listener = 58;
   optional DescCopy desc_copy = 59;
   optional Class bangumi_season = 60;
@@ -384,7 +367,6 @@ message HookInfo {
   optional Class brotli_input_stream = 69;
   repeated PlayerFullStoryWidget player_full_story_widget = 71;
   optional BiliCall bili_call = 72;
-  optional Class comment_long_click_new = 73;
   optional Method on_operate_click = 74;
   optional Method get_content_string = 75;
   optional Class operate_click_host_class = 79;
@@ -400,11 +382,8 @@ message HookInfo {
   optional BiliGlobalPreference bili_global_preference = 88;
   optional CardClickProcessor card_click_processor = 89;
   optional Class publish_to_following_config = 90;
-  optional Comment3Copy comment3_copy = 91;
   repeated PlayerQualityService player_quality_service = 92;
   optional Class play_speed_manager = 93;
-  optional AutoSupremumQuality autoSupremumQuality = 94;
-  optional QualityStrategyProvider qualityStrategyProvider = 95;
   optional Continuation continuation = 96;
   optional VipQualityTrialService vipQualityTrialService = 97;
   optional LiveQuality liveQuality = 98;
@@ -417,4 +396,5 @@ message HookInfo {
   optional StoryPagerPlayer storyPagerPlayer = 105;
   int32 generation = 106;
   optional Method compose_guard = 107;
+  reserved 53, 57, 73, 91, 94, 95;
 }

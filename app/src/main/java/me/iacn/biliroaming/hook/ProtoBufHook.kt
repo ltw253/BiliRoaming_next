@@ -112,13 +112,13 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
         if (hidden && removeCmdDms) {
             instance.viewMossClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeViewProgress" else "viewProgress",
+                "executeViewProgress",
                 "com.bapis.bilibili.app.view.v1.ViewProgressReq"
             ) { param ->
                 param.result?.callMethod("setVideoGuide", videoGuideClass?.new())
             }
             instance.viewUniteMossClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeViewProgress" else "viewProgress",
+                "executeViewProgress",
                 "com.bapis.bilibili.app.viewunite.v1.ViewProgressReq"
             ) { param ->
                 param.result?.run {
@@ -128,18 +128,18 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
             }
             instance.viewMossClass?.replaceMethod(
-                if (instance.useNewMossFunc) "executeTFInfo" else "tFInfo",
+                "executeTFInfo",
                 "com.bapis.bilibili.app.view.v1.TFInfoReq"
             ) { null }
             instance.dmMossClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeDmView" else "dmView",
+                "executeDmView",
                 instance.dmViewReqClass,
             ) { it.result?.removeCmdDms() }
         }
         if (hidden && purifySearch) {
             "com.bapis.bilibili.app.interfaces.v1.SearchMoss".hookAfterMethod(
                 mClassLoader,
-                if (instance.useNewMossFunc) "executeDefaultWords" else "defaultWords",
+                "executeDefaultWords",
                 "com.bapis.bilibili.app.interfaces.v1.DefaultWordsReq"
             ) { param ->
                 param.result = null
@@ -170,7 +170,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (hidden && blockModules) {
             "com.bapis.bilibili.app.resource.v1.ModuleMoss".hookAfterMethod(
                 mClassLoader,
-                if (instance.useNewMossFunc) "executeList" else "list",
+                "executeList",
                 "com.bapis.bilibili.app.resource.v1.ListReq"
             ) {
                 it.result?.callMethod("clearPools")
@@ -200,7 +200,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (blockVideoComment) {
             "com.bapis.bilibili.main.community.reply.v1.ReplyMoss".hookBeforeMethod(
                 mClassLoader,
-                if (instance.useNewMossFunc) "executeMainList" else "mainList",
+                "executeMainList",
                 "com.bapis.bilibili.main.community.reply.v1.MainListReq",
             ) { param ->
                 val type = param.args[0].callMethodAs<Long>("getType")
@@ -439,7 +439,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         instance.viewMossClass?.hookAfterMethod(
-            if (instance.useNewMossFunc) "executeView" else "view",
+            "executeView",
             instance.viewReqClass
         ) { param ->
             param.result?.let {

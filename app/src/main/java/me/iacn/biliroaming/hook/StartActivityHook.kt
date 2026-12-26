@@ -74,12 +74,6 @@ class StartActivityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     }
                     return@hookBeforeAllMethods
                 }
-                // 兼容旧版
-                intent.component = ComponentName(
-                    intent.component?.packageName ?: packageName,
-                    "com.bilibili.video.videodetail.VideoDetailsActivity"
-                )
-                intent.data = Uri.parse(uri.replace("bilibili://story/", "bilibili://video/"))
             }
             if (sPrefs.getBoolean("force_browser", false)) {
                 if (intent.component?.className?.endsWith("MWebActivity") == true &&

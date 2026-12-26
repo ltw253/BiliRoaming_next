@@ -46,7 +46,7 @@ private fun outerClassByName(name: String, classLoader: ClassLoader): Class<*>? 
     return null
 }
 
-// 从锚点类逐层向外查找声明了 Map 字段的组件类（即 holding componentMap 的 KingPositionComponent）
+// 从锚点类逐层向外查找声明了 Map 字段的组件类（即 KingPositionComponent）
 private fun Class<*>.findOuterClassWithMapField(classLoader: ClassLoader): Class<*>? {
     var cls: Class<*>? = this
     while (cls != null) {
@@ -117,9 +117,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
         "tv.danmaku.bili.ui.splash.brand.BrandShowInfo" from mClassLoader
             ?: "tv.danmaku.bili.ui.splash.brand.model.BrandShowInfo" from mClassLoader
     }
-    val commentCopyClass by Weak { mHookInfo.commentLongClick from mClassLoader }
-    val commentCopyNewClass by Weak { mHookInfo.commentLongClickNew from mClassLoader }
-    val comment3CopyClass by Weak { mHookInfo.comment3Copy.class_ from mClassLoader }
     val kotlinJsonClass by Weak { "kotlinx.serialization.json.Json" from mClassLoader }
     val gsonConverterClass by Weak { mHookInfo.gsonHelper.gsonConverter from mClassLoader }
     val playerCoreServiceV2Class by Weak { mHookInfo.playerCoreService.class_ from mClassLoader }
@@ -134,8 +131,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
         ("tv.danmaku.bili.ui.video.api.BiliVideoDetail" from mClassLoader)
             ?: ("tv.danmaku.bili.videopage.data.view.model.BiliVideoDetail" from mClassLoader)
     }
-    val commentSpanTextViewClass by Weak { mHookInfo.commentSpan from mClassLoader }
-    val commentSpanEllipsisTextViewClass by Weak { "com.bilibili.app.comm.comment2.widget.CommentSpanEllipsisTextView" from mClassLoader }
     val liveRoomActivityClass by Weak { "com.bilibili.bililive.room.ui.roomv3.LiveRoomActivityV3" from mClassLoader }
     val storyVideoActivityClass by Weak { "com.bilibili.video.story.StoryVideoActivity" from mClassLoader }
     val okioWrapperClass by Weak { mHookInfo.okio.class_ from mClassLoader }
@@ -168,8 +163,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     val latestVersionExceptionClass by Weak { "tv.danmaku.bili.update.internal.exception.LatestVersionException" from mClassLoader }
     val playerPreloadHolderClass by Weak { mHookInfo.playerPreloadHolder.class_ from mClassLoader }
     val playerSettingHelperClass by Weak { mHookInfo.playerSettingHelper.class_ from mClassLoader }
-    val autoSupremumQualityClass by Weak { mHookInfo.autoSupremumQuality.class_ from mClassLoader }
-    val qualityStrategyProviderClass by Weak { mHookInfo.qualityStrategyProvider.class_ from mClassLoader }
     val liveRtcEnableClass by Weak { mHookInfo.liveRtcHelper.liveRtcEnableClass from mClassLoader }
     val playURLMossClass by Weak { "com.bapis.bilibili.app.playurl.v1.PlayURLMoss" from mClassLoader }
     val playViewReqClass by Weak { "com.bapis.bilibili.app.playurl.v1.PlayViewReq" from mClassLoader }
@@ -226,11 +219,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
         }
     }
 
-    // for v8.17.0+
-    val useNewMossFunc = instance.viewMossClass?.declaredMethods?.any {
-        it.name == "executeRelatesFeed"
-    } ?: false
-
     private val unitedVideoActivity by Weak { "com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity" from mClassLoader }
     val hasUnitedVideoActivity = !Objects.isNull(unitedVideoActivity)
 
@@ -283,8 +271,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
 
     fun requestField() = mHookInfo.okHttp.response.request.orNull
 
-    fun componentMapField() = mHookInfo.autoLike.kingPositionComponent.componentMap.orNull
-
     fun setMDataMethod() = mHookInfo.autoLike.storyAbsController.setMData.orNull
 
     fun getMPlayerMethod() = mHookInfo.autoLike.storyAbsController.getMPlayer.orNull
@@ -313,15 +299,9 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
 
     fun gsonFromJson() = mHookInfo.gsonHelper.fromJson.orNull
 
-    fun pegasusFeed() = mHookInfo.pegasusFeed.method.orNull
-
     fun descCopy() = mHookInfo.descCopy.methodsList.map { it.orNull }
 
     fun descCopyView() = mHookInfo.descCopy.classesList.map { it from mClassLoader }
-
-    fun comment3Copy() = mHookInfo.comment3Copy.method.orNull
-
-    fun comment3ViewIndex() = mHookInfo.comment3Copy.comment3ViewIndex
 
     fun responseDataField() = runCatchingOrNull {
         rxGeneralResponseClass?.getDeclaredField("data")?.name
@@ -383,8 +363,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
         mHookInfo.playerQualityServiceList.map { it.class_.from(mClassLoader) to it.getDefaultQnThumb.orNull }
 
     fun getDefaultQn() = mHookInfo.playerSettingHelper.getDefaultQn.orNull
-
-    fun selectQuality() = mHookInfo.qualityStrategyProvider.selectQuality.orNull
 
     fun liveRtcEnable() = mHookInfo.liveRtcHelper.liveRtcEnableMethod.orNull
 
@@ -462,8 +440,9 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
     companion object {
         // hookinfo 缓存结构版本：仅当模块内部映射结构变化时才需要 +1（普通模块升级可复用缓存）
         // 2: 自动点赞改为按 kingPosition 组件 + 绑定方法签名定位，旧缓存里的 autoLike 映射不再适用
-        private const val HOOK_INFO_SCHEMA_VERSION_CODE = 2
-        private const val HOOK_INFO_SCHEMA_VERSION_NAME = "2"
+        // 3: 移除 9.8.0 以下的旧版映射（旧评论长按/旧画质策略/旧点赞 componentMap 等）
+        private const val HOOK_INFO_SCHEMA_VERSION_CODE = 3
+        private const val HOOK_INFO_SCHEMA_VERSION_NAME = "3"
         @JvmStatic
         fun findRealClassloader(classloader: BaseDexClassLoader): BaseDexClassLoader {
             val serviceField = classloader.javaClass.findFirstFieldByExactTypeOrNull(
@@ -955,11 +934,7 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                         dexHelper.decodeMethodIndex(it)?.declaringClass
                             ?.findOuterClassWithMapField(classloader)
                     } ?: return@kingPositionComponent
-                    val componentMapField = kingPositionComponentClass.declaredFields.firstOrNull {
-                        it.type == Map::class.java
-                    } ?: return@kingPositionComponent
                     class_ = class_ { name = kingPositionComponentClass.name }
-                    componentMap = field { name = componentMapField.name }
                 }
                 storyAbsController = storyAbsController {
                     val storyAbsControllerClass = dexHelper.findMethodUsingString(
@@ -1463,12 +1438,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                     dexHelper.decodeMethodIndex(it)
                 }?.declaringClass ?: return@pegasusFeed
                 class_ = class_ { name = pegasusFeedClass.name }
-                method = method {
-                    name = pegasusFeedClass.declaredMethods.firstOrNull {
-                        it.parameterTypes.size == 1 && it.parameterTypes[0].name == this@hookInfo.okHttp.responseBody.class_.name
-                                && it.returnType != Object::class.java
-                    }?.name ?: return@method
-                }
             }
             popular = popular {
                 class_ = class_ { name = "com.bapis.bilibili.app.show.popular.v1.PopularMoss" }
@@ -1494,75 +1463,7 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                     c.findClass(classloader).interfaces.contains(LineBackgroundSpan::class.java)
                 } ?: return@class_
             }
-            val commentSpanClass = "com.bilibili.app.comm.comment2.widget.CommentExpandableTextView"
-                .from(classloader) ?: dexHelper.findMethodUsingString(
-                "comment.catch_on_draw_exception",
-                false,
-                -1,
-                -1,
-                null,
-                -1,
-                null,
-                null,
-                null,
-                true
-            ).asSequence().firstNotNullOfOrNull {
-                dexHelper.decodeMethodIndex(it)
-            }?.declaringClass
-            commentSpan = class_ {
-                name = commentSpanClass?.name ?: return@class_
-            }
             val viewIndex = dexHelper.encodeClassIndex(View::class.java)
-            commentLongClick = class_ {
-                val onLongClickListenerIndex = dexHelper.encodeMethodIndex(
-                    View::class.java.getDeclaredMethod(
-                        "setOnLongClickListener",
-                        View.OnLongClickListener::class.java
-                    )
-                )
-                name = dexHelper.findMethodInvoked(
-                    onLongClickListenerIndex,
-                    -1,
-                    2,
-                    "VLL",
-                    -1,
-                    longArrayOf(viewIndex, -1),
-                    null,
-                    null,
-                    false
-                ).firstOrNull {
-                    dexHelper.decodeMethodIndex(it)?.run {
-                        this !is Constructor<*> && isStatic && isPublic && (this as? Method)?.parameterTypes.let { t ->
-                            t?.get(0) == View::class.java && t[1] != CharSequence::class.java
-                        }
-                    } == true
-                }?.let {
-                    dexHelper.findMethodInvoking(it, -1, 2, "VLL", -1, null, null, null, false)
-                        .asSequence()
-                        .firstNotNullOfOrNull { m -> dexHelper.decodeMethodIndex(m) }?.declaringClass?.name
-                } ?: return@class_
-            }
-            commentLongClickNew = class_ {
-                val setExpandLinesMethod = commentSpanClass?.declaredMethods?.find {
-                    it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType
-                } ?: return@class_
-                val setExpandLinesIndex = dexHelper.encodeMethodIndex(setExpandLinesMethod)
-                name = dexHelper.findMethodInvoked(
-                    setExpandLinesIndex,
-                    -1,
-                    1,
-                    null,
-                    -1,
-                    null,
-                    null,
-                    null,
-                    true
-                ).firstOrNull()?.let {
-                    dexHelper.findMethodInvoking(it, -1, 2, "VLL", -1, null, null, null, true)
-                        .map { m -> dexHelper.decodeMethodIndex(m) }
-                        .firstOrNull()?.declaringClass?.name
-                } ?: return@class_
-            }
             okio = okIO {
                 val responseClassIndex =
                     dexHelper.encodeClassIndex(responseBodyClass ?: return@okIO)
@@ -1716,21 +1617,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                 }.forEach {
                     classes += class_ { name = it.declaringClass.name }
                     methods += method { name = it.name }
-                }
-            }
-            comment3Copy = comment3Copy {
-                classesList.filter {
-                    it.startsWith("com.bilibili.app.comment3.ui.holder.handle.CommentContentRichTextHandler")
-                }.map { it.on(classloader) }.flatMap { c ->
-                    c.declaredMethods.filter {
-                        (it.isPrivate && it.parameterCount == 6 && it.parameterTypes[5] == View::class.java) ||
-                                (it.isPrivate && it.parameterCount == 3 && it.parameterTypes[2] == View::class.java)
-                    }
-                }.firstOrNull()?.let {
-                    Log.d(it.declaringClass.name + it.name)
-                    class_ = class_ { name = it.declaringClass.name }
-                    method = method { name = it.name }
-                    comment3ViewIndex = it.parameterCount - 1
                 }
             }
             dexHelper.findMethodUsingString(
@@ -2091,109 +1977,6 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                 } ?: return@playerSettingHelper
                 class_ = class_ { name = getDefaultQnMethod.declaringClass.name }
                 getDefaultQn = method { name = getDefaultQnMethod.name }
-            }
-            // 锚点字符串会随版本消失：9.8.0 起 "AutoSupremumQuality" 机制已被移除，
-            // "Quality Strategy share:" 也改成了 rangeQualityStrategy 相关日志。
-            // 因此逐个尝试，全部失败时保持为 null（相关 hook 自然跳过）并打印诊断，
-            // 避免"静默失效、无从判断"。
-            fun findDeclaringClassByString(anchor: String): Class<*>? =
-                dexHelper.findMethodUsingString(
-                    anchor,
-                    false,
-                    -1,
-                    -1,
-                    null,
-                    -1,
-                    null,
-                    null,
-                    null,
-                    true
-                ).asSequence().firstNotNullOfOrNull {
-                    dexHelper.decodeMethodIndex(it)
-                }?.declaringClass
-
-            val autoSupremumQualityClass = sequenceOf(
-                "AutoSupremumQuality(loginHalfScreen=",
-                "SupremumQuality(login",
-                "loginHalfScreen="
-            ).firstNotNullOfOrNull { anchor ->
-                findDeclaringClassByString(anchor).also { c ->
-                    Log.d("quality: autoSupremum anchor[$anchor] -> ${c?.name ?: "null"}")
-                }
-            }?.also {
-                autoSupremumQuality = autoSupremumQuality {
-                    class_ = class_ {
-                        name = it.name
-                    }
-                }
-            }
-            Log.d("quality: autoSupremumQuality=${autoSupremumQualityClass?.name ?: "null"}")
-
-            qualityStrategyProvider = qualityStrategyProvider {
-                val providerCandidates = sequenceOf(
-                    "Quality Strategy share:",
-                    "Quality Strategy rangeQualityStrategy specialQualityHalfRangeFlow:",
-                    "Quality Strategy rangeQualityStrategy"
-                ).flatMap { anchor ->
-                    dexHelper.findMethodUsingString(
-                        anchor,
-                        false,
-                        -1,
-                        -1,
-                        null,
-                        -1,
-                        null,
-                        null,
-                        null,
-                        true
-                    ).asSequence().mapNotNull { idx -> dexHelper.decodeMethodIndex(idx) }
-                        .onEach { m ->
-                            Log.d("quality: provider candidate[$anchor] -> ${m.declaringClass?.name}#${m.name}")
-                        }
-                }.toList()
-                val buildStrategyMethod = providerCandidates.firstOrNull { m ->
-                    val cls = m.declaringClass ?: return@firstOrNull false
-                    cls.declaredMethods.any { method ->
-                        method.parameterCount >= 3 &&
-                                method.parameterTypes.count { it == Boolean::class.javaPrimitiveType } >= 2
-                    }
-                } ?: providerCandidates.firstOrNull() ?: run {
-                    Log.d("quality: provider anchor not found")
-                    return@qualityStrategyProvider
-                }
-                val providerClass = buildStrategyMethod.declaringClass
-                providerClass.declaredMethods.forEach { m ->
-                    Log.d("quality: method ${m.name}(${m.parameterTypes.joinToString { p -> p.name }}): ${m.returnType.name}")
-                }
-                val selectQualityMethod = providerClass.declaredMethods.asSequence().filter {
-                    // 旧版签名首参是 AutoSupremumQuality；该类型不存在时放宽首参约束，
-                    // 仍然要求后两个参数是 boolean，保证 hook 到的语义范围不变。
-                    it.parameterCount == 3 &&
-                        it.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
-                        it.parameterTypes[2] == Boolean::class.javaPrimitiveType &&
-                        (autoSupremumQualityClass == null ||
-                            it.parameterTypes[0] == autoSupremumQualityClass)
-                }.firstNotNullOfOrNull { method ->
-                    val methodIdx = dexHelper.encodeMethodIndex(method)
-                    val isConnectedMethods = dexHelper.findMethodInvoking(
-                        methodIdx,
-                        dexHelper.encodeClassIndex(Int::class.javaPrimitiveType!!),
-                        1,
-                        null,
-                        -1,
-                        longArrayOf(dexHelper.encodeClassIndex(Context::class.java)),
-                        null,
-                        null,
-                        true
-                    )
-                    if (isConnectedMethods.isEmpty()) method else null
-                } ?: run {
-                    Log.d("quality: selectQuality not found in ${providerClass.name}")
-                    return@qualityStrategyProvider
-                }
-                class_ = class_ { name = providerClass.name }
-                selectQuality = method { name = selectQualityMethod.name }
-                Log.d("quality: selectQuality=${providerClass.name}#${selectQualityMethod.name}")
             }
             liveRtcHelper = liveRtcHelper {
                 val liveRtcEnable = dexHelper.findMethodUsingString(

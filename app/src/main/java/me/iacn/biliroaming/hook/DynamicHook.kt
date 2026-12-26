@@ -123,7 +123,7 @@ class DynamicHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
             }
             dynamicMossV1?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeDynRed" else "dynRed",
+                "executeDynRed",
                 "com.bapis.bilibili.app.dynamic.v1.DynRedReq"
             ) { param ->
                 param.result?.callMethod("setDefaultTab", "video")

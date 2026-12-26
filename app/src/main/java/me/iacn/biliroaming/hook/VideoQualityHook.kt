@@ -105,37 +105,5 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }.onFailure { Log.e("VideoQuality: default_quality_max_qn 覆盖安装失败: $it") }
             }
         }
-
-        if (effectiveHalfQuality != 0 || fullScreenQuality != 0) {
-            instance.autoSupremumQualityClass?.hookBeforeConstructor(
-                *Array(6) { Int::class.javaPrimitiveType }
-            ) { param ->
-                if (effectiveHalfQuality != 0) {
-                    param.args[0] = effectiveHalfQuality    // loginHalf
-
-                    param.args[3] = effectiveHalfQuality    // unloginHalf
-                    param.args[4] = effectiveHalfQuality    // unloginFull
-                    param.args[5] = effectiveHalfQuality    // unloginMobileFull
-                }
-                if (fullScreenQuality != 0) {
-                    param.args[1] = fullScreenQuality       // loginFull
-                    param.args[2] = fullScreenQuality       // loginMobileFull
-                }
-            }
-            instance.qualityStrategyProviderClass?.hookBeforeMethod(
-                instance.selectQuality(),
-                instance.autoSupremumQualityClass,
-                Boolean::class.javaPrimitiveType,           // isFullscreen
-                Boolean::class.javaPrimitiveType            // isVideoPortrait
-            ) { param ->
-                // videoQuality = when {
-                //     isVideoPortrait && isFullscreen -> loginFull
-                //     isVideoPortrait && !isFullscreen -> unloginFull
-                //     isFullscreen -> loginHalf
-                //     else -> unloginHalf
-                // }
-                param.args[2] = true
-            }
-        }
     }
 }

@@ -297,13 +297,9 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     }
                     accountMineClass.findFieldOrNull("vipSectionRight")?.set(result, null)
                     if (sPrefs.getBoolean("custom_theme", false)) {
-                        if (instance.clientVersionCode >= 7480200) {
-                            garbEntranceClass?.new()?.apply {
-                                setObjectField("uri", "activity://navigation/theme/")
-                            }?.let { result.setObjectField("garbEntrance", it) }
-                        } else {
-                            result.setObjectField("garbEntrance", null)
-                        }
+                        garbEntranceClass?.new()?.apply {
+                            setObjectField("uri", "activity://navigation/theme/")
+                        }?.let { result.setObjectField("garbEntrance", it) }
                     }
                 }
                 splashClass, splashShowClass -> if (sPrefs.getBoolean("purify_splash", false) &&

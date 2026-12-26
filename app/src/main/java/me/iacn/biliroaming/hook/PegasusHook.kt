@@ -136,13 +136,8 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         /** 首页广告 goto/card_type 关键词（原先在每张卡片的 lambda 里新建 list）。 */
         private val adGotoTokens = arrayOf("ad", "cm", "cm_v2", "banner")
 
-        /**
-         * 封面比例字段名候选。
-         * 旧版本模型属性名是 smallCoverWhRatio；9.8.0 起该属性改成了与 JSON key 同名的
-         * small_cover_wh_ratio（原字段名在 dex 里已经不存在，只剩 toString 里的字面量），
-         * 所以只按旧名字找会抛 NoSuchFieldException 并被吞掉，表现为「功能失效」。
-         */
-        private val coverRatioKeys = arrayOf("smallCoverWhRatio", "small_cover_wh_ratio")
+        /** 封面比例字段名（9.8.0+ 与 JSON key 同名）。 */
+        private const val COVER_RATIO_KEY = "small_cover_wh_ratio"
 
         private const val REASON_ID_TITLE = 1145140L
         private const val REASON_ID_RCMD_REASON = 1145141L
@@ -421,9 +416,8 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (this is MutableMap<*, *>) {
             @Suppress("UNCHECKED_CAST")
             val map = this as MutableMap<String, Any?>
-            val key = coverRatioKeys.firstOrNull { map.containsKey(it) } ?: coverRatioKeys.last()
-            if (runCatchingOrNull { map[key] = handleCoverRatio } != null) {
-                Log.d("PegasusHook: 封面比例已写入 map key=$key value=$handleCoverRatio")
+            if (runCatchingOrNull { map[COVER_RATIO_KEY] = handleCoverRatio } != null) {
+                Log.d("PegasusHook: 封面比例已写入 map key=$COVER_RATIO_KEY value=$handleCoverRatio")
                 return
             }
         }
@@ -431,11 +425,8 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         // 2) Java 模型：先按「序列化名」（@SerializedName / @JSONField 的 value）取字段，再退回
         //    「字段名」。9.8.0 起模型属性名与 JSON key 不再一致，只按字段名找必然落空。
         val helper = runCatchingOrNull { toJsonHelper(json.javaClass) }
-        val field = coverRatioKeys.asSequence().mapNotNull { key ->
-            runCatchingOrNull { helper?.getField(key) }
-        }.firstOrNull() ?: coverRatioKeys.asSequence().mapNotNull { key ->
-            runCatchingOrNull { javaClass.findField(key) }
-        }.firstOrNull()
+        val field = runCatchingOrNull { helper?.getField(COVER_RATIO_KEY) }
+            ?: runCatchingOrNull { javaClass.findField(COVER_RATIO_KEY) }
 
         if (field?.writeCoverRatio(this) == true) {
             Log.d("PegasusHook: 封面比例已写入字段 ${field.name} value=$handleCoverRatio")
@@ -728,16 +719,12 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             // 9.8.0: convert 被 R8 改名（如 e），参数为 ResponseBody，按签名动态查找
             val methodName = clazz.declaredMethods.firstOrNull {
                 it.parameterTypes.size == 1 && it.parameterTypes[0] == instance.responseBodyClass
-            }?.name ?: instance.pegasusFeed() ?: "convert"
+            }?.name ?: "convert"
             clazz.hookAfterMethod(
                 methodName,
                 instance.responseBodyClass ?: Object::class.java,
                 hooker = feedConvertHooker
             )
-            // 旧版兼容: convert(Object)
-            if (methodName != "convert") {
-                clazz.hookAfterMethod("convert", Object::class.java, hooker = feedConvertHooker)
-            }
         }
 
         val parserConvertHooker: Hooker = hooker@{ param ->
@@ -758,15 +745,12 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 instance.responseBodyClass ?: Object::class.java,
                 hooker = parserConvertHooker
             )
-            if (methodName != "convert") {
-                clazz.hookAfterMethod("convert", Object::class.java, hooker = parserConvertHooker)
-            }
         }
 
         // 热门流广告卡片（无需 hidden，随 remove_home_ads 生效）
         if (removeHomeAds) {
             instance.popularClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeIndex" else "index",
+                "executeIndex",
                 "com.bapis.bilibili.app.show.popular.v1.PopularResultReq"
             ) { param ->
                 param.result ?: return@hookAfterMethod
@@ -842,7 +826,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
 
             instance.viewMossClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeView" else "view",
+                "executeView",
                 instance.viewReqClass
             ) { param ->
                 param.result ?: return@hookAfterMethod
@@ -855,7 +839,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 param.result.callMethodAs<MutableList<Any>>("getRelatesList").filter()
             }
             instance.viewMossClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeRelatesFeed" else "relatesFeed",
+                "executeRelatesFeed",
                 "com.bapis.bilibili.app.view.v1.RelatesFeedReq"
             ) { param ->
                 param.result ?: return@hookAfterMethod
@@ -865,7 +849,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
             instance.viewUniteMossClass?.run {
                 hookAfterMethod(
-                    if (instance.useNewMossFunc) "executeView" else "view",
+                    "executeView",
                     instance.viewUniteReqClass
                 ) { param ->
                     param.result ?: return@hookAfterMethod
@@ -887,7 +871,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     }
                 }
                 hookAfterMethod(
-                    if (instance.useNewMossFunc) "executeRelatesFeed" else "relatesFeed",
+                    "executeRelatesFeed",
                     "com.bapis.bilibili.app.viewunite.v1.RelatesFeedReq"
                 ) { param ->
                     param.result?.run {
@@ -981,7 +965,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         instance.popularClass?.hookBeforeMethod(
-            if (instance.useNewMossFunc) "executeIndex" else "index",
+            "executeIndex",
             "com.bapis.bilibili.app.show.popular.v1.PopularResultReq"
         ) { param ->
             param.args ?: return@hookBeforeMethod
@@ -998,7 +982,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             param.args[0].setLongField("idx_", popularDataCount)
         }
         instance.popularClass?.hookAfterMethod(
-            if (instance.useNewMossFunc) "executeIndex" else "index",
+            "executeIndex",
             "com.bapis.bilibili.app.show.popular.v1.PopularResultReq"
         ) { param ->
             param.result ?: return@hookAfterMethod

@@ -212,7 +212,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         "com.bapis.bilibili.pgc.gateway.player.v2.PlayURLMoss".findClassOrNull(mClassLoader)?.run {
             var isDownload = false
             hookBeforeMethod(
-                if (instance.useNewMossFunc) "executePlayView" else "playView",
+                "executePlayView",
                 "com.bapis.bilibili.pgc.gateway.player.v2.PlayViewReq"
             ) { param ->
                 val request = param.args[0]
@@ -241,7 +241,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
             }
             hookAfterMethod(
-                if (instance.useNewMossFunc) "executePlayView" else "playView",
+                "executePlayView",
                 "com.bapis.bilibili.pgc.gateway.player.v2.PlayViewReq"
             ) { param ->
                 // th:
@@ -306,7 +306,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             var isDownload = false
             var lastVideoKey: String? = null
             hookBeforeMethod(
-                if (instance.useNewMossFunc) "executePlayViewUnite" else "playViewUnite",
+                "executePlayViewUnite",
                 instance.playViewUniteReqClass
             ) { param ->
                 val request = param.args[0]
@@ -352,7 +352,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
             }
             hookAfterMethod(
-                if (instance.useNewMossFunc) "executePlayViewUnite" else "playViewUnite",
+                "executePlayViewUnite",
                 instance.playViewUniteReqClass
             ) { param ->
                 if (instance.networkExceptionClass?.isInstance(param.throwable) == true)
@@ -518,7 +518,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
         instance.playURLMossClass?.hookBeforeMethod(
-            if (instance.useNewMossFunc) "executePlayView" else "playView",
+            "executePlayView",
             instance.playViewReqClass
         ) { param ->
             val request = param.args[0]

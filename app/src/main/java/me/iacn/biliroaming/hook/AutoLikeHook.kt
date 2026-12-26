@@ -2,7 +2,6 @@ package me.iacn.biliroaming.hook
 
 import android.view.View
 import android.widget.LinearLayout
-import de.robv.android.xposed.XC_MethodHook.Unhook
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.*
 import java.lang.reflect.Method
@@ -19,7 +18,7 @@ class AutoLikeHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         private const val LIKE_VIEW_RETRY_DELAY = 100L
     }
 
-    // 点赞控件 id：老版本是 frame_like/like_layout; getId 内部会回退到资源表查找
+    // 点赞控件 id（9.8.0+ 的点赞布局仍使用这些资源 id）
     private val likeIds by lazy {
         arrayOf(
             "frame_like",
@@ -97,7 +96,7 @@ class AutoLikeHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val viewReqClass = instance.viewReqClass
         if (viewMossClass != null && viewReqClass != null) {
             viewMossClass.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeView" else "view",
+                "executeView",
                 viewReqClass
             ) { param ->
                 param.result?.let { updateDetail(it) }
@@ -116,14 +115,9 @@ class AutoLikeHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /**
      * 定位并 hook 点赞组件的绑定方法。
      *
-     * 旧版本通过“组件 Map 中存在 Runnable 字段”来识别 LikeComponent，
-     * 9.8.0 起点赞组件被重写为 KingPositionComponent$LikeComponent，
-     * 该字段变成了自定义 Runnable 实现类（m implements Runnable），
-     * 原来的判断条件不再成立，导致自动点赞彻底失效。
-     *
-     * 这里改为按绑定方法签名识别组件：
-     * `void xxx(自身, 点赞图标, 点赞数, Context, LinearLayout)`，
-     * 同时优先选择仍然持有 Runnable 字段的组件，以兼容旧版本。
+     * 9.8.0 起点赞组件为 KingPositionComponent$LikeComponent，
+     * 按绑定方法签名识别组件：
+     * `void xxx(自身, 点赞图标, 点赞数, Context, LinearLayout)`。
      */
     private fun hookLikeComponent() {
         val kingPositionComponentClass = instance.kingPositionComponentClass
@@ -132,33 +126,15 @@ class AutoLikeHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             return
         }
 
-        // 新版：LikeComponent 是 KingPositionComponent 的成员类，可直接按签名找到
         runCatchingOrNull {
             findLikeComponentClass(kingPositionComponentClass.declaredClasses.asSequence())
         }?.let {
             if (hookLikeBindMethod(it)) return
         }
-
-        // 旧版：组件实例创建后，从 componentMap 中查找
-        val componentMapField = instance.componentMapField() ?: return
-        val unhookSet = arrayOf<Set<Unhook>?>(null)
-        unhookSet[0] = kingPositionComponentClass.hookAfterAllConstructors { param ->
-            val componentMap =
-                param.thisObject.getObjectFieldOrNull(componentMapField) as? Map<*, *>
-                    ?: return@hookAfterAllConstructors
-            val likeComponentClass = findLikeComponentClass(
-                componentMap.keys.asSequence().filterNotNull().map { it.javaClass }
-            ) ?: return@hookAfterAllConstructors
-            if (hookLikeBindMethod(likeComponentClass)) {
-                unhookSet[0]?.forEach { it.unhook() }
-            }
-        }
     }
 
-    private fun findLikeComponentClass(candidates: Sequence<Class<*>>): Class<*>? {
-        val componentClasses = candidates.distinct().filter { it.findLikeBindMethod() != null }
-        return componentClasses.firstOrNull { it.hasRunnableField() } ?: componentClasses.firstOrNull()
-    }
+    private fun findLikeComponentClass(candidates: Sequence<Class<*>>): Class<*>? =
+        candidates.distinct().firstOrNull { it.findLikeBindMethod() != null }
 
     private fun hookLikeBindMethod(likeComponentClass: Class<*>): Boolean {
         if (likeComponentClass in hookedLikeComponents) return true
@@ -178,10 +154,6 @@ class AutoLikeHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     it.parameterTypes[4] == LinearLayout::class.java
         }
     }
-
-    private fun Class<*>.hasRunnableField(): Boolean = this.runCatchingOrNull {
-        declaredFields.any { Runnable::class.java.isAssignableFrom(it.type) }
-    } ?: false
 
     /**
      * @param clickRoot 是否允许直接点击传入的 View（9.8.0+ 传入的就是点赞布局 itself）。
@@ -224,9 +196,7 @@ class AutoLikeHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             runCatchingOrNull { root.findViewById<View>(id) }?.let { candidates.add(it) }
         }
         if (clickRoot) candidates.add(root)
-        // 优先点真正挂有监听、能触发点赞的控件；9.8.0 的点赞监听挂在 likeLayout 上
-        candidates.firstOrNull { it.hasOnClickListeners() }?.let { return it }
-        // 兼容旧版本：仍然按 id 找到控件后直接点击
-        return candidates.firstOrNull()
+        // 只点真正挂有监听、能触发点赞的控件
+        return candidates.firstOrNull { it.hasOnClickListeners() }
     }
 }

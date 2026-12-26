@@ -265,8 +265,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
         }
 
         private fun checkCompatibleVersion() {
-            val versionCode = getVersionCode(packageName)
-            var supportMusicNotificationHook = versionCode >= 7500300 &&
+            val supportMusicNotificationHook =
                     // from bilibili
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Build.MANUFACTURER.lowercase().equals("huawei")
             var supportCustomizeTab = true
@@ -293,7 +292,6 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             val supportTeenagersMode = instance.teenagersModeDialogActivityClass != null
             val supportStoryVideo = instance.storyVideoActivityClass != null
             val supportPurifyShare = instance.shareClickResultClass != null
-            val supportDownloadThread = versionCode < 6630000 || versionCode >= 6900000
             if (!supportDrawer)
                 disablePreference("drawer")
             if (!supportSplashHook) {
@@ -304,13 +302,9 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 disablePreference("full_splash")
             }
             if (!supportMusicNotificationHook) {
-                if (versionCode >= 7500300) {
-                    disablePreference(
-                            "music_notification",
-                            XposedInit.moduleRes.getString(R.string.os_not_support))
-                } else {
-                    disablePreference("music_notification")
-                }
+                disablePreference(
+                        "music_notification",
+                        XposedInit.moduleRes.getString(R.string.os_not_support))
             }
             if (!supportMain) {
                 disablePreference("main_func", "Android O以下系统不支持64位Xpatch版，请使用32位版")
@@ -332,9 +326,6 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             if (!supportPurifyShare) {
                 disablePreference("purify_share")
                 disablePreference("mini_program")
-            }
-            if (!supportDownloadThread) {
-                disablePreference("custom_download_thread")
             }
             if (!supportAddTag) {
                 disablePreference("add_bangumi")

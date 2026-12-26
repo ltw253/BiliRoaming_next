@@ -114,8 +114,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /**
      * 详情页 onResume 时整树扫一遍。
-     * 9.8.0 起详情页是 theseus 的 `UnitedBizDetailsActivity`，旧版本是
-     * `VideoDetailsActivity`，两个都尝试挂，挂不上也不影响 addView 那条路。
+     * 详情页为 theseus 的 `UnitedBizDetailsActivity`。
      */
     private fun hookVideoDetailActivity() {
         var installed = false
@@ -248,8 +247,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         private const val RECYCLER_CLASS_SUFFIX = "RecyclerView"
 
         private val VIDEO_DETAIL_ACTIVITIES = listOf(
-            "com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity",
-            "com.bilibili.video.videodetail.VideoDetailsActivity"
+            "com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity"
         )
     }
 }

@@ -5,10 +5,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.view.View
 import android.widget.TextView
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedHelpers
 import me.iacn.biliroaming.BiliBiliPackage
 import me.iacn.biliroaming.utils.*
 import java.lang.reflect.Modifier
@@ -24,44 +21,12 @@ class CopyCommentHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (!sPrefs.getBoolean("copy_comment", false)) return
         // 对话框需要窗口 token，Application Context 会抛 BadTokenException
         CurrentActivity.install()
-        hookLegacyMenuHolder()
-        // 新菜单分发方法的查找涉及类枚举，耗时较大，移到后台线程避免阻塞启动
+        // 菜单分发方法的查找涉及类枚举，耗时较大，移到后台线程避免阻塞启动
         Thread({
             val start = System.currentTimeMillis()
             hookNewMenuDispatch()
             Log.d("new comment menu dispatch hook took ${System.currentTimeMillis() - start}ms")
         }, "BiliRoaming-CopyComment").start()
-    }
-
-    /**
-     * 旧版（<= 8.x）: CommentMoreMenuItemHolder.y3(Function1, MenuItem, View)
-     * 菜单行点击时执行复制后读取剪贴板弹出“自由复制内容”对话框。
-     */
-    private fun hookLegacyMenuHolder() {
-        runCatching {
-            XposedHelpers.findAndHookMethod(
-                "com.bilibili.app.comment3.ui.widget.menu.CommentMoreMenuItemHolder",
-                mClassLoader,
-                "y3",
-                "kotlin.jvm.functions.Function1",
-                "com.bilibili.app.comment3.data.model.CommentItem\$MenuItem",
-                "android.view.View",  // ConstraintLayout
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        super.afterHookedMethod(param)
-                        showCopyDialog((param.args.getOrNull(2) as? View)?.context)
-                    }
-                })
-        }.onFailure { e ->
-            // 区分"类不存在（正常降级）"和"挂钩真实出错"，否则真异常会被伪装成 not found。
-            // 注意：Xposed 抛的是 XposedHelpers$ClassNotFoundError（继承 Error 而非 Exception），
-            // 且 Android 上 simpleName 对内部类不可靠，故用完整类名包含判断。
-            if (e is ClassNotFoundException || e.javaClass.name.contains("ClassNotFoundError")) {
-                Log.d("legacy comment menu holder not found, skipping")
-            } else {
-                Log.e("legacy comment menu holder hook failed: $e")
-            }
-        }
     }
 
     /**

@@ -12,7 +12,6 @@ import android.text.style.ClickableSpan
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
@@ -286,42 +285,6 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     }
                 } ?: Log.toast("找不到动态内容", true)
                 true
-            }
-        }
-
-        val commentCopyHook = fun(param: MethodHookParam, idName: String): Any? {
-            if (!enhanceLongClickCopy) return true
-            if (param.args[0] is FrameLayout) return param.invokeOriginalMethod()
-            (param.args[0] as? View)?.findViewById<View>(getId(idName))?.let {
-                if (instance.commentSpanTextViewClass?.isInstance(it) == true ||
-                    instance.commentSpanEllipsisTextViewClass?.isInstance(it) == true
-                ) it else null
-            }?.let { view ->
-                view.getFirstFieldByExactTypeOrNull<CharSequence>()?.also { text ->
-                    showCopyDialog(view.context, text, param)
-                }
-            } ?: Log.toast("找不到评论内容", true)
-            return true
-        }
-        instance.commentCopyClass?.replaceMethod("onLongClick", View::class.java) {
-            commentCopyHook(it, "message")
-        }
-        instance.commentCopyNewClass?.replaceMethod("onLongClick", View::class.java) {
-            commentCopyHook(it, "comment_message")
-        }
-
-        instance.comment3CopyClass?.let { c ->
-            instance.comment3Copy()?.let { m ->
-                instance.comment3ViewIndex().let { i ->
-                    c.replaceAllMethods(m) { param ->
-                        if (!enhanceLongClickCopy) return@replaceAllMethods true
-                        val view = param.args[i] as View
-                        view.getFirstFieldByExactTypeOrNull<CharSequence>()?.also { text ->
-                            showCopyDialog(view.context, text, param)
-                        }
-                        return@replaceAllMethods true
-                    }
-                }
             }
         }
 

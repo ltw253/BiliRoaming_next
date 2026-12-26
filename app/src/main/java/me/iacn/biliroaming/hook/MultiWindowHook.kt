@@ -12,8 +12,7 @@ class MultiWindowHook(mClassLoader: ClassLoader) : BaseHook(mClassLoader) {
         val fake = sPrefs.getBoolean("fake_non_multiwindow", false)
         if (sPrefs.getBoolean("block_back", false)) {
             val pages = listOf(
-                "com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity",
-                "com.bilibili.video.videodetail.VideoDetailsActivity"
+                "com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity"
             ).mapNotNull { it.findClassOrNull(mClassLoader) }
             // 两个播放页可能共用父类实现。只拦截当前播放页，保留其他页面的返回。
             pages.mapNotNull { runCatching { it.getMethod("onBackPressed") }.getOrNull() }
