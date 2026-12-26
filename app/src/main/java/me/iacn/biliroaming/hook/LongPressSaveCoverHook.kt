@@ -46,10 +46,21 @@ import java.util.WeakHashMap
  *    - 有反馈面板的直播间：LiveHomeFeedBackAdapter 构造后把同款 bili_list_image_title_item 行
  *      插入 z571 弹窗根布局的指示条与 RecyclerView 之间，点击保存封面；
  *    - 没有反馈面板的直播间（feedback 为空或 null）：长按回调执行前直接保存封面并跳过原逻辑。
- * 4. 用户页（WebView H5）投稿页：HiloWebView 创建时注入 JS 桥接对象，HiloClient.onPageFinished
+ * 4. 关注页（dy_item_archive / dy_item_course / dy_item_livercmd）与番剧页
+ *    （bangumi_item_common_vcard）卡片没有上述反馈菜单入口：仅在这些 View 原本没有长按
+ *    监听时才补挂直接保存封面的长按监听；已有长按监听的 View 一律不接管、不覆盖。
+ * 5. 用户页（WebView H5）投稿页：HiloWebView 创建时注入 JS 桥接对象，HiloClient.onPageFinished
  *    后注入事件委托脚本，长按投稿列表中的视频封面时直接回调原生保存封面并提示结果。
  */
 class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
+
+    private data class CoverInfo(val url: String?, val title: String?, val coverId: Int)
+
+    /** itemView -> 该卡片当前绑定的封面信息；holder 复用时会被下一次绑定覆盖。 */
+    private val coverInfoMap = WeakHashMap<View, CoverInfo>()
+
+    /** 记录由本 hook 自己挂上长按监听的 View，避免把旧监听误判成“原有长按监听”。 */
+    private val attachedLongClickViews = WeakHashMap<View, Boolean>()
 
     /** 首页「直播」标签页 / 分区列表卡片：卡片数据 -> 封面 ImageView，用于下载失败时回退。 */
     private val liveCoverViewMap = WeakHashMap<Any, ImageView>()
@@ -57,6 +68,9 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 已经注入过保存封面 JS 桥接对象的 WebView。 */
     private val injectedCoverBridgeViews = WeakHashMap<WebView, Boolean>()
 
+    private val coverId by lazy { getId("cover") }
+    private val dyVideoCoverId by lazy { getId("dy_video_cover") }
+    private val dyLiveCoverId by lazy { getId("dy_live_img_cover") }
     private val ivCoverId by lazy { getId("ivCover") }
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -81,6 +95,10 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         runCatching { hookLiveTabCards() }.onFailure { Log.e(it) }
         runCatching { hookLiveTabFeedbackPanel() }.onFailure { Log.e(it) }
         runCatching { hookLiveTabDirectLongClick() }.onFailure { Log.e(it) }
+        // 关注页 / 番剧页没有上述反馈菜单入口，只在原本没有长按监听时补挂直接保存。
+        runCatching { hookFollowingPlayableCard() }.onFailure { Log.e(it) }
+        runCatching { hookFollowingLiveCard() }.onFailure { Log.e(it) }
+        runCatching { hookBangumiPageCard() }.onFailure { Log.e(it) }
         // 经典三点菜单里注入的「保存封面」行：统一文字居中。
         runCatching { hookThreePointMenuRowStyle() }.onFailure { Log.e(it) }
         // 用户页（WebView H5）投稿页：长按视频封面直接保存。
@@ -532,6 +550,154 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 if (value != null) return value
             }
             cur = cur.superclass
+        }
+        return null
+    }
+
+    // ---------------------------------------------------------------- 关注页 / 番剧页卡片
+
+    /**
+     * 关注页视频 / 番剧 / 课程等动态卡（dy_item_archive / dy_item_course）：
+     * 9.23 各类卡片均继承 trb0，统一复用 trb0 的绑定方法 t0(c6q1, sy70, wub0, List)，
+     * 数据字段 n=封面、m=标题；子类对应关系：
+     * - e7b0：Archive 视频卡（dy_item_archive）；
+     * - wpb0：PGC 番剧卡（dy_item_archive）；
+     * - tab0：CollectionCard 合集卡（dy_item_archive）；
+     * - gcb0：CourSeason 课程卡（dy_item_course，同样含 dy_video_cover）；
+     * - DynamicChargingArchiveHolder：充电动态视频卡（dy_item_archive）；
+     * - bkw1：AdditionOpusAdvancedVideo 视频卡。
+     * 各卡片布局的封面 ImageView 都是 dy_video_cover；绑定后仅在卡片原本没有长按监听时补挂直接保存。
+     */
+    private fun hookFollowingPlayableCard() {
+        val holderBase = "trb0".findClassOrNull(mClassLoader) ?: return
+        holderBase.hookAfterAllMethods("t0") { param ->
+            val data = param.args.getOrNull(0) ?: return@hookAfterAllMethods
+            attachCoverLongClickIfAbsent(
+                holder = param.thisObject,
+                coverUrl = data.getObjectFieldOrNull("n") as? String,
+                title = data.getObjectFieldOrNull("m") as? String,
+                coverId = dyVideoCoverId
+            )
+        }
+        Log.d("LongPressSaveCover: hooked following playable card")
+    }
+
+    /**
+     * 关注页直播卡（dy_item_livercmd）：
+     * 9.23 由 fmb0 承载，绑定方法 p0(ckb0, dkb0, wub0, List)；
+     * 数据字段 n=封面、m=UP 主名、L=直播标题（标题优先取 L，回退 m）。
+     */
+    private fun hookFollowingLiveCard() {
+        val holder = "fmb0".findClassOrNull(mClassLoader) ?: return
+        holder.hookAfterAllMethods("p0") { param ->
+            val data = param.args.getOrNull(0) ?: return@hookAfterAllMethods
+            attachCoverLongClickIfAbsent(
+                holder = param.thisObject,
+                coverUrl = data.getObjectFieldOrNull("n") as? String,
+                title = (data.getObjectFieldOrNull("L") as? String)
+                    ?: (data.getObjectFieldOrNull("m") as? String),
+                coverId = dyLiveCoverId
+            )
+        }
+        Log.d("LongPressSaveCover: hooked following live card")
+    }
+
+    /**
+     * 番剧页列表卡（bangumi_item_common_vcard）：
+     * 9.23 适配器 b1e 的 h0(int, ViewHolder) 绑定，Holder 为 lly（字段 g=BangumiBrief），
+     * BangumiBrief 字段 d=封面、a=标题。
+     */
+    private fun hookBangumiPageCard() {
+        val adapter = "b1e".findClassOrNull(mClassLoader) ?: return
+        val holderClass = "lly".findClassOrNull(mClassLoader) ?: return
+        adapter.hookAfterAllMethods("h0") { param ->
+            val holder = param.args.getOrNull(1) ?: return@hookAfterAllMethods
+            if (!holderClass.isInstance(holder)) return@hookAfterAllMethods
+            val brief = holder.getObjectFieldOrNull("g") ?: return@hookAfterAllMethods
+            attachCoverLongClickIfAbsent(
+                holder = holder,
+                coverUrl = brief.getObjectFieldOrNull("d") as? String,
+                title = brief.getObjectFieldOrNull("a") as? String,
+                coverId = coverId
+            )
+        }
+        Log.d("LongPressSaveCover: hooked bangumi page card")
+    }
+
+    // ---------------------------------------------------------------- attach helpers
+
+    /**
+     * 只在 itemView 原本没有长按监听时补挂直接保存封面的长按监听。
+     * 若 itemView 已存在长按监听（例如客户端原有的长按反馈菜单），整张卡片都不接管，
+     * 避免替换或影响原有长按行为。
+     */
+    private fun attachCoverLongClickIfAbsent(
+        holder: Any?,
+        coverUrl: String?,
+        title: String?,
+        coverId: Int
+    ) {
+        if (!enabled) return
+        val itemView = holder?.getObjectFieldOrNull("itemView") as? View ?: return
+        val info = CoverInfo(coverUrl, title, coverId)
+
+        val attachedByUs = attachedLongClickViews.containsKey(itemView)
+        if (!attachedByUs && itemView.hasOnLongClickListeners()) {
+            // 保留客户端原有的长按监听，不覆盖。
+            return
+        }
+        coverInfoMap[itemView] = info
+
+        val listener = View.OnLongClickListener { v ->
+            if (!enabled) {
+                false
+            } else {
+                val root = findMappedRoot(v) ?: itemView
+                val cur = coverInfoMap[root] ?: info
+                val coverView = findCoverView(root, cur.coverId)
+                saveCoverAsync(v.context, cur.url, coverView, cur.title)
+                true
+            }
+        }
+        if (!attachedByUs) {
+            itemView.setOnLongClickListener(listener)
+            attachedLongClickViews[itemView] = true
+        }
+        attachToClickableChildrenIfAbsent(itemView, listener)
+    }
+
+    /**
+     * 只给已可点击 / 可长按、且原本没有长按监听的子 View 补挂长按监听；
+     * 已有长按监听的子 View 一律不动，避免影响其原有长按功能，也不会吞掉单击。
+     */
+    private fun attachToClickableChildrenIfAbsent(parent: View, listener: View.OnLongClickListener) {
+        val group = parent as? ViewGroup ?: return
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i) ?: continue
+            if ((child.isClickable || child.isLongClickable) &&
+                !attachedLongClickViews.containsKey(child) &&
+                !child.hasOnLongClickListeners()
+            ) {
+                child.setOnLongClickListener(listener)
+                attachedLongClickViews[child] = true
+            }
+            attachToClickableChildrenIfAbsent(child, listener)
+        }
+    }
+
+    private fun findMappedRoot(view: View): View? {
+        var cur: View? = view
+        while (cur != null) {
+            if (coverInfoMap.containsKey(cur)) return cur
+            cur = cur.parent as? View
+        }
+        return null
+    }
+
+    private fun findCoverView(root: View, preferredId: Int): ImageView? {
+        findImageView(root, preferredId)?.let { return it }
+        for (id in intArrayOf(coverId, dyVideoCoverId, dyLiveCoverId)) {
+            findImageView(root, id)?.let { return it }
         }
         return null
     }
