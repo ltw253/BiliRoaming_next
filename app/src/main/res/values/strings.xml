@@ -562,8 +562,8 @@
     <string name="ext_text_fold_summary">支持自定义评论及动态开始折叠的文本行数，0表示默认</string>
     <string name="ext_delay_download_modules_title">按需下载组件库</string>
     <string name="ext_delay_download_modules_summary">用到相应功能时才下载对应组件，节省存储空间</string>
-    <string name="ext_number_format_title">数量精确展示</string>
-    <string name="ext_number_format_summary">我的页面及旧版个人空间页的动态、关注、粉丝、获赞数等展示精确数量，不支持 9.22.0 起的新版 H5 个人空间页</string>
+    <string name="ext_number_format_title">数据精确展示</string>
+    <string name="ext_number_format_summary">主页粉丝数、直播间观看人数展示精确数量</string>
     <string name="ext_auto_receive_coupon_title">自动领取卡券及经验</string>
     <string name="ext_auto_receive_coupon_summary">大会员自动领取每月B币券、装扮体验卡、每日观看及分享视频经验等</string>
     <string name="ext_enable_doc_provider_title">允许三方APP访问私有存储</string>
@@ -663,7 +663,7 @@
     <string name="purify_video_bgm_bar_title">移除歌曲/剧集栏</string>
     <string name="purify_video_mention_title">移除视频提及卡片</string>
     <string name="long_press_save_cover_title">长按保存封面</string>
-    <string name="long_press_save_cover_summary">在首页推荐视频的长按菜单中添加「保存封面」</string>
+    <string name="long_press_save_cover_summary">在首页推荐视频、直播和用户主页投稿中长按保存封面</string>
     <string name="vip_section_pull_up_title">我的服务整体上提</string>
     <string name="vip_section_pull_up_summary">移除大会员横幅后收起占位，让下方服务列表上移</string>
 </resources>

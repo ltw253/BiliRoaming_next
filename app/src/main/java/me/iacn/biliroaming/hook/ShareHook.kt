@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Looper
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.Log
+import me.iacn.biliroaming.utils.MethodHookParam
 import me.iacn.biliroaming.utils.bv2av
 import me.iacn.biliroaming.utils.findClassOrNull
 import me.iacn.biliroaming.utils.getObjectField
@@ -13,6 +14,7 @@ import me.iacn.biliroaming.utils.hookBeforeMethod
 import me.iacn.biliroaming.utils.runCatchingOrNull
 import me.iacn.biliroaming.utils.sPrefs
 import me.iacn.biliroaming.utils.setObjectField
+import java.lang.reflect.Modifier
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
@@ -41,6 +43,15 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         private const val RESOLVE_TIMEOUT_MS = 1500L
 
         private const val HTTP_TIMEOUT_MS = 2000
+
+        // 9.23.0 新版分享框架（KShare）中的分享结果模型（kntr.common.share.core.model.ShareClickResult）
+        private const val KSHARE_CLICK_RESULT_CLASS = "kli2"
+
+        // 9.23.0 新版分享框架中的分享内容模型
+        private const val KSHARE_CONTENT_CLASS = "kntr.common.share.domain.v1.ShareContent"
+
+        // 9.23.0 KShare 剪贴板写入工具类
+        private const val KSHARE_CLIPBOARD_CLASS = "vt30"
     }
 
     private var miniProgramEnabled = false
@@ -189,6 +200,19 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     /**
+     * 净化单个分享链接：短链先解析成直链，再去掉追踪参数。
+     * 解析不出来时保持原样，不做破坏性替换。
+     */
+    private fun purifyLink(link: String): String {
+        val resolved = if (link.isShortLink()) {
+            val r = resolveShortLink(link.trim())
+            if (r.isShortLink()) return link
+            r
+        } else link
+        return transformUrl(resolved, miniProgramEnabled)
+    }
+
+    /**
      * 把文案里出现的所有短链替换成直链（只清掉追踪参数，不追加任何额外参数）。
      * 解析不出来时保持原样，不做破坏性替换。
      */
@@ -209,6 +233,14 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return result
     }
 
+    private fun purifyStringArg(param: MethodHookParam, index: Int, transform: (String) -> String) {
+        val value = param.args.getOrNull(index) as? String ?: return
+        val purified = transform(value)
+        if (purified != value) {
+            param.args[index] = purified
+        }
+    }
+
     /**
      * 兜底：交给分享 SDK 之前再净化一次。部分入口（复制链接等）的文案来自页面自己
      * 组装的内容而不是 ShareClickResult，getLink/getContent 上的 hook 覆盖不到。
@@ -224,12 +256,7 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         arrayOf("params_target_url", "share_content_url").forEach { key ->
             val value = runCatchingOrNull { bundle.getString(key) } ?: return@forEach
-            val resolved = if (value.isShortLink()) {
-                val r = resolveShortLink(value.trim())
-                if (r.isShortLink()) return@forEach
-                r
-            } else value
-            val purified = transformUrl(resolved, miniProgramEnabled)
+            val purified = purifyLink(value)
             if (purified != value) {
                 bundle.putString(key, purified)
                 Log.d("ShareHook: 已净化 $key")
@@ -238,15 +265,11 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun hookPurifyShare() {
+        // 旧分享框架：com.bilibili.lib.sharewrapper.online.api.ShareClickResult
         instance.shareClickResultClass?.apply {
             hookAfterMethod("getLink") { param ->
                 val link = param.result as? String ?: return@hookAfterMethod
-                val resolved = if (link.isShortLink()) {
-                    val r = resolveShortLink(link.trim())
-                    if (r.isShortLink()) return@hookAfterMethod
-                    r
-                } else link
-                val purified = transformUrl(resolved, miniProgramEnabled)
+                val purified = purifyLink(link)
                 if (purified == link) return@hookAfterMethod
                 param.result = purified
                 param.thisObject.setObjectField("link", purified)
@@ -262,33 +285,109 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        // 兜底 1：交给分享 SDK 之前再净化一次
-        "com.bilibili.lib.sharewrapper.ShareHelperV2".findClassOrNull(mClassLoader)?.apply {
-            hookBeforeMethod("shareTo", String::class.java, Bundle::class.java) { param ->
-                (param.args.getOrNull(1) as? Bundle)?.let { purifyBundle(it) }
-            }
-        }
+        hookKShareShare()
+
+        // 兜底 1：旧分享框架交给分享 SDK 之前再净化一次
+        hookShareToBundle("com.bilibili.lib.sharewrapper.ShareHelperV2", 2)
 
         // 兜底 2：分享面板里的「复制链接」直接走分享 SDK 的剪贴板 handler
         hookShareCopy()
     }
 
-    private fun hookShareCopy() {
-        val copyClass = "kntr.common.share.common.handler.copy.a".findClassOrNull(mClassLoader) ?: return
-        runCatchingOrNull {
-            copyClass.declaredMethods.filter { method ->
-                method.parameterCount == 1 && method.parameterTypes[0] == String::class.java
-            }.forEach { method ->
+    /**
+     * 9.23.0 新版分享框架（KShare）：
+     * - 分享点击结果 kli2 的 content/link 是 public final 字段，下游直接读字段而不是 getter，
+     *   所以在构造前替换构造参数；
+     * - ShareContent 是后续所有分享渠道共用的内容模型，同样在构造前净化；
+     * - KShare 桥接旧分享框架时会直接调用 o1j/fmt2 的 shareTo(String, Bundle, Callback)，
+     *   不经过 ShareHelperV2，这里补上 Bundle 兜底。
+     */
+    private fun hookKShareShare() {
+        KSHARE_CLICK_RESULT_CLASS.findClassOrNull(mClassLoader)?.declaredConstructors
+            ?.filter { ctor ->
+                ctor.parameterCount >= 4 &&
+                    ctor.parameterTypes[2] == String::class.java &&
+                    ctor.parameterTypes[3] == String::class.java &&
+                    ctor.parameterTypes[0] == Int::class.javaPrimitiveType
+            }?.forEach { ctor ->
+                ctor.hookBeforeMethod { param ->
+                    purifyStringArg(param, 2) { purifyContent(it) }
+                    purifyStringArg(param, 3) { purifyLink(it) }
+                }
+            }
+
+        KSHARE_CONTENT_CLASS.findClassOrNull(mClassLoader)?.declaredConstructors
+            ?.filter { ctor ->
+                ctor.parameterCount >= 4 &&
+                    ctor.parameterTypes[2] == String::class.java &&
+                    ctor.parameterTypes[3] == String::class.java
+            }?.forEach { ctor ->
+                ctor.hookBeforeMethod { param ->
+                    purifyStringArg(param, 2) { purifyContent(it) }
+                    purifyStringArg(param, 3) { purifyLink(it) }
+                }
+            }
+
+        hookShareToBundle("o1j", 3)
+        hookShareToBundle("fmt2", 3)
+    }
+
+    private fun hookShareToBundle(className: String, parameterCount: Int) {
+        className.findClassOrNull(mClassLoader)?.declaredMethods
+            ?.filter { method ->
+                method.name == "shareTo" &&
+                    method.parameterCount == parameterCount &&
+                    method.parameterTypes[0] == String::class.java &&
+                    method.parameterTypes[1] == Bundle::class.java
+            }?.forEach { method ->
                 method.hookBeforeMethod { param ->
-                    val text = param.args.getOrNull(0) as? String ?: return@hookBeforeMethod
-                    val purified = purifyContent(text)
-                    if (purified != text) {
-                        param.args[0] = purified
-                        Log.d("ShareHook: 已净化复制的分享文案")
+                    (param.args.getOrNull(1) as? Bundle)?.let { purifyBundle(it) }
+                }
+            }
+    }
+
+    private fun hookShareCopy() {
+        val copyClass = "kntr.common.share.common.handler.copy.a".findClassOrNull(mClassLoader)
+        if (copyClass != null) {
+            // 9.23.0: CopyShareHandler.d(Lyt30, ShareLocalContext, ContinuationImpl)
+            // 从 yt30.g 读取剪贴板文案，没有旧版的单参 String 方法
+            val handleMethod = copyClass.declaredMethods.firstOrNull { method ->
+                method.name == "d" && method.parameterCount == 3
+            }
+            val copyContentClass = handleMethod?.parameterTypes?.firstOrNull()
+            copyContentClass?.declaredConstructors
+                ?.filter { ctor ->
+                    ctor.parameterCount == 1 && ctor.parameterTypes[0] == String::class.java
+                }?.forEach { ctor ->
+                    ctor.hookBeforeMethod { param ->
+                        purifyStringArg(param, 0) { purifyContent(it) }
+                    }
+                }
+
+            // 兼容旧版的单参 String 方法
+            runCatchingOrNull {
+                copyClass.declaredMethods.filter { method ->
+                    method.parameterCount == 1 && method.parameterTypes[0] == String::class.java
+                }.forEach { method ->
+                    method.hookBeforeMethod { param ->
+                        purifyStringArg(param, 0) { purifyContent(it) }
                     }
                 }
             }
         }
+
+        // 9.23.0 KShare 剪贴板实际写入入口：vt30.a(String)
+        KSHARE_CLIPBOARD_CLASS.findClassOrNull(mClassLoader)?.declaredMethods
+            ?.filter { method ->
+                method.name == "a" &&
+                    method.parameterCount == 1 &&
+                    method.parameterTypes[0] == String::class.java &&
+                    Modifier.isStatic(method.modifiers)
+            }?.forEach { method ->
+                method.hookBeforeMethod { param ->
+                    purifyStringArg(param, 0) { purifyContent(it) }
+                }
+            }
     }
 
     private fun hookMiniProgram() {
@@ -301,20 +400,53 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             // 6 / 7: PARAMS_TYPE_MIN_PROGRAM
             // 21: PARAMS_TYPE_PURE_IMAGE
             // Others: PARAMS_TYPE_WEB
-            if (param.result == 6 || param.result == 7) {
+            // 9.23.0 的 getShareMode 返回 java.lang.Integer，需要按 Number 取 int 再比较
+            val mode = (param.result as? Number)?.toInt() ?: return@hookAfterMethod
+            if (mode == 6 || mode == 7) {
                 param.result = 0
                 param.thisObject.apply {
                     getObjectField("title")?.takeIf { it == "哔哩哔哩" }?.let {
                         setObjectField("title", getObjectField("content"))
                         setObjectField("content", "由哔哩漫游分享")
                     }
-                    getObjectField("content")?.let { it as String }
+                    getObjectField("content")?.let { it as? String }
                         ?.takeIf { it.startsWith("已观看") }?.let { content ->
                             setObjectField("content", "$content\n由哔哩漫游分享")
                         }
                 }
             }
         }
+        hookKShareMiniProgram()
+    }
+
+    /**
+     * 9.23.0 新版分享框架的分享模式同样在 kli2.shareMode 中，6/7 为小程序分享。
+     */
+    private fun hookKShareMiniProgram() {
+        KSHARE_CLICK_RESULT_CLASS.findClassOrNull(mClassLoader)?.declaredConstructors
+            ?.filter { ctor ->
+                ctor.parameterCount >= 8 &&
+                    ctor.parameterTypes[2] == String::class.java &&
+                    ctor.parameterTypes[3] == String::class.java &&
+                    ctor.parameterTypes[5] == String::class.java &&
+                    ctor.parameterTypes[7] == Int::class.javaObjectType
+            }?.forEach { ctor ->
+                ctor.hookBeforeMethod { param ->
+                    val mode = (param.args.getOrNull(7) as? Number)?.toInt() ?: return@hookBeforeMethod
+                    if (mode != 6 && mode != 7) return@hookBeforeMethod
+                    param.args[7] = 0
+                    val content = param.args[2] as? String
+                    val title = param.args[5] as? String
+                    if (title == "哔哩哔哩") {
+                        param.args[5] = content
+                        param.args[2] = "由哔哩漫游分享"
+                    }
+                    val currentContent = param.args[2] as? String
+                    if (currentContent != null && currentContent.startsWith("已观看")) {
+                        param.args[2] = "$currentContent\n由哔哩漫游分享"
+                    }
+                }
+            }
     }
 
     override fun startHook() {
