@@ -514,8 +514,6 @@
     <string name="ext_switch_dark_dialog_summary">当深色跟随系统启用时，点击右上角切换深色模式图标时弹框确认，防止误触</string>
     <string name="ext_remove_live_mask_title">移除马赛克遮罩</string>
     <string name="ext_remove_live_mask_summary">移除部分直播间官方添加的屏幕内容马赛克遮罩</string>
-    <string name="ext_default_max_qn_title">默认原画</string>
-    <string name="ext_default_max_qn_summary">进入直播间时默认选择原画画质，会降低直播间的加载速度</string>
     <string name="ext_disable_slide_left_title">禁止向左滑动弹出抽屉</string>
     <string name="ext_disable_slide_left_summary">侧滑返回时容易误触</string>
     <string name="ext_disable_auto_float_title">禁止自动开启小窗播放</string>

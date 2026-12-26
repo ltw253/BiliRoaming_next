@@ -155,7 +155,6 @@
         <SwitchPreference android:key="block_live_order" android:summary="@string/block_live_order_summary" android:title="@string/block_live_order_title" />
         <SwitchPreference android:key="forbid_switch_live_room" android:summary="@string/forbid_switch_live_room_summary" android:title="@string/forbid_switch_live_room_title" />
         <SwitchPreference android:key="disable_live_room_double_click" android:summary="@string/disable_live_room_double_click_summary" android:title="@string/disable_live_room_double_click_title" />
-        <SwitchPreference android:defaultValue="false" android:key="default_max_qn" android:summary="@string/ext_default_max_qn_summary" android:title="@string/ext_default_max_qn_title" />
         <SwitchPreference android:defaultValue="false" android:key="disable_slide_left" android:summary="@string/ext_disable_slide_left_summary" android:title="@string/ext_disable_slide_left_title" />
         <SwitchPreference android:defaultValue="false" android:key="disable_auto_float" android:summary="@string/ext_disable_auto_float_summary" android:title="@string/ext_disable_auto_float_title" />
         <SwitchPreference android:defaultValue="false" android:key="live_no_block" android:title="@string/ext_live_no_block_title" />
