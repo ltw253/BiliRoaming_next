@@ -30,7 +30,7 @@
         <ListPreference android:defaultValue="0" android:entries="@array/live_quality_network_entries" android:entryValues="@array/live_quality_network_values" android:key="live_quality_wifi" android:summary="@string/live_quality_wifi_summary" android:title="@string/live_quality_wifi_title" />
         <ListPreference android:defaultValue="0" android:entries="@array/live_quality_network_entries" android:entryValues="@array/live_quality_network_values" android:key="live_quality_cell" android:summary="@string/live_quality_cell_summary" android:title="@string/live_quality_cell_title" />
         <Preference android:key="default_speed" android:summary="@string/default_speed_summary" android:title="@string/default_speed_title" />
-        <Preference android:defaultValue="300" android:key="long_press_speed" android:title="@string/long_press_speed" />
+        <Preference android:defaultValue="300" android:key="long_press_speed" android:summary="@string/long_press_speed_summary" android:title="@string/long_press_speed" />
         <SwitchPreference android:key="play_arc_conf" android:summary="@string/play_arc_conf_summary" android:title="@string/play_arc_conf_title" />
         <SwitchPreference android:dependency="main_func" android:key="allow_mini_play" android:summary="@string/allow_mini_play_summary" android:title="@string/allow_mini_play_title" />
         <SwitchPreference android:key="custom_subtitle" android:summary="@string/custom_subtitle_summary" android:title="@string/custom_subtitle_title" />
@@ -49,7 +49,7 @@
         <SwitchPreference android:defaultValue="false" android:key="auto_select_ai_subtitle" android:summary="@string/ext_auto_select_ai_subtitle_summary" android:title="@string/ext_auto_select_ai_subtitle_title" />
         <SwitchPreference android:defaultValue="false" android:key="mini_danmaku" android:summary="@string/ext_mini_danmaku_summary" android:title="@string/ext_mini_danmaku_title" />
         <SwitchPreference android:defaultValue="false" android:key="remember_playback_speed" android:summary="@string/ext_remember_playback_speed_summary" android:title="@string/ext_remember_playback_speed_title" />
-        <SwitchPreference android:defaultValue="false" android:key="remember_lossless_setting" android:title="@string/ext_remember_lossless_setting_title" />
+        <SwitchPreference android:defaultValue="false" android:key="remember_lossless_setting" android:summary="@string/ext_remember_lossless_setting_summary" android:title="@string/ext_remember_lossless_setting_title" />
         <SwitchPreference android:defaultValue="false" android:key="disable_segmented_section" android:title="@string/ext_disable_segmented_section_title" />
         <SwitchPreference android:defaultValue="false" android:key="disable_auto_next_play" android:title="@string/ext_disable_auto_next_play_title" />
         <SwitchPreference android:defaultValue="false" android:key="scale_to_switch_ratio" android:summary="@string/ext_scale_to_switch_ratio_summary" android:title="@string/ext_scale_to_switch_ratio_title" />
@@ -74,7 +74,9 @@
         <SwitchPreference android:key="purify_drawer_reddot" android:summary="@string/purify_drawer_reddot_summary" android:title="@string/purify_drawer_reddot_title" />
         <Preference android:key="customize_bottom_bar" android:summary="@string/customize_bottom_bar_summary" android:title="@string/customize_bottom_bar_title" />
         <SwitchPreference android:key="add_custom_button" android:summary="@string/add_custom_button_summary" android:title="@string/add_custom_button_title" />
+        <SwitchPreference android:key="long_press_save_cover" android:defaultValue="false" android:title="@string/long_press_save_cover_title" android:summary="@string/long_press_save_cover_summary" />
         <SwitchPreference android:key="remove_vip_section" android:summary="@string/remove_vip_section_summary" android:title="@string/remove_vip_section_title" />
+        <SwitchPreference android:key="vip_section_pull_up" android:defaultValue="false" android:dependency="remove_vip_section" android:title="@string/vip_section_pull_up_title" android:summary="@string/vip_section_pull_up_summary" />
         <SwitchPreference android:defaultValue="false" android:key="dialog_blur_background" android:summary="@string/dialog_blur_background_summary" android:title="@string/dialog_blur_background_title" />
         <SwitchPreference android:key="disable_story_full" android:summary="@string/disable_story_full_summary" android:title="@string/disable_story_full_title" />
         <ListPreference android:defaultValue="auto" android:entries="@array/theme_color_mode_entries" android:entryValues="@array/theme_color_mode_values" android:key="theme_color_mode" android:summary="@string/theme_color_mode_summary" android:title="@string/theme_color_mode_title" />
@@ -182,12 +184,13 @@
         <Preference android:key="ai_subtitle_prompt" android:summary="@string/ai_prompt_summary" android:title="@string/ai_prompt_title" />
         <Preference android:key="ai_test" android:summary="@string/ai_test_summary" android:title="@string/ai_test_title" />
         <SwitchPreference android:defaultValue="false" android:key="ai_video_filter_enabled" android:summary="@string/ext_ai_video_filter_enabled_summary" android:title="@string/ext_ai_video_filter_enabled_title" />
+        <SwitchPreference android:defaultValue="false" android:key="ai_video_filter_strict" android:dependency="ai_video_filter_enabled" android:summary="@string/ai_video_filter_strict_summary" android:title="@string/ai_video_filter_strict_title" />
         <Preference android:key="ai_video_filter_prompt" android:summary="@string/ext_ai_video_filter_prompt_summary" android:title="@string/ext_ai_video_filter_prompt_title" />
         <Preference android:key="ai_video_filter_clear_cache" android:summary="@string/ai_clear_cache_summary" android:title="@string/ai_clear_cache_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_backup">
-        <Preference android:key="pref_export" android:title="@string/pref_export_title" />
-        <Preference android:key="pref_import" android:title="@string/pref_import_title" />
+        <Preference android:key="pref_export" android:summary="@string/backup_local_only" android:title="@string/pref_export_title" />
+        <Preference android:key="pref_import" android:summary="@string/restore_local_only" android:title="@string/pref_import_title" />
         <Preference android:key="export_video" android:summary="@string/export_video_summary" android:title="@string/export_video_title" />
         <Preference android:key="copy_access_key" android:summary="@string/copy_access_key_summary" android:title="@string/copy_access_key_title" />
     </PreferenceCategory>

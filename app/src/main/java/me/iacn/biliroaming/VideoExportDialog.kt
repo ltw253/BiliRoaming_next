@@ -5,7 +5,6 @@ package me.iacn.biliroaming
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.Fragment
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -20,21 +19,15 @@ import me.iacn.biliroaming.utils.inflateLayout
 import me.iacn.biliroaming.utils.toJSONObject
 import java.io.File
 
-class VideoExportDialog(activity: Activity, fragment: Fragment) : AlertDialog.Builder(activity) {
-    companion object {
-        /**
-         * 指向视频页的文件
-         */
-        var videosToExport = emptySet<File>()
-    }
-
+class VideoExportDialog(activity: Activity, fragment: SettingDialog.PrefsFragment) : AlertDialog.Builder(activity) {
     private val view = ListView(activity)
     private val selectedVideos = mutableSetOf<File>()
 
     init {
         val allVideos = mutableListOf<VideoEntry>()
-        File(activity.externalCacheDir, "../download").listFiles()?.forEach { video ->
-            video.listFiles()?.forEach { page ->
+        activity.getExternalFilesDir(null)?.parentFile?.resolve("download")?.listFiles()?.forEach { video ->
+            video.listFiles()?.forEach pages@{ page ->
+                if (!page.isDirectory || !File(page, "entry.json").isFile) return@pages
                 try {
                     val jsonObj = File(page, "entry.json").readText().toJSONObject()
                     val pageData = jsonObj.optJSONObject("page_data")?.let {
@@ -58,8 +51,8 @@ class VideoExportDialog(activity: Activity, fragment: Fragment) : AlertDialog.Bu
                     )
                     videoEntry.path = page
                     allVideos.add(videoEntry)
-                } catch (e: Throwable) {
-                    Log.toast("${e.message}", true, alsoLog = true)
+                } catch (e: Exception) {
+                    Log.d("跳过无法读取的缓存条目：${e.javaClass.simpleName}")
                 }
             }
         }
@@ -68,20 +61,28 @@ class VideoExportDialog(activity: Activity, fragment: Fragment) : AlertDialog.Bu
 
         setNegativeButton("取消", null)
 
-        setPositiveButton("导出") { _, _ ->
-            videosToExport = selectedVideos
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-            try {
-                fragment.startActivityForResult(
-                    Intent.createChooser(intent, "导出视频"),
-                    SettingDialog.VIDEO_EXPORT
-                )
-            } catch (ex: ActivityNotFoundException) {
-                Log.toast("请安装文件管理器")
+        if (allVideos.isEmpty()) {
+            setMessage("未找到缓存视频，请先在客户端缓存视频。")
+        } else {
+            setView(view)
+            setPositiveButton("导出") { _, _ ->
+                if (selectedVideos.isEmpty()) {
+                    Log.toast("请先选择视频", true)
+                    return@setPositiveButton
+                }
+                fragment.pendingVideos = selectedVideos.toSet()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                try {
+                    fragment.startActivityForResult(
+                        Intent.createChooser(intent, "导出视频"),
+                        SettingDialog.VIDEO_EXPORT
+                    )
+                } catch (ex: ActivityNotFoundException) {
+                    fragment.pendingVideos = emptySet()
+                    Log.toast("请安装文件管理器", true)
+                }
             }
         }
-
-        setView(view)
     }
 
     class VideoEntry(
@@ -122,7 +123,11 @@ class VideoExportDialog(activity: Activity, fragment: Fragment) : AlertDialog.Bu
                     findViewById<TextView>(R.id.tv_pageTitle).text = it.pageTitle
                     findViewById<TextView>(R.id.tv_aid).text = "av${it.aid}"
                     findViewById<TextView>(R.id.tv_bvid).text = it.aBvid
-                    findViewById<CheckBox>(R.id.cb).setOnCheckedChangeListener { _, isChecked ->
+                    val check = findViewById<CheckBox>(R.id.cb)
+                    check.setOnCheckedChangeListener(null)
+                    check.isChecked = it.path in selectedVideos
+                    setOnClickListener { check.toggle() }
+                    check.setOnCheckedChangeListener { _, isChecked ->
                         if (isChecked)
                             it.path?.let { it1 -> selectedVideos.add(it1) }
                         else

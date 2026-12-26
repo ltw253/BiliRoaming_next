@@ -14,6 +14,7 @@ import me.iacn.biliroaming.SettingDialog
 import me.iacn.biliroaming.XposedInit
 import me.iacn.biliroaming.hook.JsonHook
 import me.iacn.biliroaming.utils.Log
+import me.iacn.biliroaming.utils.SettingsBackup
 import me.iacn.biliroaming.utils.inflateLayout
 import me.iacn.biliroaming.utils.logFile
 import me.iacn.biliroaming.utils.oldLogFile
@@ -90,8 +91,7 @@ internal class MaterialSettingsActions(
         }
 
         "ai_video_filter_clear_cache" -> {
-            val prefs = preference.sharedPreferences
-            prefs?.edit()?.remove("ai_video_filter_cache")?.apply()
+            me.iacn.biliroaming.network.AiVideoFilter.clearCache()
             android.widget.Toast.makeText(hostActivity, "AI 过滤缓存已清除", android.widget.Toast.LENGTH_SHORT).show()
             true
         }
@@ -222,7 +222,7 @@ internal class MaterialSettingsActions(
             true
         }
 
-        "home_filter" -> {
+        "home_filter", "relate_keyword_filter" -> {
             MaterialFilterDialogs.showHomeFilter(factory, preference.sharedPreferences)
             true
         }
@@ -385,6 +385,8 @@ internal class MaterialSettingsActions(
             val tag = it.tag.toString()
             val accessKey = prefs.getString("${tag}_accessKey", "")
             val platform = prefs.getString("${tag}_platform", null)
+            it.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             it.setText(if (platform != null) "$accessKey;$platform" else accessKey)
             it.hint = ""
         }
@@ -465,10 +467,15 @@ internal class MaterialSettingsActions(
         val current = prefs.getInt(key, fallback)
         factory.seekBar(
             title = factory.string(titleRes),
-            max = 100,
-            progress = current / 10,
-            formatter = { value -> "${value * 10}%" },
-            onConfirm = { value -> preference.editor.putInt(key, value * 10).apply() },
+            max = 99,
+            progress = (current / 10).coerceIn(1, 100) - 1,
+            formatter = { value -> "${(value + 1) * 10}%" },
+            onConfirm = { value ->
+                preference.editor.apply {
+                    putInt(key, (value + 1) * 10)
+                    if (key == "default_speed") remove("remembered_speed_percent")
+                }.apply()
+            },
         )
     }
 
@@ -801,7 +808,8 @@ internal class MaterialSettingsActions(
             inputType = inputType,
             onConfirm = { value ->
                 prefs.edit().putString(key, value.trim()).apply()
-                preference.summary = value.trim().ifEmpty { factory.string(summaryRes) }
+                preference.summary = if (key == "ai_api_key" || key == "ai_base_url")
+                    factory.string(summaryRes) else value.trim().ifEmpty { factory.string(summaryRes) }
             }
         )
     }
@@ -838,19 +846,16 @@ internal class MaterialSettingsActions(
         android.widget.Toast.makeText(activity, "访问密钥已复制", android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    private fun prefsFile(): java.io.File =
-        java.io.File(hostActivity.applicationInfo.dataDir, "shared_prefs/biliroaming.xml")
-
     private fun backupDir(): java.io.File =
         java.io.File(hostActivity.getExternalFilesDir(null), "biliroaming_backup").apply { mkdirs() }
 
     private fun backupPrefs() {
         runCatching {
-            val src = prefsFile()
-            if (!src.exists()) error("配置文件不存在")
-            val name = "biliroaming-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.xml"
+            val name = "biliroaming-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss-SSS", java.util.Locale.US).format(java.util.Date())}.xml"
             val dst = java.io.File(backupDir(), name)
-            src.copyTo(dst, overwrite = true)
+            val tmp = java.io.File(dst.parentFile, "$name.tmp")
+            tmp.outputStream().buffered().use(SettingsBackup::exportTo)
+            check(tmp.renameTo(dst)) { "备份写入失败" }
             android.widget.Toast.makeText(
                 hostActivity,
                 "已备份到 ${dst.absolutePath}",
@@ -863,16 +868,18 @@ internal class MaterialSettingsActions(
 
     private fun restorePrefs() {
         runCatching {
-            val latest = backupDir().listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+            val latest = backupDir().listFiles()?.filter { it.isFile && it.name.startsWith("biliroaming-") && it.extension == "xml" }?.maxByOrNull { it.lastModified() }
                 ?: error("没有找到备份文件")
-            latest.copyTo(prefsFile(), overwrite = true)
+            latest.inputStream().buffered().use(SettingsBackup::restoreFrom)
+            // Preference 对象会缓存旧值，重建后重新读取已提交的设置。
+            MaterialSettingsDialog.reopen(hostActivity)
             android.widget.Toast.makeText(
                 hostActivity,
                 "已恢复 ${latest.name}，重启客户端后生效",
                 android.widget.Toast.LENGTH_LONG
             ).show()
         }.onFailure {
-            android.widget.Toast.makeText(hostActivity, "恢复失败：${it.message}", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(hostActivity, "恢复失败，请检查配置文件格式和权限", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 }

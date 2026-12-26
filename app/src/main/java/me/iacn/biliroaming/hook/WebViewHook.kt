@@ -7,6 +7,7 @@ import android.webkit.WebViewClient
 import me.iacn.biliroaming.BuildConfig
 import me.iacn.biliroaming.XposedInit.Companion.moduleRes
 import me.iacn.biliroaming.utils.*
+import java.io.ByteArrayInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -195,7 +196,7 @@ private fun purifyTabs(data: JSONObject, params: Set<String>): Boolean {
 }
 
 /** 净化空间页 JSON。返回 null 表示无需改写（调用方保持原文）。 */
-internal fun purifySpaceJson(text: String): String? {
+internal fun purifySpaceJson(text: String, prefetch: Boolean = false): String? {
     val purifySet = sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
     if (purifySet.isEmpty() || !looksLikeSpaceJson(text)) return null
 
@@ -203,6 +204,7 @@ internal fun purifySpaceJson(text: String): String? {
     val data = root.optJSONObject("data") ?: return null
     var changed = false
 
+    if (prefetch && (!data.has("card") || !(data.has("tab2") || data.has("space_button_list") || data.has("fans_dress")))) return null
     // 固定字段：走规则表
     for (entry in SPACE_RULES) {
         if (entry.key in purifySet && data.at(entry.target)?.fill(*entry.pairs) == true) changed = true
@@ -288,17 +290,57 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        // 兜底：空间页请求也可能走 hilowebview 的原生代理，结果封装成 http.l$a(状态码, body)，
-        // 在构造前改 body，与 JS 桥共用同一套规则。
-        "com.bilibili.common.hilowebview.http.l\$a".findClassOrNull(mClassLoader)
-            ?.hookBeforeConstructor(Int::class.javaPrimitiveType, String::class.java) { param ->
-                val body = param.args.getOrNull(1) as? String ?: return@hookBeforeConstructor
-                if (body.isEmpty()) return@hookBeforeConstructor
-                val purified = runCatching { purifySpaceJson(body) }.getOrNull()
-                    ?: return@hookBeforeConstructor
-                param.args[1] = purified
-                Log.d("purifySpace: body replaced (${body.length} -> ${purified.length})")
+        // 9.23 空间页预取成功时，SpaceMainRequest 会把缓存字节包装成 e$b。
+        if (sPrefs.getStringSet("customize_space", emptySet()).isNullOrEmpty()) return
+        val success = if (packageName != "tv.danmaku.bili" || getVersionCode(packageName) < 9230000) null
+        else "com.bilibili.common.hilowebview.http.e\$b".findClassOrNull(mClassLoader)
+        success?.hookBeforeAllConstructors { param ->
+            val input = param.args.getOrNull(3) as? java.io.InputStream ?: return@hookBeforeAllConstructors
+            // 只读取 SpaceApi.loadSpaceData 回调产生的流，避免消费其他页面的资源。
+            if (input is ByteArrayInputStream || Throwable().stackTrace.none {
+                    it.className == "z3l2" && it.methodName == "onResponse"
+                }) return@hookBeforeAllConstructors
+            val limit = 4 * 1024 * 1024
+            val stream = input.buffered()
+            param.args[3] = stream
+            stream.mark(limit + 1)
+            val bytes = try {
+                val output = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (output.size() <= limit) {
+                    val n = stream.read(chunk, 0, minOf(chunk.size, limit + 1 - output.size()))
+                    if (n < 0) break
+                    output.write(chunk, 0, n)
+                }
+                if (output.size() > limit) return@hookBeforeAllConstructors
+                output.toByteArray()
+            } finally {
+                stream.reset()
             }
+            val body = bytes.toString(Charsets.UTF_8)
+            val purified = runCatching { purifySpaceJson(body, prefetch = true) }.getOrNull()
+                ?: return@hookBeforeAllConstructors
+            val updated = purified.toByteArray(Charsets.UTF_8)
+            val headers = param.args[2] as? Map<*, *> ?: return@hookBeforeAllConstructors
+            param.args[2] = headers.filterKeys { !it.toString().equals("Content-Length", true) }
+            param.args[3] = ByteArrayInputStream(updated)
+            runCatching { stream.close() }
+            Log.d("purifySpace: SpaceMainRequest ${bytes.size} -> ${updated.size}")
+        }
+        for (name in listOf("l\$a")) {
+            val response = "com.bilibili.common.hilowebview.http.$name".findClassOrNull(mClassLoader)
+                ?: continue
+            val constructor = response.declaredConstructors.firstOrNull {
+                it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType, String::class.java))
+            } ?: continue
+            constructor.hookBeforeMethod { param ->
+                val body = param.args.getOrNull(1) as? String ?: return@hookBeforeMethod
+                val purified = runCatching { purifySpaceJson(body) }.getOrNull()
+                    ?: return@hookBeforeMethod
+                param.args[1] = purified
+                Log.d("purifySpace: $name body replaced (${body.length} -> ${purified.length})")
+            }
+        }
     }
 
     fun hook(url: String, text: String): String {

@@ -10,7 +10,34 @@ class PlayArcConfHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val playURLMoss get() = instance.playURLMossClass?.new()
     private val viewMoss get() = instance.viewMossClass?.new()
 
+    // 只清理服务端未提供音轨的占位项，保留可播放的音频和普通 DASH 回退轨。
+    private fun hookEmptyAudio() {
+        fun clean(reply: Any) {
+            if (reply.callMethodOrNull("hasVodInfo") != true) return
+            val vod = reply.callMethodOrNull("getVodInfo") ?: return
+            if (vod.callMethodOrNull("hasDolby") == true &&
+                vod.callMethodOrNull("getDolby")?.callMethodOrNull("getAudioCount") == 0)
+                vod.callMethodOrNull("clearDolby")
+            if (vod.callMethodOrNull("hasLossLessItem") == true &&
+                vod.callMethodOrNull("getLossLessItem")?.callMethodOrNull("hasAudio") == false)
+                vod.callMethodOrNull("clearLossLessItem")
+        }
+        val req = instance.playViewUniteReqClass ?: return
+        instance.playerMossClass?.declaredMethods?.forEach { method ->
+            val types = method.parameterTypes
+            if (types.firstOrNull() != req) return@forEach
+            if (types.size == 1 && method.returnType.simpleName == "PlayViewUniteReply")
+                method.hookAfterMethod { it.result?.let(::clean) }
+            else if (types.size == 2 && types[1] == instance.mossResponseHandlerClass)
+                method.hookBeforeMethod { param ->
+                    val handler = param.args[1] ?: return@hookBeforeMethod
+                    param.args[1] = handler.mossResponseHandlerProxy { it?.let(::clean) }
+                }
+        }
+    }
+
     override fun startHook() {
+        if (sPrefs.getBoolean("clear_audio", false)) hookEmptyAudio()
         if (!sPrefs.getBoolean("play_arc_conf", false)) return
 
         instance.playURLMossClass?.hookAfterMethod(

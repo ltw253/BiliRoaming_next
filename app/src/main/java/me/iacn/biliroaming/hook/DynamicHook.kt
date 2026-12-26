@@ -10,12 +10,12 @@ class DynamicHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private val purifyTypes = run {
         sPrefs.getStringSet("customize_dynamic_type", null)
-            ?.map { it.toInt() }.orEmpty()
+            ?.mapNotNull { it.toIntOrNull() }.orEmpty()
     }
     private val purifyContents = run {
         sPrefs.getStringSet("customize_dynamic_keyword_content", null).orEmpty()
     }
-    private val purifyContentRegexes by lazy { purifyContents.map { it.toRegex() } }
+    private val purifyContentRegexes by lazy { purifyContents.mapNotNull { pattern -> runCatching { pattern.toRegex() }.getOrNull() } }
     private val contentRegexMode = sPrefs.getBoolean("dynamic_content_regex_mode", false)
     private val purifyUpNames = run {
         sPrefs.getStringSet("customize_dynamic_keyword_upname", null).orEmpty()
@@ -33,7 +33,10 @@ class DynamicHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val rmBlocked = sPrefs.getBoolean("customize_dynamic_rm_blocked", false)
     private val rmAdLink = sPrefs.getBoolean("customize_dynamic_rm_ad_link", false)
 
-    private val needFilterDynamic = purifyTypes.isNotEmpty() || purifyContents.isNotEmpty()
+    private val removePromotions = sPrefs.getBoolean("dynamic_rm_cm", false)
+    private val removeStories = sPrefs.getBoolean("dynamic_rm_story", false)
+    private val needFilterDynamic = rmAdLink || removePromotions || removeStories ||
+            purifyTypes.isNotEmpty() || purifyContents.isNotEmpty()
             || purifyUpNames.isNotEmpty() || purifyUidList.isNotEmpty() || rmBlocked
 
     override fun startHook() {
@@ -46,7 +49,6 @@ class DynamicHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             ) { param ->
                 param.args[1] = param.args[1].mossResponseHandlerProxy { reply ->
                     reply ?: return@mossResponseHandlerProxy
-                    Log.d("upList: ${reply.callMethod("getUpList")}")
                     if (removeTopicOfAll)
                         reply.callMethod("clearTopicList")
                     if (removeUpOfAll || removeLiveOfAll) {
@@ -92,6 +94,15 @@ class DynamicHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             filterDynamic(it)
                     }
                 }
+            }
+        }
+        // 新版同步接口与异步回调并存。过滤按类型执行，重复进入时保持幂等。
+        if (hidden && needFilterDynamic) {
+            dynamicMossV2?.declaredMethods?.filter {
+                (it.name == "executeDynAll" || (filterApplyToVideo && it.name == "executeDynVideo")) &&
+                    it.parameterTypes.size == 1 && it.returnType.name.endsWith("Reply")
+            }?.forEach { method ->
+                method.hookAfterMethod { param -> param.result?.let { filterDynamic(it) } }
             }
         }
         if (hidden && preferVideoTab) {
@@ -618,11 +629,28 @@ class DynamicHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun filterDynamic(reply: Any) {
+        runCatching { filterDynamicItems(reply) }
+            .onFailure { Log.d("动态过滤失败：${it.javaClass.simpleName}") }
+    }
+
+    private fun filterDynamicItems(reply: Any) {
         val dynamicList = reply.callMethod("getDynamicList") ?: return
         dynamicList.callMethod("ensureListIsMutable")
         val contentList = dynamicList.callMethodAs<MutableList<Any>>("getListList")
         val idxList = mutableSetOf<Int>()
         for ((idx, e) in contentList.withIndex()) {
+            if (removePromotions || removeStories) {
+                val kind = (e.callMethodOrNull("getCardType") as? Enum<*>)?.name
+                val modules = e.callMethodOrNullAs<List<Any>>("getModulesList").orEmpty()
+                if ((removePromotions && (kind == "ad" || modules.any {
+                        it.callMethodOrNull("hasModuleAd") == true ||
+                            it.callMethodOrNull("hasModuleSneakingAd") == true
+                    })) || (removeStories && (kind == "story" ||
+                        modules.any { it.callMethodOrNull("hasModuleStory") == true }))) {
+                    idxList.add(idx)
+                    continue
+                }
+            }
             if (purifyTypes.isNotEmpty()) {
                 val cardType = e.callMethodAs<Int>("getCardTypeValue")
                 if (purifyTypes.contains(cardType)) {

@@ -1,32 +1,34 @@
 package me.iacn.biliroaming.hook
 
+import android.view.View
 import android.widget.TextView
 import me.iacn.biliroaming.utils.*
 
-/** 屏蔽关注按钮：隐藏文本为「关注 / + 关注 / 已关注」的控件。 */
+/** 只匹配关注操作控件，保留个人页统计、导航标签和正文。 */
 class BlockFollowButtonHook(cl: ClassLoader) : BaseHook(cl) {
-    private val followTexts = setOf("关注", "+ 关注", "＋关注", "已关注")
-
     override fun startHook() {
         if (!sPrefs.getBoolean("block_follow_button", false) &&
-            !sPrefs.getBoolean("follow_button", false)
-        ) return
-        val guard = ThreadLocal<Boolean>()
-        TextView::class.java.hookAfterMethod(
-            "setText", CharSequence::class.java, TextView.BufferType::class.java
-        ) { param ->
-            if (guard.get() == true) return@hookAfterMethod
-            val text = (param.args[0] as? CharSequence)?.toString()?.trim() ?: return@hookAfterMethod
-            if (text !in followTexts) return@hookAfterMethod
-            val view = param.thisObject as? TextView ?: return@hookAfterMethod
-            if (view.visibility == android.view.View.GONE) return@hookAfterMethod
-            guard.set(true)
-            try {
-                view.visibility = android.view.View.GONE
-            } finally {
-                guard.set(false)
+            !sPrefs.getBoolean("follow_button", false)) return
+
+        CurrentActivity.install()
+        val follow = getResId("follow", "id")
+        val buttons = listOf("btn_follow", "follow_button", "btn_attention", "follow_btn")
+            .map { getResId(it, "id") }.filter { it > 0 }.toSet()
+        fun isButton(view: View): Boolean {
+            if (view.id in buttons) return true
+            if (follow > 0 && view.id == follow &&
+                CurrentActivity.activity?.javaClass?.name?.contains("Detail") == true) return true
+            return view is TextView && view.javaClass.simpleName.contains("FollowButton")
+        }
+
+        View::class.java.hookAfterMethod("onAttachedToWindow") { param ->
+            val view = param.thisObject as View
+            if (view.visibility != View.GONE && isButton(view)) view.visibility = View.GONE
+        }
+        View::class.java.hookBeforeMethod("setVisibility", Int::class.javaPrimitiveType) { param ->
+            if (param.args[0] == View.VISIBLE && isButton(param.thisObject as View)) {
+                param.args[0] = View.GONE
             }
         }
-        Log.d("BlockFollowButtonHook: installed")
     }
 }

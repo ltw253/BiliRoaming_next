@@ -29,6 +29,7 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         /** 当前前台是否是长按复制目标页面；非目标页面触摸回调直接返回。 */
         @Volatile
         var targetPageActive = false
+        var commentGestureHandled = false
         private val DYNAMIC_COPYABLE_IDS = arrayOf(
             "dy_card_text",
             "dy_opus_paragraph_desc",
@@ -444,6 +445,7 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 val event = param.args[0] as? MotionEvent ?: return@hookBeforeMethod
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        commentGestureHandled = false
                         pressDownAt = SystemClock.uptimeMillis()
                         pressDownX = event.rawX
                         pressDownY = event.rawY
@@ -462,33 +464,16 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         }
                     }
 
-                    MotionEvent.ACTION_CANCEL -> {
-                        // 全面屏手势（底部上滑退出）是 DOWN→CANCEL；之前无条件合成 UP，
-                        // 会让 App 把这次滑动当成一次点击。这里：
-                        //  1) 底部手势区的按下直接忽略；
-                        //  2) 只有"时长达到长按 + 未移动"的 CANCEL 才按长按处理；
-                        //  3) 其余情况只清理状态，绝不伪造 UP 事件。
-                        val downAt = pressDownAt
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                         pressDownAt = 0L
-                        if (pressFromGestureZone) {
-                            pressFromGestureZone = false
-                            return@hookBeforeMethod
-                        }
-                        if (downAt > 0L &&
-                            SystemClock.uptimeMillis() - downAt >= LONG_PRESS_MS &&
-                            Math.abs(event.rawX - pressDownX) <= pressSlopPx &&
-                            Math.abs(event.rawY - pressDownY) <= pressSlopPx
-                        ) {
-                            runCatching {
-                                val fake = MotionEvent.obtain(event)
-                                fake.action = MotionEvent.ACTION_UP
-                                activity.dispatchTouchEvent(fake)
-                                fake.recycle()
-                            }
-                        }
+                        pressFromGestureZone = false
                     }
 
                     MotionEvent.ACTION_UP -> {
+                        if (commentGestureHandled) {
+                            pressDownAt = 0L
+                            return@hookBeforeMethod
+                        }
                         if (pressFromGestureZone) {
                             pressFromGestureZone = false
                             pressDownAt = 0L
@@ -508,6 +493,7 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             if (loggedSkipPages.size < 30 && loggedSkipPages.add(pageName)) {
                                 Log.d("CopyHook: 长按兜底跳过 class=$pageName（非目标页面）")
                             }
+                            return@hookBeforeMethod
                         }
                         // 播放器/视频画面区域长按是"快进"等操作，不触发复制；
                         // 避免长按播放画面弹出旧捕获内容。

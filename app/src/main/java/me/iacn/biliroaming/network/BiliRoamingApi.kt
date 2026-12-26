@@ -779,12 +779,8 @@ object BiliRoamingApi {
             }
 
         } catch (e: Throwable) {
-            Log.e("getContent error: $e with url $urlString")
-            Log.e(e)
+            Log.e("getContent error: ${e.javaClass.simpleName}")
             null
-        }?.also {
-            Log.d("getContent url: $urlString mobiApp: $mobiApp")
-            Log.d("getContent result: $it")
         }
     }
 

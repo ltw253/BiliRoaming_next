@@ -1,5 +1,9 @@
 -repackageclasses "biliroaming"
 
+-keepclasseswithmembers class me.iacn.biliroaming.hook.IjkPressRate {
+    native <methods>;
+}
+
 -keep class me.iacn.biliroaming.XposedInit {
     <init>();
 }

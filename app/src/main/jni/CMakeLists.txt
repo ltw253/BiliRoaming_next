@@ -10,6 +10,7 @@ add_subdirectory(dex_builder)
 
 add_library(${PROJECT_NAME} SHARED
         biliroaming.cc
+        press_speed.cc
         )
 
 target_link_libraries(${PROJECT_NAME} PUBLIC log dex_builder_static)

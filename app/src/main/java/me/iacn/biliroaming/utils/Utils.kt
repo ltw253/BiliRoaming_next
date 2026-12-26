@@ -274,24 +274,33 @@ fun getStreamContent(input: InputStream) = try {
  * @param targetDir 目标文件夹
  */
 fun DocumentFile.copyTo(targetDir: DocumentFile) {
-    val name = name ?: return
+    val displayName = checkNotNull(name)
     if (isDirectory) {
-        val chile = targetDir.findOrCreateDir(name) ?: return
-        listFiles().forEach {
-            it.copyTo(chile)
-        }
-    } else if (isFile) {
-        val type = type ?: return
-        val targetFile = targetDir.createFile(type, name) ?: return
-        currentContext.contentResolver.openInputStream(uri)?.use {
-            currentContext.contentResolver.openOutputStream(targetFile.uri)
-                ?.use { o -> it.copyTo(o) }
+        val child = targetDir.findOrCreateDir(displayName)
+        val entries = listFiles()
+        check(entries.isNotEmpty()) { "缓存目录为空或不可读" }
+        entries.forEach { it.copyTo(child) }
+        return
+    }
+    check(isFile && canRead())
+    val resolver = currentContext.contentResolver
+    val expected = length()
+    checkNotNull(resolver.openInputStream(uri)).use { input ->
+        val outputFile = checkNotNull(targetDir.createFile(type ?: "application/octet-stream", displayName))
+        try {
+            val written = checkNotNull(resolver.openOutputStream(outputFile.uri)).use { output ->
+                input.copyTo(output, 128 * 1024)
+            }
+            check(written == expected) { "缓存文件在导出时发生变化" }
+        } catch (e: Exception) {
+            runCatching { outputFile.delete() }
+            throw e
         }
     }
 }
 
-fun DocumentFile.findOrCreateDir(displayName: String) = this.findFile(displayName)
-    ?: this.createDirectory(displayName)
+fun DocumentFile.findOrCreateDir(displayName: String): DocumentFile =
+    checkNotNull(findFile(displayName) ?: createDirectory(displayName)).also { check(it.isDirectory) }
 
 val shouldSaveLog
     get() = sPrefs.getBoolean("save_log", false) || sPrefs.getBoolean("show_hint", true)

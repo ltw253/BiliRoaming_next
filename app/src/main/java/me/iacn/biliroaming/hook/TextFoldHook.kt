@@ -7,11 +7,15 @@ import me.iacn.biliroaming.utils.*
 class TextFoldHook(cl: ClassLoader) : BaseHook(cl) {
     override fun startHook() {
         if (!sPrefs.getBoolean("text_fold", false)) return
-        val targetNames = arrayOf("ExpandableTextView", "NextExpandableTextView", "RichTextView")
+        fun expandable(view: TextView): Boolean {
+            val cls = view.javaClass
+            return cls.simpleName.contains("ExpandableTextView") ||
+                (cls.simpleName.contains("RichTextView") &&
+                    listOf("comment", "reply", "dynamic", "detail").any { cls.name.contains(it, true) })
+        }
         TextView::class.java.hookBeforeMethod("setMaxLines", Int::class.javaPrimitiveType) { param ->
             val view = param.thisObject as? TextView ?: return@hookBeforeMethod
-            val name = view.javaClass.simpleName
-            if (targetNames.any { name.contains(it) }) {
+            if (expandable(view)) {
                 val maxLines = param.args[0] as Int
                 if (maxLines in 2..10) {
                     param.args[0] = Int.MAX_VALUE
@@ -20,8 +24,7 @@ class TextFoldHook(cl: ClassLoader) : BaseHook(cl) {
         }
         TextView::class.java.hookBeforeMethod("setEllipsize", android.text.TextUtils.TruncateAt::class.java) { param ->
             val view = param.thisObject as? TextView ?: return@hookBeforeMethod
-            val name = view.javaClass.simpleName
-            if (targetNames.any { name.contains(it) }) {
+            if (expandable(view)) {
                 param.args[0] = null
             }
         }

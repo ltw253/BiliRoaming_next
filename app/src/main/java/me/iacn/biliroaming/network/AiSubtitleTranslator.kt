@@ -32,15 +32,15 @@ object AiSubtitleTranslator {
     }
 
     fun enabled() = sPrefs.getBoolean("ai_subtitle_translation", false)
-    fun baseUrl() = (sPrefs.getString("ai_base_url", "https://api.openai.com/v1") ?: "").trim().trimEnd('/')
+    fun baseUrl() = (sPrefs.getString("ai_base_url", "") ?: "").trim().trimEnd('/')
     fun apiKey() = (sPrefs.getString("ai_api_key", "") ?: "").trim()
-    fun model() = (sPrefs.getString("ai_model", "gpt-4o-mini") ?: "gpt-4o-mini").trim()
+    fun model() = (sPrefs.getString("ai_model", "") ?: "").trim()
     fun prompt() = (sPrefs.getString("ai_subtitle_prompt", DEFAULT_PROMPT) ?: "").trim().ifEmpty { DEFAULT_PROMPT }
 
-    private fun cacheKey(lines: List<String>, prompt: String): String {
+    private fun cacheKey(lines: List<String>, prompt: String, endpoint: String, modelName: String): String {
         val md = MessageDigest.getInstance("SHA-256")
-        md.update(prompt.toByteArray())
-        lines.forEach { md.update(it.toByteArray()) }
+        val input = JSONArray().put(endpoint).put(modelName).put(prompt).put(JSONArray(lines))
+        md.update(input.toString().toByteArray())
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
@@ -51,7 +51,8 @@ object AiSubtitleTranslator {
         val items = ArrayList<JSONObject>(body.length())
         val lines = ArrayList<String>(body.length())
         for (i in 0 until body.length()) {
-            val obj = body.optJSONObject(i) ?: continue
+            val obj = body.optJSONObject(i) ?: return@runCatching null
+            if (obj.opt("content") !is String) return@runCatching null
             items.add(obj)
             lines.add(obj.optString("content"))
         }
@@ -60,29 +61,36 @@ object AiSubtitleTranslator {
         items.forEachIndexed { i, obj -> obj.put("content", translated[i]) }
         root.put("body", JSONArray(items))
         root.toString()
-    }.onFailure { Log.e("AiSubtitleTranslator: $it") }.getOrNull()
+    }.onFailure { Log.e("AiSubtitleTranslator: ${it.javaClass.simpleName}") }.getOrNull()
 
-    fun translateLines(lines: List<String>): List<String>? {
+    private fun translateLines(lines: List<String>, sample: Boolean = false): List<String>? {
         if (lines.isEmpty()) return emptyList()
+        val endpoint = baseUrl()
+        val modelName = model()
+        if (endpoint.isBlank() || modelName.isBlank()) return null
+        val token = apiKey()
+        val promptText = prompt()
         val result = ArrayList<String>(lines.size)
         var index = 0
         while (index < lines.size) {
+            if (!sample && !enabled()) return null
             val end = (index + 16).coerceAtMost(lines.size)
             val batch = lines.subList(index, end)
-            val translated = translateBatch(batch) ?: return null
+            val translated = translateBatch(batch, endpoint, modelName, token, promptText) ?: return null
             result.addAll(translated)
             index = end
         }
         return result
     }
 
-    private fun translateBatch(lines: List<String>): List<String>? {
-        val promptText = prompt()
-        val key = cacheKey(lines, promptText)
-        cache[key]?.let { return it }
+    private fun translateBatch(
+        lines: List<String>, endpoint: String, modelName: String, token: String, promptText: String
+    ): List<String>? {
+        val key = cacheKey(lines, promptText, endpoint, modelName)
+        synchronized(cache) { cache[key] }?.let { return it }
         val user = JSONArray().apply { lines.forEach { put(it) } }.toString()
         val payload = JSONObject().apply {
-            put("model", model())
+            put("model", modelName)
             put("temperature", 0.2)
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
@@ -93,23 +101,24 @@ object AiSubtitleTranslator {
                 })
             })
         }
-        val url = baseUrl() + "/chat/completions"
+        val url = endpoint + "/chat/completions"
         val builder = Request.Builder().url(url)
             .header("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(mediaType))
-        if (apiKey().isNotEmpty()) builder.header("Authorization", "Bearer ${apiKey()}")
+        if (token.isNotEmpty()) builder.header("Authorization", "Bearer $token")
         val response = client.newCall(builder.build()).execute()
         response.use { resp ->
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                Log.e("AiSubtitleTranslator: HTTP ${resp.code} $text")
+                Log.e("AiSubtitleTranslator: HTTP ${resp.code}")
                 return null
             }
             val content = JSONObject(text).optJSONArray("choices")
                 ?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
                 ?: return null
             val parsed = parseTranslatedLines(content, lines.size) ?: return null
-            cache[key] = parsed
+            if (lines.indices.any { lines[it].isNotBlank() && parsed[it].isBlank() }) return null
+            synchronized(cache) { cache[key] = parsed }
             return parsed
         }
     }
@@ -124,20 +133,19 @@ object AiSubtitleTranslator {
         if (start >= 0 && end > start) {
             runCatching {
                 val arr = JSONArray(text.substring(start, end + 1))
-                if (arr.length() == expected) {
-                    return (0 until arr.length()).map { arr.optString(it) }
+                if (arr.length() == expected && (0 until expected).all { arr.opt(it) is String }) {
+                    return (0 until expected).map { arr.getString(it) }
                 }
             }
         }
-        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (lines.size == expected) return lines
-        Log.d("AiSubtitleTranslator: unexpected content=$content")
+        Log.d("AiSubtitleTranslator: unexpected response format")
         return null
     }
 
     /** 设置页测试：返回翻译后的第一条示例。 */
     fun selfTest(): Result<String> = runCatching {
-        val translated = translateLines(listOf("Hello world", "This is a subtitle test."))
+        require(baseUrl().isNotBlank() && model().isNotBlank()) { "请填写 AI 接口地址和模型名称" }
+        val translated = translateLines(listOf("Hello world", "This is a subtitle test."), sample = true)
             ?: error("接口无有效响应")
         translated.firstOrNull()?.takeIf { it.isNotBlank() } ?: error("返回为空")
     }

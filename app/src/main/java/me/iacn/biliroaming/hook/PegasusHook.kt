@@ -35,7 +35,6 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private fun shouldSkipDuplicateConvert(result: Any): Boolean {
         if (lastConvertedResult.get()?.get() === result) {
-            lastConvertedResult.remove()
             return true
         }
         lastConvertedResult.set(WeakReference(result))
@@ -51,13 +50,13 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         migrateHomeFilterPrefsIfNeeded()
         sPrefs.getStringSet("home_filter_keywords_title", null).orEmpty()
     }
-    private val kwdFilterTitleRegexes by lazy { kwdFilterTitleList.map { it.toRegex() } }
+    private val kwdFilterTitleRegexes by lazy { kwdFilterTitleList.mapNotNull { pattern -> runCatching { pattern.toRegex() }.getOrNull() } }
     private val kwdFilterTitleRegexMode = sPrefs.getBoolean("home_filter_title_regex_mode", false)
     private val kwdFilterReasonList by lazy {
         migrateHomeFilterPrefsIfNeeded()
         sPrefs.getStringSet("home_filter_keywords_reason", null).orEmpty()
     }
-    private val kwdFilterReasonRegexes by lazy { kwdFilterReasonList.map { it.toRegex() } }
+    private val kwdFilterReasonRegexes by lazy { kwdFilterReasonList.mapNotNull { pattern -> runCatching { pattern.toRegex() }.getOrNull() } }
     private val kwdFilterReasonRegexMode = sPrefs.getBoolean("home_filter_reason_regex_mode", false)
     private val kwdFilterUidList by lazy {
         migrateHomeFilterPrefsIfNeeded()
@@ -68,7 +67,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         migrateHomeFilterPrefsIfNeeded()
         sPrefs.getStringSet("home_filter_keywords_up", null).orEmpty()
     }
-    private val kwdFilterUpnameRegexes by lazy { kwdFilterUpnameList.map { it.toRegex() } }
+    private val kwdFilterUpnameRegexes by lazy { kwdFilterUpnameList.mapNotNull { pattern -> runCatching { pattern.toRegex() }.getOrNull() } }
     private val kwdFilterUpnameRegexMode = sPrefs.getBoolean("home_filter_up_regex_mode", false)
     private val kwdFilterRnameList by lazy {
         migrateHomeFilterPrefsIfNeeded()
@@ -91,6 +90,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val hideSuggestFollow = sPrefs.getBoolean("hide_suggest_follow_popular", false)
     // 同上：HomeFilterDialog 读取的默认值是 false，这里保持一致，
     // 否则默认就会隐藏热门页话题卡片，且用户无法在界面关闭。
+    private val hidePopularLive = sPrefs.getBoolean("block_popular_live", false)
     private val hideTopicList = sPrefs.getBoolean("hide_topic_list_popular", false)
 
     private val filterMap = mapOf(
@@ -564,13 +564,14 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun durationVideoPopular(obj: Any): Boolean {
-        fun getTimeInSeconds(time: String): Long {
-            val parts = time.split(":").map { it.toInt() }
+        fun getTimeInSeconds(time: String): Long? {
+            val parts = time.trim().split(":").map { it.toIntOrNull() ?: return null }
+            if (parts.any { it < 0 }) return null
 
             val seconds: Long = when (parts.size) {
                 2 -> parts[0] * 60L + parts[1]
                 3 -> parts[0] * 3600L + parts[1] * 60L + parts[2]
-                else -> Long.MAX_VALUE
+                else -> return null
             }
 
             return seconds
@@ -579,7 +580,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (hideLongDurationLimit == 0 && hideShortDurationLimit == 0)
             return false
         val text = obj.callMethodAs<String>("getCoverRightText1")
-        val duration = getTimeInSeconds(text)
+        val duration = getTimeInSeconds(text) ?: return false
 
         if (hideLongDurationLimit != 0 && duration > hideLongDurationLimit)
             return true
@@ -647,7 +648,12 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             popularDataVersion = base?.callMethodAs<String>("getParam") ?: popularDataVersion
         }
 
-        return isLowCountVideoPopular(obj) || durationVideoPopular(obj) || isContainsBlockKwdPopular(obj, base)
+        if (hidePopularLive && base != null &&
+            (base.callMethodOrNull("getGoto") == "live" ||
+                base.callMethodOrNull("getCardGoto") == "live" ||
+                base.callMethodOrNullAs<String>("getUri")?.startsWith("bilibili://live/") == true)
+        ) return true
+        return hidden && (isLowCountVideoPopular(obj) || durationVideoPopular(obj) || isContainsBlockKwdPopular(obj, base))
     }
 
     override fun startHook() {
@@ -660,7 +666,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 disableAutoRefresh()
                 customSmallCoverWhRatio(json)
             }
-            if (!hidden && !removeHomeAds) return
+            if (!hidden && !removeHomeAds && !aiVideoFilterEnabled) return
             val items = json.getObjectOrNull("items") as? ArrayList<Any> ?: return
             val before = items.size
             // P0：原先为了「首次 feed 打印每张卡片类型」先完整遍历一次 items（每项 new 一个
@@ -686,21 +692,22 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
                 shouldRemove
             }
-            if (aiVideoFilterEnabled && items.isNotEmpty()) {
+            // 双列首页一次通常只有 10 张卡。先执行本地规则，AI 仅在剩余卡片中筛选。
+            // 严格模式保留旧行为；默认至少留三行，避免空批次导致客户端停止补页。
+            val minCards = if (sPrefs.getBoolean("ai_video_filter_strict", false)) 0 else 6
+            if (aiVideoFilterEnabled && items.size > minCards) {
                 runCatching {
                     val titles = items.map {
                         it.toJsonHelper(json.javaClass).getObjectAs<String?>("title").orEmpty()
                     }
-                    if (titles.any { it.isNotEmpty() }) {
-                        val keep = me.iacn.biliroaming.network.AiVideoFilter.keepTitles(titles)
-                        if (keep != null) {
-                            val removed = items.filterIndexed { index, _ -> keep.getOrElse(index) { true }.not() }
-                            if (removed.isNotEmpty()) {
-                                items.removeAll(removed.toSet())
-                                Log.d("Pegasus: AI 过滤 ${removed.size}/${before} 个视频")
-                            }
-                        }
-                    }
+                    val candidates = titles.indices.filter { titles[it].isNotBlank() }
+                    val keep = me.iacn.biliroaming.network.AiVideoFilter.keepTitles(candidates.map { titles[it] })
+                        ?: return@runCatching
+                    val rejected = candidates.filterIndexed { i, _ -> keep.getOrNull(i) == false }
+                    val remove = rejected.takeLast((items.size - minCards).coerceAtMost(rejected.size))
+                    // 从后往前按下标删除，避免内容相同的卡片被 removeAll 一并删除。
+                    for (index in remove.asReversed()) items.removeAt(index)
+                    Log.d("Pegasus: AI 建议过滤 ${rejected.size}，实际过滤 ${remove.size}，保留 ${items.size}")
                 }.onFailure { Log.e(it) }
             }
             if (!loggedFeedItems) loggedFeedItems = true
@@ -773,125 +780,120 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        if (!hidden && !removeRelatePromote && !removeRelateOnlyAv && !removeRelateNothing && !applyToRelate) return
-        fun MutableList<Any>.filter() = removeAll {
-            isPromoteRelate(it) || isNotAvRelate(it) || (applyToRelate && (isLowCountRelate(it)
-                    || isDurationInvalidRelate(it) || isContainsBlockKwdRelate(it)))
-        }
-
-        fun MutableList<Any>.filterUnite() = removeAll {
-            val allowTypeList = mutableListOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
-            var shouldFiltered = false
-            allowTypeList.removeAll { digit ->
-                (removeRelateOnlyAv && digit != 1) || (removeRelatePromote && digit in listOf(
-                    3, // Resource, like mall
-                    4, // GAME
-                    5, // CM
-                    6, // COURSE 课程
-                    7, // AI_RECOMMEND
-                    8, // MINI_PROGRAM 小程序
-                    10 // SPECIAL
-                ))
+        if (removeRelatePromote || removeRelateOnlyAv || removeRelateNothing || applyToRelate) {
+            fun MutableList<Any>.filter() = removeAll {
+                removeRelateNothing || isPromoteRelate(it) || isNotAvRelate(it) || (applyToRelate && (isLowCountRelate(it)
+                        || isDurationInvalidRelate(it) || isContainsBlockKwdRelate(it)))
             }
-            // av filter
-            if (applyToRelate) {
-                if (it.callMethodAs("hasAv")) {
-                    it.callMethodAs<Any>("getAv").let { av ->
-                        val duration = av.callMethodAs<Long>("getDuration")
-                        if (durationVideoUnite(duration)) {
-                            shouldFiltered = true
-                            return@let
-                        }
-                        if (av.callMethodAs("hasStat")) {
-                            av.callMethodAs<Any>("getStat").let { stat ->
-                                if (stat.callMethodAs("hasVt")) {
-                                    stat.callMethodAs<Any>("getVt").let { vt ->
-                                        if (isLowCountVideoUnite(vt.callMethodAs<Long>("getValue"))) {
-                                            shouldFiltered = true
-                                            return@let
+
+            val promotedTypes = setOf(3, 4, 5, 6, 7, 8, 10)
+            fun MutableList<Any>.filterUnite() = removeAll {
+                if (removeRelateNothing) return@removeAll true
+                // 新版本增加了番剧、历史记录等卡片，未选过滤时保留未知类型。
+                if (removeRelateOnlyAv || removeRelatePromote) {
+                    val type = it.callMethodOrNullAs<Int>("getRelateCardTypeValue")
+                    if (removeRelateOnlyAv && type != null && type != 1) return@removeAll true
+                    if (removeRelatePromote && type in promotedTypes) return@removeAll true
+                }
+                var shouldFiltered = false
+                // av filter
+                if (applyToRelate) {
+                    if (it.callMethodAs("hasAv")) {
+                        it.callMethodAs<Any>("getAv").let { av ->
+                            val duration = av.callMethodAs<Long>("getDuration")
+                            if (durationVideoUnite(duration)) {
+                                shouldFiltered = true
+                                return@let
+                            }
+                            if (av.callMethodAs("hasStat")) {
+                                av.callMethodAs<Any>("getStat").let { stat ->
+                                    if (stat.callMethodAs("hasVt")) {
+                                        stat.callMethodAs<Any>("getVt").let { vt ->
+                                            if (isLowCountVideoUnite(vt.callMethodAs<Long>("getValue"))) {
+                                                shouldFiltered = true
+                                                return@let
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // rcmd_reason 推荐理由
+                            if (av.callMethodAs("hasRcmdReason")) {
+                                av.callMethodAs<Any>("getRcmdReason").let { rcmd ->
+                                    if (kwdFilterReasonList.isNotEmpty()) {
+                                        val reason = rcmd.callMethodAs<String>("getText")
+                                        if (kwdFilterReasonRegexMode && reason.isNotEmpty()) {
+                                            if (kwdFilterReasonRegexes.any { reason.contains(it) })
+                                                shouldFiltered = true
+                                        } else if (reason.isNotEmpty()) {
+                                            if (kwdFilterReasonList.any { reason.contains(it) })
+                                                shouldFiltered = true
                                         }
                                     }
                                 }
                             }
                         }
-                        // rcmd_reason 推荐理由
-                        if (av.callMethodAs("hasRcmdReason")) {
-                            av.callMethodAs<Any>("getRcmdReason").let { rcmd ->
-                                if (kwdFilterReasonList.isNotEmpty()) {
-                                    val reason = rcmd.callMethodAs<String>("getText")
-                                    if (kwdFilterReasonRegexMode && reason.isNotEmpty()) {
-                                        if (kwdFilterReasonRegexes.any { reason.contains(it) })
-                                            shouldFiltered = true
-                                            return@let
-                                    } else if (reason.isNotEmpty()) {
-                                        if (kwdFilterReasonList.any { reason.contains(it) })
-                                            shouldFiltered = true
-                                            return@let
+                        if (isContainsBlockKwdUnite(it)) {
+                            shouldFiltered = true
+                        }
+                    }
+                }
+                shouldFiltered
+            }
+
+            instance.viewMossClass?.hookAfterMethod(
+                if (instance.useNewMossFunc) "executeView" else "view",
+                instance.viewReqClass
+            ) { param ->
+                param.result ?: return@hookAfterMethod
+                if (removeRelatePromote && removeRelateOnlyAv && removeRelateNothing) {
+                    param.result.callMethod("clearRelates")
+                    param.result.callMethod("clearPagination")
+                    return@hookAfterMethod
+                }
+                param.result.callMethod("ensureRelatesIsMutable")
+                param.result.callMethodAs<MutableList<Any>>("getRelatesList").filter()
+            }
+            instance.viewMossClass?.hookAfterMethod(
+                if (instance.useNewMossFunc) "executeRelatesFeed" else "relatesFeed",
+                "com.bapis.bilibili.app.view.v1.RelatesFeedReq"
+            ) { param ->
+                param.result ?: return@hookAfterMethod
+                param.result.callMethod("ensureListIsMutable")
+                param.result.callMethodAs<MutableList<Any>>("getListList").filter()
+            }
+
+            instance.viewUniteMossClass?.run {
+                hookAfterMethod(
+                    if (instance.useNewMossFunc) "executeView" else "view",
+                    instance.viewUniteReqClass
+                ) { param ->
+                    param.result ?: return@hookAfterMethod
+                    param.result.callMethod("getTab")?.run {
+                        callMethod("ensureTabModuleIsMutable")
+                        callMethodAs<MutableList<Any>>("getTabModuleList").map { originalTabModules ->
+                            if (!originalTabModules.callMethodAs<Boolean>("hasIntroduction")) return@map
+                            originalTabModules.callMethodAs<Any>("getIntroduction").run {
+                                callMethod("ensureModulesIsMutable")
+                                callMethodAs<MutableList<Any>>("getModulesList").map { module ->
+                                    if (!module.callMethodAs<Boolean>("hasRelates")) return@map
+                                    module.callMethodAs<Any>("getRelates").run {
+                                        callMethod("ensureCardsIsMutable")
+                                        callMethodAs<MutableList<Any>>("getCardsList").filterUnite()
                                     }
                                 }
                             }
                         }
                     }
-                    if (isContainsBlockKwdUnite(it)) {
-                        shouldFiltered = true
-                    }
                 }
-            }
-            removeRelateNothing || it.callMethodAs("getRelateCardTypeValue") !in allowTypeList || shouldFiltered
-        }
-
-        instance.viewMossClass?.hookAfterMethod(
-            if (instance.useNewMossFunc) "executeView" else "view",
-            instance.viewReqClass
-        ) { param ->
-            param.result ?: return@hookAfterMethod
-            if (removeRelatePromote && removeRelateOnlyAv && removeRelateNothing) {
-                param.result.callMethod("clearRelates")
-                param.result.callMethod("clearPagination")
-                return@hookAfterMethod
-            }
-            param.result.callMethod("ensureRelatesIsMutable")
-            param.result.callMethodAs<MutableList<Any>>("getRelatesList").filter()
-        }
-        instance.viewMossClass?.hookAfterMethod(
-            if (instance.useNewMossFunc) "executeRelatesFeed" else "relatesFeed",
-            "com.bapis.bilibili.app.view.v1.RelatesFeedReq"
-        ) { param ->
-            param.result ?: return@hookAfterMethod
-            param.result.callMethod("ensureListIsMutable")
-            param.result.callMethodAs<MutableList<Any>>("getListList").filter()
-        }
-
-        instance.viewUniteMossClass?.run {
-            hookAfterMethod(
-                if (instance.useNewMossFunc) "executeView" else "view",
-                instance.viewUniteReqClass
-            ) { param ->
-                param.result ?: return@hookAfterMethod
-                param.result.callMethod("getTab")?.run {
-                    callMethod("ensureTabModuleIsMutable")
-                    callMethodAs<MutableList<Any>>("getTabModuleList").map { originalTabModules ->
-                        if (!originalTabModules.callMethodAs<Boolean>("hasIntroduction")) return@map
-                        originalTabModules.callMethodAs<Any>("getIntroduction").run {
-                            callMethod("ensureModulesIsMutable")
-                            callMethodAs<MutableList<Any>>("getModulesList").map { module ->
-                                if (!module.callMethodAs<Boolean>("hasRelates")) return@map
-                                module.callMethodAs<Any>("getRelates").run {
-                                    callMethod("ensureCardsIsMutable")
-                                    callMethodAs<MutableList<Any>>("getCardsList").filterUnite()
-                                }
-                            }
-                        }
+                hookAfterMethod(
+                    if (instance.useNewMossFunc) "executeRelatesFeed" else "relatesFeed",
+                    "com.bapis.bilibili.app.viewunite.v1.RelatesFeedReq"
+                ) { param ->
+                    param.result?.run {
+                        callMethod("ensureRelatesIsMutable")
+                        callMethodAs<MutableList<Any>>("getRelatesList").filterUnite()
                     }
-                }
-            }
-            hookAfterMethod(
-                if (instance.useNewMossFunc) "executeRelatesFeed" else "relatesFeed",
-                "com.bapis.bilibili.app.viewunite.v1.RelatesFeedReq"
-            ) { param ->
-                param.result?.run {
-                    callMethod("ensureRelatesIsMutable")
-                    callMethodAs<MutableList<Any>>("getRelatesList").filterUnite()
                 }
             }
         }
@@ -937,14 +939,14 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             return true
         }
 
-        instance.cardClickProcessorClass?.declaredMethods
+        if (hidden) instance.cardClickProcessorClass?.declaredMethods
             ?.find { it.name == instance.onFeedClicked() }?.hookBeforeMethod { param ->
                 if (hookDislikeReason(param.args[2])) {
                     param.result = null
                 }
             }
 
-        "com.bilibili.pegasus.ext.threepoint.ThreePointKt".findClassOrNull(mClassLoader)
+        if (hidden) "com.bilibili.pegasus.ext.threepoint.ThreePointKt".findClassOrNull(mClassLoader)
             ?.declaredMethods?.find { it.parameterTypes.size == 8 }
             ?.hookBeforeMethod {
                 if (hookDislikeReason(it.args[3])) {
@@ -952,6 +954,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
             }
 
+        if (!hidden && !hideTopEntrance && !hideSuggestFollow && !hideTopicList && !hidePopularLive) return
         fun MutableList<Any>.filterPopular() = removeIf {
             when (it.callMethod("getItemCase")?.toString()) {
                 "SMALL_COVER_V5" -> {
@@ -990,6 +993,7 @@ class PegasusHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 return@hookBeforeMethod
             }
 
+            if (popularDataCount == 0L || popularDataVersion.isEmpty()) return@hookBeforeMethod
             param.args[0].setObjectField("lastParam_", popularDataVersion)
             param.args[0].setLongField("idx_", popularDataCount)
         }

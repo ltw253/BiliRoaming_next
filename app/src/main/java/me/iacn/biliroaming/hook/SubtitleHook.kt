@@ -117,7 +117,9 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val generateSubtitle by lazy { sPrefs.getBoolean("auto_generate_subtitle", false) }
     private val addCloseSubtitle by lazy { mainFunc && getVersionCode(packageName) >= 6750300 }
     private val customSubtitle by lazy { sPrefs.getBoolean("custom_subtitle", false) }
-    private val aiTranslation by lazy { AiSubtitleTranslator.enabled() }
+    private val autoSelectChinese by lazy { sPrefs.getBoolean("auto_select_ai_subtitle", false) }
+    private val aiTranslation get() = AiSubtitleTranslator.enabled() &&
+            AiSubtitleTranslator.baseUrl().isNotBlank() && AiSubtitleTranslator.model().isNotBlank()
     private val removeBg by lazy { sPrefs.getBoolean("subtitle_remove_bg", true) }
     private val boldText by lazy { sPrefs.getBoolean("subtitle_bold", true) }
     private val fontSizePortrait by lazy { sPrefs.getInt("subtitle_font_size_portrait", 0).sp }
@@ -148,14 +150,14 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             } else {
                 hookSubtitleStyleNew()
             }
-        if (mainFunc || generateSubtitle || aiTranslation)
+        if (mainFunc || generateSubtitle || aiTranslation || autoSelectChinese)
             hookSubtitleList()
 
         hookDmViewAsync()
     }
 
     private fun hookDmViewAsync() {
-        if (!(mainFunc || generateSubtitle || (hidden && removeCmdDms))) return
+        if (!(mainFunc || generateSubtitle || aiTranslation || autoSelectChinese || (hidden && removeCmdDms))) return
         instance.dmMossClass?.hookBeforeMethod(
             "dmView",
             instance.dmViewReqClass,
@@ -166,8 +168,9 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 if (hidden && removeCmdDms) {
                     dmViewReply?.removeCmdDms()
                 }
-                if (mainFunc || generateSubtitle) {
-                    dmViewReply.hookSubtitleList(dmViewReq)
+                if (dmViewReply != null && (mainFunc || generateSubtitle || aiTranslation || autoSelectChinese)) {
+                    runCatching { dmViewReply.hookSubtitleList(dmViewReq) }
+                        .onFailure { Log.d("字幕列表处理失败：${it.javaClass.simpleName}") }.getOrNull()
                 } else null
             }
         }
@@ -319,7 +322,10 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             if (instance.useNewMossFunc) "executeDmView" else "dmView",
             instance.dmViewReqClass,
         ) { param ->
-            param.result.hookSubtitleList(param.args[0])?.let { param.result = it }
+            val reply = param.result ?: return@hookAfterMethod
+            runCatching { reply.hookSubtitleList(param.args[0]) }
+                .onFailure { Log.d("字幕列表处理失败：${it.javaClass.simpleName}") }
+                .getOrNull()?.let { param.result = it }
         }
 
         if (!generateSubtitle && !aiTranslation) return
@@ -328,41 +334,36 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         ) { param ->
             val url = param.thisObject.getObjectField(instance.biliCallRequestField())
                 ?.getObjectField(instance.urlField())?.toString()
-            val isAi = aiTranslation && url?.contains("ai_translate=1") == true
-            val isConvert = url?.contains("zh_converter=t2cn") == true
+            if (url == null || ("ai_translate=" !in url && "zh_converter=" !in url)) return@hookBeforeMethod
+            val uri = Uri.parse(url)
+            if (!uri.isHierarchical) return@hookBeforeMethod
+            val isAi = aiTranslation && uri.getQueryParameter("ai_translate") == "1"
+            val isConvert = generateSubtitle && uri.getQueryParameter("zh_converter") == "t2cn"
             if (!isAi && !isConvert) return@hookBeforeMethod
-            val parser = param.args[0]
+            val parser = param.args[0] ?: return@hookBeforeMethod
+            val responseType = instance.responseBodyClass ?: return@hookBeforeMethod
             param.args[0] = Proxy.newProxyInstance(
                 parser.javaClass.classLoader,
                 arrayOf(instance.parserClass)
             ) { _, m, args ->
-                if (isAi) {
-                    val translated = runCatching {
-                        val responseText = args[0].callMethodAs<String>(instance.string())
-                        AiSubtitleTranslator.translateSubtitleJson(responseText)
-                    }.onFailure { Log.e(it) }.getOrNull()
-                    return@newProxyInstance if (translated == null) {
-                        m(parser, *args)
-                    } else {
-                        val body = makeSubtitleResponseBody(translated)
-                        if (body == null) m(parser, *args) else m(parser, body)
-                    }
-                }
-                val dictReady = if (!SubtitleHelper.dictExist) {
-                    SubtitleHelper.downloadDict()
-                } else true
-                val converted = if (dictReady) {
-                    runCatching {
-                        val responseText = args[0].callMethodAs<String>(instance.string())
-                        SubtitleHelper.convert(responseText)
-                    }.onFailure {
-                        Log.e(it)
-                    }.getOrNull()
-                        ?: SubtitleHelper.errorResponse(XposedInit.moduleRes.getString(R.string.subtitle_convert_failed))
-                } else SubtitleHelper.errorResponse(XposedInit.moduleRes.getString(R.string.subtitle_dict_download_failed))
-
-                val body = makeSubtitleResponseBody(converted)
-                if (body == null) m(parser, *args) else m(parser, body)
+                if (args == null) return@newProxyInstance m(parser)
+                if (args.size != 1 || !responseType.isInstance(args[0]) || m.declaringClass == Any::class.java)
+                    return@newProxyInstance m(parser, *args)
+                // string() 会消耗原响应。先确认该版本能重建响应，再读取正文。
+                val probe = runCatching { makeSubtitleResponseBody("") }.getOrNull()
+                    ?: return@newProxyInstance m(parser, *args)
+                probe.callMethodOrNull("close")
+                val original = args[0].callMethodAs<String>(instance.string())
+                val converted = runCatching {
+                    if (isAi) {
+                        AiSubtitleTranslator.translateSubtitleJson(original)
+                    } else if (SubtitleHelper.dictExist || SubtitleHelper.downloadDict()) {
+                        SubtitleHelper.convert(original)
+                    } else null
+                }.onFailure { Log.d("字幕处理失败：${it.javaClass.simpleName}") }.getOrNull()
+                val body = converted?.let { runCatching { makeSubtitleResponseBody(it) }.getOrNull() }
+                    ?: checkNotNull(makeSubtitleResponseBody(original))
+                m(parser, body)
             }
         }
     }
@@ -405,7 +406,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         val fromPGC = originalReq.callMethodAs<String>("getSpmid").contains("pgc")
-        val dmViewReply = if (generateSubtitle || aiTranslation || (addCloseSubtitle && fromPGC)) {
+        val dmViewReply = if (generateSubtitle || aiTranslation || autoSelectChinese || (addCloseSubtitle && fromPGC)) {
             parseDmViewReply(originalReply)
         } else null
         if (generateSubtitle) {
@@ -447,7 +448,7 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             } ?: available.firstOrNull { it.subtitleUrl.isNotEmpty() && it.lan != "ai" }
             // 调试用：无字幕视频时可通过隐藏配置注入测试字幕地址
             val debugUrl = sPrefs.getString("ai_test_subtitle_url", null)
-            if (source != null || !debugUrl.isNullOrEmpty()) {
+            if (available.none { it.lan == "ai" } && (source != null || !debugUrl.isNullOrEmpty())) {
                 val aiUrl = Uri.parse(source?.subtitleUrl ?: debugUrl).buildUpon()
                     .appendQueryParameter("ai_translate", "1")
                     .build().toString()
@@ -463,14 +464,31 @@ class SubtitleHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        if (extraSubtitles.isNotEmpty()) {
+        // 只选择 B 站已有的 AI 中文轨。保留人工中文和用户已经选择的语言。
+        val preferred = dmViewReply?.subtitle?.takeIf { autoSelectChinese && it.lan.isBlank() }
+            ?.let { track ->
+                val items = track.subtitlesList + extraSubtitles
+                if (items.any { it.lan.startsWith("zh", true) && it.subtitleUrl.isNotBlank() })
+                    null
+                else items.firstOrNull {
+                    (it.lan.equals("ai-zh", true) || it.lan.startsWith("ai-zh-", true)) &&
+                        it.subtitleUrl.isNotBlank()
+                }
+            }
+        if (extraSubtitles.isNotEmpty() || preferred != null) {
             val newRes = (dmViewReply ?: parseDmViewReply(originalReply)
             ?: dmViewReply {}).copy {
                 subtitle = subtitle.copy {
                     subtitles += extraSubtitles
+                    if (preferred != null) {
+                        lan = preferred.lan
+                        lanDoc = preferred.lanDoc
+                    }
                 }
-                d = tryThailand
-                inputPlaceHolder = "泰区不支持"
+                if (tryThailand) {
+                    d = true
+                    inputPlaceHolder = "泰区不支持"
+                }
             }
             return originalReply?.javaClass?.callStaticMethod("parseFrom", newRes.toByteArray())
         }

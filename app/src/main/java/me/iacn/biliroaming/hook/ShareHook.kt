@@ -108,7 +108,7 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             try {
                 result = doResolve(url)
             } catch (e: Throwable) {
-                Log.d("ShareHook: 解析短链失败 ${e.message}")
+                Log.d("ShareHook: 解析短链失败 ${e.javaClass.simpleName}")
             } finally {
                 latch.countDown()
             }
@@ -151,7 +151,7 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
     } catch (e: Throwable) {
-        Log.d("ShareHook: 解析短链异常 ${e.message}")
+        Log.d("ShareHook: 解析短链异常 ${e.javaClass.simpleName}")
         null
     }
 
@@ -204,7 +204,7 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             // 没解析成功（还是短链）就保持原样，避免破坏文案
             if (resolved.isShortLink()) return@forEach
             result = result.replace(matched, transformUrl(resolved, miniProgramEnabled) + suffix)
-            Log.d("ShareHook: 短链 $shortLink -> $resolved")
+            Log.d("ShareHook: 已解析短链")
         }
         return result
     }
@@ -232,7 +232,7 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val purified = transformUrl(resolved, miniProgramEnabled)
             if (purified != value) {
                 bundle.putString(key, purified)
-                Log.d("ShareHook: 已净化 $key -> $purified")
+                Log.d("ShareHook: 已净化 $key")
             }
         }
     }
@@ -250,7 +250,7 @@ class ShareHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 if (purified == link) return@hookAfterMethod
                 param.result = purified
                 param.thisObject.setObjectField("link", purified)
-                Log.d("ShareHook: 已净化分享链接 -> $purified")
+                Log.d("ShareHook: 已净化分享链接")
             }
 
             hookAfterMethod("getContent") { param ->

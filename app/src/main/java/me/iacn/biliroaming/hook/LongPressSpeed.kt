@@ -1,22 +1,37 @@
 package me.iacn.biliroaming.hook
 
-import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.from
+import me.iacn.biliroaming.utils.getVersionCode
+import me.iacn.biliroaming.utils.packageName
 import me.iacn.biliroaming.utils.hookAfterAllConstructors
 import me.iacn.biliroaming.utils.hookAfterMethod
 import me.iacn.biliroaming.utils.Log
 import me.iacn.biliroaming.utils.sPrefs
 
-
 class LongPressSpeed(cl: ClassLoader) : BaseHook(cl) {
     override fun startHook() {
-        if (sPrefs.getInt("long_press_speed", 300) == 300) return
+        val percent = sPrefs.getInt("long_press_speed", 300)
+        if (percent == 300 || percent !in 10..1000) return
+        val speed = percent / 100f
+
+        // 9230300 的普通视频、theseus2 与竖屏入口也用这里的值生成提示。
+        if (packageName == "tv.danmaku.bili" &&
+            getVersionCode(packageName) == 9230300) {
+            for ((name, method, types) in listOf(
+                Triple("bde2", "b", listOf("com.bilibili.lib.media.resource.MediaResource")),
+                Triple("lwj0", "h", listOf("a8t2", "java.lang.Float"))
+            )) {
+                runCatching {
+                    (name from mClassLoader)?.declaredMethods?.firstOrNull { m ->
+                        m.name == method && m.returnType == Float::class.javaPrimitiveType &&
+                            m.parameterTypes.map { it.name } == types
+                    }?.hookAfterMethod { param -> if (!param.hasThrowable()) param.result = speed }
+                }.onFailure { Log.e(it) }
+            }
+        }
 
         fun hookSpeedLambda(clazz: Class<*>) {
             clazz.hookAfterAllConstructors {
-                val speed = sPrefs.getInt("long_press_speed", 300) / 100f
-                Log.d("LongPressSpeed: ctor ${clazz.name} -> $speed")
-                if (speed == 3f) return@hookAfterAllConstructors
                 val target = it.thisObject
                 val field = target.javaClass.declaredFields.firstOrNull { f ->
                     f.type == Float::class.javaPrimitiveType &&
@@ -51,7 +66,7 @@ class LongPressSpeed(cl: ClassLoader) : BaseHook(cl) {
                         m.returnType == Float::class.javaPrimitiveType
             }.forEach { m ->
                 m.hookAfterMethod { param ->
-                    param.result = sPrefs.getInt("long_press_speed", 300) / 100f
+                    param.result = speed
                 }
             }
         }

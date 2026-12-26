@@ -2,36 +2,21 @@ package me.iacn.biliroaming.hook
 
 import android.net.Uri
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
-import me.iacn.biliroaming.BuildConfig
 import me.iacn.biliroaming.utils.*
 import org.json.JSONArray
 import org.json.JSONObject
 
 class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
-    companion object {
-        private const val TAG = "LiveQualityHook"
-    }
-
-    @Volatile
-    private var newQn: String = ""
-
-    private fun debug(msg: () -> String) {
-        if (BuildConfig.DEBUG) {
-            Log.d("[$TAG] - ${msg()}")
-        }
-    }
-
     override fun startHook() {
-        fun liveQn(): Int = qualityPrefValue("live_quality")
         val forceMaxQn = sPrefs.getBoolean("default_max_qn", false)
-        val liveQuality = if (forceMaxQn) 10000 else liveQn()
-        if (liveQuality <= 0) {
-            return
-        }
+        fun targetQuality() = if (forceMaxQn) 10000 else qualityPrefValue("live_quality")
+        if (!forceMaxQn && listOf("live_quality_wifi", "live_quality_cell", "live_quality").none {
+                (sPrefs.getString(it, null)?.toIntOrNull() ?: 0) > 0
+            }) return
 
         val canSwitchLiveRoom = !sPrefs.getBoolean("forbid_switch_live_room", false)
-        Log.d("startHook: LiveQuality qn=$liveQuality canSwitch=$canSwitchLiveRoom")
+        Log.d("startHook: LiveQuality qn=${targetQuality()} canSwitch=$canSwitchLiveRoom")
         Log.d(
             "LiveQuality: 锚点 sourceService=${instance.liveRTCSourceServiceImplClass?.name} " +
                     "selectUtil=${instance.livePlayUrlSelectUtilClass?.name}"
@@ -45,29 +30,21 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 return@hookBeforeAllMethods
             }
 
-            debug { "oldHttpUrl: $url" }
-
-            val uri = Uri.parse(httpUrl.toString())
+            val liveQuality = targetQuality()
+            if (liveQuality <= 0) return@hookBeforeAllMethods
+            val uri = Uri.parse(url)
             val qn = uri.getQueryParameter("qn")
+            // 不改手选档位。缺失 qn 时也要追加，不重新编码其它参数。
             if (qn.isNullOrEmpty() || qn == "0") {
-                val builder = uri.buildUpon().clearQuery()
-                for (name in uri.queryParameterNames) {
-                    if (name == "qn") {
-                        builder.appendQueryParameter(name, newQn.ifEmpty { liveQuality.toString() })
-                    } else {
-                        builder.appendQueryParameter(name, uri.getQueryParameter(name))
-                    }
+                val parts = uri.encodedQuery.orEmpty().split('&').filter {
+                    it.isNotEmpty() && Uri.decode(it.substringBefore('=')) != "qn"
                 }
-                val newHttpUrl = instance.httpUrlClass?.callStaticMethod(
-                    instance.httpUrlParseMethod(),
-                    builder.build().toString()
-                )
-                debug { "newHttpUrl: $newHttpUrl" }
-                request.setObjectField(instance.urlField(), newHttpUrl)
-                Log.d(
-                    "LiveQuality: 已注入 qn=" +
-                            newQn.ifEmpty { liveQuality.toString() }
-                )
+                val updated = uri.buildUpon().encodedQuery((parts + "qn=$liveQuality").joinToString("&")).build()
+                val parsed = instance.httpUrlClass?.callStaticMethod(
+                    instance.httpUrlParseMethod(), updated.toString()
+                ) ?: return@hookBeforeAllMethods
+                request.setObjectField(instance.urlField(), parsed)
+                Log.d("LiveQuality: 已注入 qn=$liveQuality")
             }
         }
 
@@ -83,6 +60,8 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     instance.generalResponseClass?.isInstance(body) != true -> Unit
                     // 处理上下滑动切换直播间
                     url.startsWith("https://api.live.bilibili.com/xlive/app-interface/v2/room/recList?") && canSwitchLiveRoom -> {
+                        val liveQuality = targetQuality()
+                        if (liveQuality <= 0) return@runCatching
                         val data = body.getObjectField("data") ?: return@runCatching
                         val info = JSONObject(
                             instance.fastJsonClass?.callStaticMethod("toJSONString", data).toString()
@@ -105,7 +84,6 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         val info = JSONObject(
                             instance.fastJsonClass?.callStaticMethod("toJSONString", data).toString()
                         )
-                        if (BuildConfig.DEBUG) printCodec(info)
                         logServerQuality(info)
                     }
                 }
@@ -122,15 +100,14 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 ?.getStaticObjectField("USER_SELECT")
         }
         Log.d("LiveQuality: USER_SELECT 模式=${userSelectMode?.toString() ?: "null"}")
+        val initialized = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
         instance.liveRTCSourceServiceImplClass?.hookBeforeAllMethods(instance.switchAutoMethod()) { param ->
             val mode = param.args[0] as? Enum<*> ?: return@hookBeforeAllMethods
-            if (mode.ordinal == 2) { // AUTO
+            val service = param.thisObject ?: return@hookBeforeAllMethods
+            if (mode.name == "AUTO" && targetQuality() > 0 && synchronized(initialized) { initialized.add(service) }) {
                 if (userSelectMode != null) {
                     param.args[0] = userSelectMode
                     Log.d("LiveQuality: 直播模式 AUTO -> USER_SELECT")
-                } else {
-                    param.result = null
-                    Log.d("LiveQuality: 已取消直播 AUTO 清晰度")
                 }
             }
         }
@@ -163,6 +140,7 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         Log.d("LiveQuality: 选流调用但首参不是 List")
                         return@runCatching
                     }
+                    val expectation = (param.args.getOrNull(2) as? Enum<*>)?.name
                     if (streamSelectLogs < 6) {
                         streamSelectLogs++
                         val qns = streams.take(8).mapNotNull { stream ->
@@ -171,7 +149,7 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             }
                         }
                         Log.d(
-                            "LiveQuality: 选流调用 size=${streams.size} qns=$qns " +
+                            "LiveQuality: 选流调用 expect=$expectation size=${streams.size} qns=$qns " +
                                     "当前结果qn=" +
                                     runCatchingOrNull {
                                         (param.result?.callMethodAs<Any?>("getQn") as? Number)
@@ -179,7 +157,12 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                     }
                         )
                     }
-                    val target = findStreamOfQuality(streams, liveQn()) ?: run {
+                    val liveQuality = targetQuality()
+                    if (liveQuality <= 0 || param.hasThrowable()) return@runCatching
+                    // 9.23 进房为 TOP_ORDER。手动选档后 KEEP 可能返回 null，表示维持当前流。
+                    // 不接管后续手动切换和播放器的升降档决策。
+                    if (expectation != null && expectation != "TOP_ORDER") return@runCatching
+                    val target = findStreamOfQuality(streams, liveQuality) ?: run {
                         Log.d("LiveQuality: 未在流列表中找到目标 qn=$liveQuality")
                         return@runCatching
                     }
@@ -200,136 +183,29 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             Uri::class.java
         ) { param ->
             val originalUri = param.args[0] as Uri
-            if (!originalUri.isLive()) {
+            val liveQuality = targetQuality()
+            if (liveQuality <= 0 || !originalUri.isLive()) {
                 return@hookBeforeMethod
             }
 
-            debug { "originalLiveUrl: $originalUri" }
-
-            if (originalUri.getQueryParameter("no_playurl") == "1") {
-                newQn = liveQuality.toString()
-            } else {
-                newQn = findQuality(
-                    JSONArray(originalUri.getQueryParameter("accept_quality")),
-                    liveQn()
-                ).toString()
-
+            if (originalUri.getQueryParameter("no_playurl") != "1") {
                 param.args[0] = originalUri.modified(
-                    removeIf = { name ->
-                        name.startsWith("playurl")
-                    },
+                    removeIf = { it.startsWith("playurl") || it == "no_playurl" },
                     append = mapOf("no_playurl" to "1")
-                ).also {
-                    debug { "newLiveUrl: $it" }
-                }
+                )
             }
-
-            debug { "newQn: $newQn" }
-            Log.d("LiveQuality: 直播播放地址选择 qn=$newQn")
+            Log.d("LiveQuality: 请求直播播放地址 qn=$liveQuality")
         }
 
-        // 诊断 + 修正：tianma / Bundle 两条解析路径最终交给播放器的数据
-        //（LiveUrlSelectorData，含 getCurrentQn()/getMasterUrl()/getMediaInfoStr()）。
-        runCatchingOrNull {
-            "com.bilibili.bililive.liveplayer.params.LiveFastPlayUrlSelector"
-                .findClassOrNull(mClassLoader)
-        }?.let { selectorClass ->
-            var selectorLogs = 0
-            selectorClass.declaredMethods
-                .firstOrNull {
-                    it.name == "parsePlayUrlFromTianma" && it.parameterTypes.size == 1
-                }
-                ?.hookAfterMethod { param ->
-                    runCatching {
-                        val data = param.result ?: return@runCatching
-                        val qnInt = (data.callMethodAs<Any?>("getCurrentQn") as? Number)
-                            ?.toInt() ?: -1
-                        val masterUrl = data.callMethodAs<Any?>("getMasterUrl") as? String
-                        if (selectorLogs < 8) {
-                            selectorLogs++
-                            Log.d(
-                                "LiveQuality: tianma 结果 qn=$qnInt masterHost=" +
-                                        masterUrl?.let { android.net.Uri.parse(it).host }
-                            )
-                        }
-                        if (liveQn() > 0 && qnInt != liveQn()) {
-                            val forced = forceDataQn(data, liveQn())
-                            if (forced != null) {
-                                param.result = forced
-                                Log.d("LiveQuality: tianma 结果已强制改为 qn=${liveQn()}")
-                            } else {
-                                Log.d(
-                                    "LiveQuality: tianma 清晰度不符 当前=$qnInt 期望=$liveQuality"
-                                )
-                            }
-                        }
-                    }.onFailure { Log.e("LiveQuality: 解析 tianma 结果失败 $it") }
-                }
-
-            // 播放器实际走的 Bundle 路径
-            selectorClass.declaredMethods
-                .firstOrNull {
-                    it.name == "parsePlayUrlInBundle" && it.parameterTypes.size == 1
-                }
-                ?.let { method ->
-                    var bundleLogs = 0
-                    method.hookBeforeMethod { param ->
-                        runCatching {
-                            val bundle = param.args[0] as? android.os.Bundle
-                                ?: return@hookBeforeMethod
-                            if (bundleLogs < 3) {
-                                bundleLogs++
-                                Log.d("LiveQuality: bundle keys=${bundle.keySet()}")
-                            }
-                            if (liveQn() > 0 && bundle.containsKey("qn")) {
-                                bundle.putInt("qn", liveQn())
-                                Log.d("LiveQuality: bundle qn 已改写为 ${liveQn()}")
-                            }
-                        }
-                    }
-                    method.hookAfterMethod { param ->
-                        runCatching {
-                            val data = param.result ?: return@hookAfterMethod
-                            val qnInt = (data.callMethodAs<Any?>("getCurrentQn") as? Number)
-                                ?.toInt() ?: -1
-                            val masterUrl = data.callMethodAs<Any?>("getMasterUrl") as? String
-                            if (bundleLogs < 6) {
-                                bundleLogs++
-                                Log.d(
-                                    "LiveQuality: bundle 结果 qn=$qnInt masterHost=" +
-                                            masterUrl?.let { android.net.Uri.parse(it).host }
-                                )
-                            }
-                            if (liveQn() > 0 && qnInt != liveQn()) {
-                                forceDataQn(data, liveQuality)?.let { forced ->
-                                    param.result = forced
-                                    Log.d("LiveQuality: bundle 结果已强制改为 qn=$liveQuality")
-                                }
-                            }
-                        }
-                    }
-                }
-            Log.d("LiveQuality: 直播数据诊断钩子已安装")
-        }
-    }
-
-    /** 用 Kotlin data class 的 copy() 把 currentQn 改成目标清晰度。 */
-    private fun forceDataQn(data: Any, targetQn: Int): Any? {
-        val currentQn = (data.callMethodAs<Any?>("getCurrentQn") as? Number)?.toInt()
-            ?: return null
-        if (currentQn == targetQn) return null
-        val components = (1..7).map { index -> data.callMethodAs<Any?>("component$index") }
-        var replaced = false
-        val newComponents = components.map { component ->
-            if (!replaced && (component as? Number)?.toInt() == currentQn) {
-                replaced = true
-                targetQn
-            } else {
-                component
+        // 不伪造已有流的 currentQn，仅在解析前指定期望值。
+        "com.bilibili.bililive.liveplayer.params.LiveFastPlayUrlSelector"
+            .findClassOrNull(mClassLoader)?.declaredMethods?.firstOrNull {
+                it.name == "parsePlayUrlInBundle" && it.parameterTypes.contentEquals(arrayOf(android.os.Bundle::class.java))
+            }?.hookBeforeMethod { param ->
+                val bundle = param.args[0] as? android.os.Bundle ?: return@hookBeforeMethod
+                val liveQuality = targetQuality()
+                if (liveQuality > 0 && bundle.getInt("qn", 0) == 0) bundle.putInt("qn", liveQuality)
             }
-        }.toTypedArray()
-        if (!replaced) return null
-        return runCatchingOrNull { data.callMethodAs<Any?>("copy", *newComponents) }
     }
 
     private fun Uri.isLive(): Boolean {
@@ -342,7 +218,7 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
      * 从 HLS 流列表里挑出目标清晰度的流。
      *
      * 依据 9.8.0 解包：`com.bilibili.sistersplayer.hls.model.HLSStreamInf` 提供
-     * `getQn(): Integer`；优先精确命中，其次取不超过目标的最高档，最后退回最高档。
+     * `getQn(): Integer`；优先精确命中，其次取不超过目标的最高档，最后退回最低可用档。
      */
     private fun findStreamOfQuality(streams: List<Any>, expectedQuality: Int): Any? {
         if (expectedQuality <= 0) return null
@@ -354,32 +230,26 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return candidates.firstOrNull { qnOf(it) == expectedQuality }
             ?: candidates.filter { qnOf(it) <= expectedQuality }
                 .maxByOrNull { qnOf(it) }
-            ?: candidates.maxByOrNull { qnOf(it) }
+            ?: candidates.minByOrNull { qnOf(it) }
     }
 
     private fun findQuality(acceptQuality: JSONArray, expectQuality: Int): Int {
-        val acceptQnList = acceptQuality.asSequence<Int>().sorted().toList()
+        val acceptQnList = (0 until acceptQuality.length()).map { acceptQuality.optInt(it) }.filter { it > 0 }.sorted()
         val max = acceptQnList.max()
         val min = acceptQnList.min()
         return when {
             expectQuality > max -> max
             expectQuality < min -> min
-            else -> acceptQnList.first { it >= expectQuality }
+            else -> acceptQnList.last { it <= expectQuality }
         }
     }
 
     private fun Uri.modified(removeIf: (String) -> Boolean, append: Map<String, Any>): Uri {
-        val newBuilder = buildUpon().clearQuery()
-        for (name in queryParameterNames) {
-            val value = getQueryParameter(name) ?: ""
-            if (!removeIf(name)) {
-                newBuilder.appendQueryParameter(name, value)
-            }
+        val query = encodedQuery.orEmpty().split('&').filter {
+            it.isNotEmpty() && !removeIf(Uri.decode(it.substringBefore('=')))
         }
-        append.forEach { (k, v) ->
-            newBuilder.appendQueryParameter(k, v.toString())
-        }
-        return newBuilder.build()
+        val extra = append.map { (key, value) -> "${Uri.encode(key)}=${Uri.encode(value.toString())}" }
+        return buildUpon().encodedQuery((query + extra).joinToString("&")).build()
     }
 
     /**
@@ -432,19 +302,5 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
             }
         }.onFailure { Log.e("LiveQuality: 解析服务端清晰度失败 $it") }
-    }
-
-    private fun printCodec(info: JSONObject) {
-        val playUrlInfo = info.optJSONObject("playurl_info") ?: return
-        val playUrlObj = playUrlInfo.getJSONObject("playurl")
-        debug { "printCodec >>>>>>>>>>>>>>" }
-        playUrlObj.getJSONArray("stream").iterator().forEach { stream ->
-            stream.getJSONArray("format").iterator().forEach { format ->
-                format.getJSONArray("codec").iterator().forEach {
-                    debug { "codec: ${it.toString(2)}" }
-                }
-            }
-        }
-        debug { "printCodec <<<<<<<<<<<<<<" }
     }
 }

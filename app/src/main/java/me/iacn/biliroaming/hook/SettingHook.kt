@@ -36,9 +36,9 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 已挂过长按入口的底部「我的」标签视图（弱引用）。 */
     private var mineTabViewRef: java.lang.ref.WeakReference<View>? = null
 
-    /** 底部标签长按入口是否已提示过失败（避免刷屏）。 */
+    /** 恢复前台或布局切换后，取消上一轮待执行的扫描。 */
     @Volatile
-    private var bottomTabEntryReported = false
+    private var tabScanGeneration = 0
 
     /**
      * RecyclerView.Adapter.notify* 的统一回调。
@@ -81,11 +81,9 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         "disable_p2p_upload" to "block_pcdn",
         "block_play_pause_ad" to "remove_pause_ad",
         "fake_not_in_multi_window" to "fake_non_multiwindow",
-        "remove_video_relate_charge" to "remove_video_relate_promote",
         "block_popular_top_entrance" to "hide_top_entrance_popular",
         "block_popular_topic_list" to "hide_topic_list_popular",
         "block_popular_rcmd_up" to "hide_suggest_follow_popular",
-        "block_up_rcmd_ads" to "block_upper_recommend_ad",
         "disable_slide_left" to "forbid_switch_live_room",
         "block_bangumi_page_ads" to "block_view_page_ads",
         "disable_player_long_press" to "forbid_player_long_click_accelerate"
@@ -122,7 +120,9 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun initAliases() {
         runCatching {
             aliasMap.forEach { (ref, old) ->
-                if (sPrefs.contains(ref) && sPrefs.getBoolean(ref, false) != sPrefs.getBoolean(old, false)) {
+                if (sPrefs.contains(old) && !sPrefs.contains(ref)) {
+                    sPrefs.edit().putBoolean(ref, sPrefs.getBoolean(old, false)).apply()
+                } else if (sPrefs.contains(ref) && !sPrefs.contains(old)) {
                     sPrefs.edit().putBoolean(old, sPrefs.getBoolean(ref, false)).apply()
                 }
             }
@@ -140,6 +140,22 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             startSetting = self.intent.hasExtra(START_SETTING_KEY)
         }
 
+        instance.mainActivityClass?.let { main ->
+            main.declaredMethods.firstOrNull {
+                it.name == "onNewIntent" && it.parameterTypes.contentEquals(arrayOf(android.content.Intent::class.java))
+            }?.hookBeforeMethod { param ->
+                val intent = param.args[0] as? android.content.Intent ?: return@hookBeforeMethod
+                if (intent.getBooleanExtra(START_SETTING_KEY, false)) {
+                    intent.removeExtra(START_SETTING_KEY)
+                    startSetting = true
+                }
+            }
+            main.declaredMethods.firstOrNull {
+                it.name == "onConfigurationChanged" &&
+                    it.parameterTypes.contentEquals(arrayOf(android.content.res.Configuration::class.java))
+            }?.hookAfterMethod { param -> scheduleTabScan(param.thisObject as Activity) }
+        }
+
         instance.mainActivityClass?.hookAfterMethod("onResume") { param ->
             val activity = param.thisObject as? Activity ?: return@hookAfterMethod
             // 冷启动时由 splash 捕获标记；部分机型/场景 splash 不会创建，
@@ -149,13 +165,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 activity.intent?.removeExtra(START_SETTING_KEY)
                 SettingDialog.show(activity)
             }
-            // 底部「我的」标签长按入口：原先在同一个 onResume 上又单独挂了一个 hook（报告 D-08），
-            // 这里合并为一个 hook，两项行为都保留。
-            activity.window?.decorView?.postDelayed({
-                runCatching {
-                    installMineTabLongPress(activity)
-                }.onFailure { Log.d("SettingHook: 底部标签入口安装失败 $it") }
-            }, BOTTOM_TAB_ENTRY_DELAY_MS)
+            scheduleTabScan(activity)
         }
 
         // 图片取色：监听宿主 Activity 的 onActivityResult 拿到用户选择的图片
@@ -381,10 +391,10 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val list = runCatchingOrNull { field.get(adapter) as? MutableList<Any> }
                 ?: continue
             if (list.isEmpty()) continue
-            val first = list.firstOrNull() ?: continue
-            val itemList = first.getObjectFieldOrNullAs<MutableList<Any>>("itemList")
-                ?: continue
-            if (itemList.any { it != null && it.javaClass == menuGroupItemClass }) {
+            if (list.any { group ->
+                    group.getObjectFieldOrNullAs<List<*>>("itemList")
+                        ?.any { it?.javaClass == menuGroupItemClass } == true
+                }) {
                 return list
             }
         }
@@ -399,17 +409,23 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
      * 这条入口不依赖「我的」页内部结构，任何实现下都能打开设置。
      * 触发时机已合并进 startHook 里的 mainActivity.onResume hook（报告 D-08）。
      */
-    private fun installMineTabLongPress(activity: Activity) {
-        val decor = activity.window?.decorView ?: return
-        if (decor.width <= 0 || decor.height <= 0) return
-        val target = findBottomMineTab(decor, decor.height)
-        if (target == null) {
-            if (!bottomTabEntryReported) {
-                bottomTabEntryReported = true
-                Log.d("SettingHook: 未找到底部「我的」标签（稍后重试）")
-            }
-            return
+    private fun scheduleTabScan(activity: Activity) {
+        val decor = activity.window.decorView
+        val generation = ++tabScanGeneration
+        fun scan(attempt: Int) {
+            decor.postDelayed({
+                if (generation != tabScanGeneration || activity.isDestroyed || activity.isFinishing ||
+                    !decor.isAttachedToWindow) return@postDelayed
+                val target = runCatching { findBottomMineTab(decor, decor.height) }.getOrNull()
+                if (target != null) installMineTabLongPress(activity, target)
+                else if (attempt < 3) scan(attempt + 1)
+                else Log.d("SettingHook: 重试后仍未找到「我的」标签")
+            }, BOTTOM_TAB_ENTRY_DELAY_MS)
         }
+        scan(0)
+    }
+
+    private fun installMineTabLongPress(activity: Activity, target: View) {
         if (mineTabViewRef?.get() === target) return
         mineTabViewRef = java.lang.ref.WeakReference(target)
         target.isLongClickable = true
@@ -428,12 +444,11 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             if (found != null || depth > 30 || !view.isShown) return
             val location = IntArray(2)
             view.getLocationOnScreen(location)
-            if (location[1] > screenHeight * 0.85) {
-                val label = when (view) {
-                    is android.widget.TextView -> view.text?.toString()
-                    else -> view.contentDescription?.toString()
-                }
-                if (!label.isNullOrEmpty() && label.contains("我的")) {
+            if (location[1] > screenHeight * 0.85 || (root.width > screenHeight && location[0] < root.width * 0.15)) {
+                val label = (view as? android.widget.TextView)?.text?.toString()?.trim()
+                val description = view.contentDescription?.toString()?.trim()
+                if (label == "我的" || description == "我的" || description?.startsWith("我的，") == true ||
+                    description?.startsWith("我的,") == true || description?.startsWith("我的 ") == true) {
                     var target: View = view
                     var parent: Any? = view.parent
                     var guard = 0
@@ -561,12 +576,13 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        val targetList = data.lastOrNull()
-            ?.getObjectFieldOrNullAs<MutableList<Any>>("itemList")
-            ?: run {
+        val targetList = data.asReversed().firstNotNullOfOrNull { group ->
+            group?.getObjectFieldOrNullAs<MutableList<Any>>("itemList")
+                ?.takeIf { items -> items.isEmpty() || items.any { it.javaClass == menuGroupItemClass } }
+        } ?: run {
                 Log.dThrottled(
                     "settingInjectNoItemList",
-                    "SettingHook: 最后一组没有 itemList，跳过注入（data=${data.size}）"
+                    "SettingHook: 未找到可注入的菜单分组，跳过注入（data=${data.size}）"
                 )
                 return
             }

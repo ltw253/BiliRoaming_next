@@ -57,7 +57,6 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     Log.d("BiliRoaming version: ${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) from $modulePath${if (isBuiltIn) "(BuiltIn)" else ""}")
                     Log.d("Bilibili version: ${getPackageVersion(lpparam.packageName)} (${if (is64) "64" else "32"}bit)")
                     Log.d("SDK: ${Build.VERSION.RELEASE}(${Build.VERSION.SDK_INT}); Phone: ${Build.BRAND} ${Build.MODEL}")
-                    Log.d("Config: ${sPrefs.all}")
                     // 「启用隐藏功能」已合并进主开关：模块生效即启用隐藏功能（不再单独显示开关）
                     if (!sPrefs.getBoolean("hidden", false)) {
                         sPrefs.edit().putBoolean("hidden", true).apply()
@@ -87,11 +86,16 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                         }.also { Log.d("当前地区: $it") }
                     }
 
+                    val pink = lpparam.packageName == "tv.danmaku.bili"
+                    val hostVersion = getVersionCode(lpparam.packageName)
+                    if (pink && hostVersion == 9080300) {
+                        startHook { LegacyHomeCompatHook(lpparam.classLoader) }
+                    }
                     BiliBiliPackage(lpparam.classLoader, param.args[0] as Context)
                     
                     // 按用户开关裁剪 hook：关闭的功能不安装，减少启动与运行期开销
                     val mainEnabled = sPrefs.getBoolean("main_func", false)
-                    val copyEnabled = sPrefs.getBoolean("comment_copy_enhance", false) ||
+                    val copyEnabled = sPrefs.getBoolean("comment_copy", false) ||
                             sPrefs.getBoolean("copy_comment", false)
                     if (BuildConfig.DEBUG) {
                         startHook { SSLHook(lpparam.classLoader) }
@@ -99,6 +103,15 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { KillDelayBootHook(lpparam.classLoader) }
                     startHook { HintHook(lpparam.classLoader) }
                     if (mainEnabled) {
+                    if (pink && hostVersion == 9230300) {
+                        startHook { HomeExtrasHook(lpparam.classLoader) }
+                        startHook { SpaceUidHook(lpparam.classLoader) }
+                        startHook { NightSwitchHook(lpparam.classLoader) }
+                        startHook { ReleaseAudioFocusHook(lpparam.classLoader) }
+                        startHook { MiniPlaybackHook(lpparam.classLoader) }
+                        startHook { PinchRatioHook(lpparam.classLoader) }
+                        startHook { LosslessAudioHook(lpparam.classLoader) }
+                    }
                     startHook { BangumiSeasonHook(lpparam.classLoader) }
                     startHook { BangumiPlayUrlHook(lpparam.classLoader) }
                     startHook { PegasusHook(lpparam.classLoader) }
@@ -112,6 +125,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { SettingHook(lpparam.classLoader) }
                     startHook { DisplaySizeHook(lpparam.classLoader) }
                     startHook { ForceTabletModeHook(lpparam.classLoader) }
+                    startHook { ImageFormatHook(lpparam.classLoader) }
                     startHook { NumberFormatHook(lpparam.classLoader) }
                     startHook { BlockFollowButtonHook(lpparam.classLoader) }
                     startHook { DisableColorOsTransitionsHook(lpparam.classLoader) }
@@ -127,6 +141,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     
                     if (mainEnabled) {
                     startHook { SplashHook(lpparam.classLoader) }
+                    if (pink && hostVersion >= 9230000) startHook { LongPressSaveCoverHook(lpparam.classLoader) }
                     startHook { AdBlockHook(lpparam.classLoader) }
                     startHook { EnvHook(lpparam.classLoader) }
                     startHook { DownloadThreadHook(lpparam.classLoader) }
@@ -135,16 +150,11 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHookDeferred { CoverHook(lpparam.classLoader) }
                     startHook { SubtitleHook(lpparam.classLoader) }
                     if (copyEnabled) {
-                    startHook { CopyHook(lpparam.classLoader) }
+                        startHook { CopyHook(lpparam.classLoader) }
+                        startHookDeferred { CopyCommentHook(lpparam.classLoader) }
                     }
-                    if (copyEnabled) {
-                    startHookDeferred { CopyCommentHook(lpparam.classLoader) }
-                    }
-                    // 9.23 评论长按菜单：在 K3 的点击回调前拦截 COPY（BiliRoamingX 同款思路）
-                    if (sPrefs.getBoolean("copy_comment", false) ||
-                        sPrefs.getBoolean("comment_copy_enhance", false)
-                    ) {
-                    startHook { CommentMenuFreeCopyHook(lpparam.classLoader) }
+                    if (pink && hostVersion >= 9230000) {
+                        startHook { CommentMenuFreeCopyHook(lpparam.classLoader) }
                     }
                     startHook { LiveRoomHook(lpparam.classLoader) }
                     startHook { QualityHook(lpparam.classLoader) }
@@ -172,10 +182,16 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     startHook { LiveQualityHook(lpparam.classLoader) }
                     startHook { StoryPlayerAdHook(lpparam.classLoader) }
                     startHook { LongPressSpeed(lpparam.classLoader) }
+                    runCatching { IjkPressRate.install(lpparam.classLoader) }.onFailure { Log.e(it) }
                     // PR #14：视频页净化（充电按钮/歌曲剧集栏/视频提及），按 9.8 视图结构编写，9.23 实测
                     startHookDeferred { VideoPagePurifyHook(lpparam.classLoader) }
                     }
                     Log.d("HookTime: 全部 hook 安装耗时 = " + (android.os.SystemClock.elapsedRealtime() - hooksBeginAt) + "ms")
+                }
+
+                lpparam.processName == "tv.danmaku.bili:ijkservice" -> {
+                    runCatching { IjkPressRate.install(lpparam.classLoader) }
+                        .onFailure { Log.e(it) }
                 }
 
                 lpparam.processName.endsWith(":web") -> {

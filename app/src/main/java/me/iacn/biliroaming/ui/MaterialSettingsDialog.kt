@@ -807,6 +807,7 @@ class MaterialSettingsDialog private constructor(
                     val listener = preference.onPreferenceChangeListener
                     if (listener == null || listener.onPreferenceChange(preference, newValue)) {
                         preference.value = newValue
+                        persistPreference(preference)
                         Log.d(
                             "MaterialSettings: click key=$key type=$type " +
                                     "via=material-list-save ok=true value=$newValue"
@@ -848,6 +849,7 @@ class MaterialSettingsDialog private constructor(
                     val listener = preference.onPreferenceChangeListener
                     if (listener == null || listener.onPreferenceChange(preference, newValues)) {
                         preference.values = newValues
+                        persistPreference(preference)
                         Log.d(
                             "MaterialSettings: click key=$key type=$type " +
                                     "via=material-multi-save ok=true count=${newValues.size}"
@@ -860,6 +862,7 @@ class MaterialSettingsDialog private constructor(
             },
             onReset = {
                 preference.values = emptySet()
+                persistPreference(preference)
                 refresh()
             },
         )
@@ -885,6 +888,7 @@ class MaterialSettingsDialog private constructor(
                 val listener = preference.onPreferenceChangeListener
                 if (listener == null || listener.onPreferenceChange(preference, text)) {
                     preference.text = text
+                    persistPreference(preference)
                     Log.d("MaterialSettings: click key=$key type=$type via=material-input-save ok=true")
                 }
             } catch (t: Throwable) {
@@ -905,6 +909,7 @@ class MaterialSettingsDialog private constructor(
                 return
             }
             preference.isChecked = newValue
+            persistPreference(preference)
             logClick(key, type, "two-state", true)
         } catch (t: Throwable) {
             logClick(key, type, "two-state", false, t)
@@ -1064,46 +1069,40 @@ class MaterialSettingsDialog private constructor(
 
     // key -> badge 类型映射（调样式/加标记只改这里）
     private val experimentalKeys = setOf(
+        // 粉版 9230300，需按设备、页面与播放器分别验证
+        "scale_to_switch_ratio", "mini_follow_full", "mini_subtitle", "mini_danmaku", "disable_auto_next_play",
+        "remember_lossless_setting", "prefer_lossless",
+        "release_audio_focus", "disable_auto_float", "uid_copy_no_prefix", "switch_dark_dialog",
+        "block_home_recent_used", "block_top_activity", "dynamic_no_up_recall", "block_recommend_guidance",
         // 原有实验项
         "info_bottom_tab_entry", "auto_generate_subtitle", "fake_non_multiwindow",
         "force_th_comment", "add_custom_button",
         // 播放器增强（参考包移植，尚待逐项验证）
-        "mini_follow_full", "subtitle_translate_server", "mini_subtitle", "subtitle_import_save",
-        "auto_select_ai_subtitle", "mini_danmaku", "remember_playback_speed",
-        "remember_lossless_setting", "disable_segmented_section", "disable_auto_next_play",
-        "scale_to_switch_ratio", "remove_video_screenshot_watermark", "clear_audio",
-        "prefer_lossless", "release_audio_focus", "trial_vip_quality",
+        "auto_select_ai_subtitle", "remember_playback_speed",
+        "disable_segmented_section", "clear_audio",
         // 视频详情页
-        "block_fan_guide", "block_activity_label", "block_dm_feedback", "time_airborne",
+        "block_fan_guide", "block_activity_label", "block_dm_feedback",
         "relate_keyword_filter", "block_back", "fake_not_in_multi_window",
         // 评论区
         "comment_copy", "comment_copy_enhance", "copy_comment",
         "block_comment_only_at", "block_comment_goods", "block_comment_op_search",
         "block_comment_rating", "block_comment_feedback", "pic_no_fold",
-        "force_old_comments", "block_follow_button",
-        // 直播（PR #14 新净化规则；9.23 仅水印已验证）
-        "purify_live_popups", "disable_slide_left", "disable_auto_float", "live_no_block",
+        "block_follow_button",
+        // 直播（PR #14 新净化规则；9.23 部分场景已验证）
+        "purify_live_popups", "disable_slide_left",
         // 首页与动态
-        "force_tablet_mode", "block_recommend_guidance", "block_top_activity",
-        "block_home_recent_used", "dynamic_no_up_recall", "prefer_video_tab",
-        "purify_city", "purify_campus", "dynamic_force_old_tab", "filter_apply_to_video",
+        "force_tablet_mode", "prefer_video_tab",
+        "purify_city", "purify_campus", "filter_apply_to_video",
         "dynamic_rm_cm", "dynamic_rm_story", "filter_dynamic_by_type",
         "block_popular_top_entrance", "block_popular_topic_list", "block_popular_rcmd_up",
         "block_popular_live",
-        // 搜索与空间
-        "add_article_tab", "ignore_blacklist", "uid_copy_no_prefix",
-        // 我的页面
-        "block_tips", "switch_dark_dialog",
         // AI 字幕翻译（画面渲染尚未最终验证）
         "ai_subtitle_translation",
-        // 解锁
-        "add_thai_animation", "add_thai_movie", "grpc_proxies",
         // 杂项
-        "text_fold", "delay_download_modules", "auto_receive_coupon", "enable_doc_provider",
-        "disable_coloros_transitions", "disable_avif", "disallow_collect_privacy_info",
-        "disable_non_official_alert", "not_suicide", "disable_comm_skin", "skin",
+        "text_fold",
+        "disable_coloros_transitions", "disable_avif",
         "disable_hot_patch",
-        // PR #14 WebView 空间净化：9.23 空间页为原生实现，实测未触发，仅旧版 H5 可能生效
+        // PR #14 WebView 空间净化：9.23 Hilo 预取与旧版 H5 响应分别处理
         "customize_space",
         // PR #14 视频页净化二级菜单（9.23 需实测）
         "purify_video_page", "purify_video_charge", "purify_video_bgm_bar", "purify_video_mention",
@@ -1116,6 +1115,14 @@ class MaterialSettingsDialog private constructor(
     // 已尝试定位/接线但仍未实现的功能（诚实标注为「未实现」）
     private val unimplementedKeys = setOf(
         "old_fav",
+        "subtitle_translate_server", "subtitle_import_save",
+        "remove_video_screenshot_watermark", "trial_vip_quality",
+        "time_airborne", "force_old_comments", "live_no_block",
+        "dynamic_force_old_tab", "add_article_tab", "ignore_blacklist",
+        "block_tips", "add_thai_animation", "add_thai_movie",
+        "grpc_proxies", "delay_download_modules", "auto_receive_coupon", "enable_doc_provider",
+        "disallow_collect_privacy_info", "disable_non_official_alert", "not_suicide", "disable_comm_skin",
+        "skin",
     )
     private val deprecatedKeys = emptySet<String>()
 
@@ -1149,6 +1156,7 @@ class MaterialSettingsDialog private constructor(
     private fun noteRes(key: String?): Int? = when (key) {
         "live_quality", "live_quality_wifi", "live_quality_cell" -> R.string.material_note_live_quality
         "hidden" -> R.string.material_note_hidden_gate
+        in unimplementedKeys -> R.string.material_note_unimplemented
         else -> null
     }
 
@@ -1201,9 +1209,7 @@ class MaterialSettingsDialog private constructor(
             row.chevronView?.alpha = if (enabled) 1f else DISABLED_ALPHA
         }
         applyFilter(searchInput.text?.toString().orEmpty())
-    
-        runCatching { persistPreferences() }
-}
+    }
 
     private fun summaryText(preference: Preference): String {
         val base = preference.summary?.toString().orEmpty()
@@ -1229,19 +1235,14 @@ class MaterialSettingsDialog private constructor(
 
     /** 显式把编辑后的偏好写回 SharedPreferences。
      *  LSPatch 整合包环境下 PreferenceManager 的自动持久化可能不生效，这里兜底。 */
-    private fun persistPreferences() {
-        if (!this::preferenceFragment.isInitialized) return
-        val sp = runCatching { preferenceFragment.preferenceManager.sharedPreferences }.getOrNull() ?: return
-        val editor = sp.edit()
-        rows.forEach { row ->
-            val p = row.preference
-            val key = p.key ?: return@forEach
-            when (p) {
-                is TwoStatePreference -> editor.putBoolean(key, p.isChecked)
-                is ListPreference -> p.value?.let { editor.putString(key, it) }
-                is MultiSelectListPreference -> p.values?.let { editor.putStringSet(key, it) }
-                is EditTextPreference -> p.text?.let { editor.putString(key, it) }
-            }
+    private fun persistPreference(p: Preference) {
+        val key = p.key ?: return
+        val editor = p.sharedPreferences?.edit() ?: return
+        when (p) {
+            is TwoStatePreference -> editor.putBoolean(key, p.isChecked)
+            is ListPreference -> p.value?.let { editor.putString(key, it) }
+            is MultiSelectListPreference -> editor.putStringSet(key, p.values.toSet())
+            is EditTextPreference -> p.text?.let { editor.putString(key, it) }
         }
         editor.apply()
     }
@@ -1258,7 +1259,8 @@ class MaterialSettingsDialog private constructor(
                 val searchText =
                     "${row.preference.title?.toString().orEmpty()} $badgeText " +
                             displaySummary(row.preference)
-                val matched = query.isEmpty() || searchText.contains(query, ignoreCase = true)
+                val matched = query.isEmpty() || searchText.contains(query, ignoreCase = true) ||
+                        row.preference.key?.contains(query, ignoreCase = true) == true
                 row.content.visibility = if (matched) View.VISIBLE else View.GONE
                 row.dividerView?.visibility =
                     if (matched && previousVisible) View.VISIBLE else View.GONE

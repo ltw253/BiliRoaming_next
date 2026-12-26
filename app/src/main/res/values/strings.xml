@@ -98,6 +98,8 @@
     <string name="customize_home_recommend_title">净化首页推荐内容</string>
     <string name="customize_home_recommend_summary">去除首页推荐页面的指定内容（某些旧版可能无效）</string>
     <string name="pref_backup">数据与备份</string>
+    <string name="backup_local_only">不导出密钥、解析服务器、AI 接口地址和 AI 联网开关</string>
+    <string name="restore_local_only">合并恢复配置，保留本机密钥、解析服务器、AI 接口地址和 AI 联网开关，重启后生效</string>
     <string name="pref_export_title">导出配置</string>
     <string name="pref_import_title">导入配置</string>
     <string name="hide_low_play_count_recommend_title">隐藏低播放量视频</string>
@@ -116,7 +118,7 @@
     <string name="comment_copy_summary">禁用长按评论/动态/视频简介复制到剪切板（减少误触）</string>
     <string name="comment_copy_title">去除长按复制</string>
     <string name="comment_copy_enhance_title">长按自由复制</string>
-    <string name="comment_copy_enhance_summary">长按私信/评论/动态/视频简介时弹出自由选择对话框，需要开启“去除长按复制”（9.23 评论区为 Compose，可能取不到正文；原生「复制」仍可用）</string>
+    <string name="comment_copy_enhance_summary">长按私信/评论/动态/视频简介时弹出自由选择对话框，需要开启“去除长按复制”（9.23 评论优先读取原文，未匹配时保留原生菜单）</string>
     <string name="copy_comment_title">评论自由复制</string>
     <string name="copy_comment_summary">评论复制按钮可以自由复制</string>
     <string name="block_video_ad_title">屏蔽视频下方推荐</string>
@@ -318,6 +320,7 @@
     <string name="skip_reward_ad_summary">有了这个，终于能过第二关了😋（需重启两次哔哩哔哩）</string>
     <string name="purify_story_video_ad_title">净化竖屏模式广告/推广</string>
     <string name="purify_story_video_ad_summary">有了这个，连第一关都看不到了😭</string>
+    <string name="long_press_speed_summary">粉版 9.23 已适配部分 IJK 播放器，长按最高可设 1000%。高帧率视频或其他播放器仍可能限速。</string>
     <string name="long_press_speed">长按播放速度设置</string>
 
     <!-- Material Design 3 设置界面 -->
@@ -406,11 +409,11 @@
     <string name="ai_subtitle_translation_title">AI 字幕翻译</string>
     <string name="ai_subtitle_translation_summary">把字幕翻译成简体中文（使用 OpenAI 兼容接口）</string>
     <string name="ai_base_url_title">AI 接口地址</string>
-    <string name="ai_base_url_summary">OpenAI 兼容的 Base URL，如 https://api.openai.com/v1</string>
+    <string name="ai_base_url_summary">必填，字幕和推荐过滤共用此地址，如 https://api.openai.com/v1</string>
     <string name="ai_api_key_title">AI API Key</string>
     <string name="ai_api_key_summary">接口密钥（仅保存在本机）</string>
     <string name="ai_model_title">AI 模型</string>
-    <string name="ai_model_summary">模型名称，如 gpt-4o-mini</string>
+    <string name="ai_model_summary">必填，模型名称，如 gpt-4o-mini</string>
     <string name="ai_prompt_title">AI 翻译要求</string>
     <string name="ai_prompt_summary">自定义翻译提示词（留空使用默认）</string>
     <string name="ai_test_title">测试 AI 翻译</string>
@@ -453,20 +456,21 @@
     <string name="ext_override_speed_summary">同时应用到视频及听视频播放速度列表</string>
     <string name="ext_disable_player_long_press_title">禁止长按倍速播放</string>
     <string name="ext_remember_playback_speed_title">记住播放速度变化</string>
-    <string name="ext_remember_playback_speed_summary">播放速度变化应用于所有视频</string>
+    <string name="ext_remember_playback_speed_summary">9.23 记住手动选择的倍速，长按加速不计入。修改默认倍速可重置记忆。</string>
     <string name="ext_remember_lossless_setting_title">记住无损设置开关状态</string>
+    <string name="ext_remember_lossless_setting_summary">在本机记住手动开启或关闭 Hi-Res 的选择。未选择时沿用播放器设置。</string>
     <string name="ext_disable_segmented_section_title">全局关闭章节进度条</string>
     <string name="ext_disable_auto_next_play_title">小窗播放时禁止自动连播相关视频</string>
     <string name="ext_scale_to_switch_ratio_title">重定义双指缩放手势</string>
-    <string name="ext_scale_to_switch_ratio_summary">将双指缩放功能重定义为切换画面尺寸（适应/填充）</string>
+    <string name="ext_scale_to_switch_ratio_summary">双指张开切换为填充，捏合恢复适应。关闭后使用原生缩放。更改后重启哔哩哔哩生效。</string>
     <string name="ext_remove_video_screenshot_watermark_title">移除视频截图水印</string>
     <string name="ext_remove_video_screenshot_watermark_summary">移除播放器截图左下角的标识、视频编号和播放时间水印</string>
     <string name="ext_disable_p2p_upload_title">禁止直播及视频P2P上传</string>
     <string name="ext_disable_p2p_upload_summary">有助于减少网络带宽占用，同时避免运营商针对PCDN可能的限速或短时网络中断</string>
     <string name="ext_clear_audio_title">清除不可用音频</string>
-    <string name="ext_clear_audio_summary">非大会员用户清除不可用的Hi-Res和Dolby音频，播放器内不显示相关按钮</string>
-    <string name="ext_prefer_lossless_title">首选Hi-Res</string>
-    <string name="ext_prefer_lossless_summary">当视频Dolby音轨和Hi-Res音轨同时存在时，首选Hi-Res播放</string>
+    <string name="ext_clear_audio_summary">隐藏未提供音轨的 Hi-Res 和 Dolby 选项，保留可播放的音轨</string>
+    <string name="ext_prefer_lossless_title">首选 Hi-Res</string>
+    <string name="ext_prefer_lossless_summary">视频同时提供杜比和 Hi-Res 音轨时优先选择 Hi-Res。仍需开启无损音质。</string>
     <string name="ext_always_mini_play_title">始终显示小窗按钮</string>
     <string name="ext_always_mini_play_summary">播放器上方菜单栏始终显示小窗按钮</string>
     <string name="ext_custom_access_key_title">自定义访问密钥</string>
@@ -547,7 +551,7 @@
     <string name="ext_block_back_summary">播放页多窗口模式下禁用返回操作，防止误触</string>
     <string name="ext_remove_video_relate_charge_title">移除充电专属视频</string>
     <string name="ext_relate_keyword_filter_title">按关键词过滤</string>
-    <string name="ext_relate_keyword_filter_summary">复用首页推荐关键词过滤</string>
+    <string name="ext_relate_keyword_filter_summary">打开首页过滤设置，勾选应用到相关推荐后生效</string>
     <string name="ext_add_article_tab_title">添加专栏标签</string>
     <string name="ext_add_article_tab_summary">在投稿标签下的图文子标签前添加专栏标签，允许单独查看用户发布的专栏文章</string>
     <string name="ext_ignore_blacklist_title">允许查看拉黑你的UP主空间</string>
@@ -594,7 +598,9 @@
     <string name="ext_ai_subtitle_translation_prompt_title">编辑翻译要求</string>
     <string name="ext_ai_subtitle_translation_prompt_summary">使用 AI 翻译时，会将视频标题和完整字幕正文发送到你配置的第三方 AI 服务</string>
     <string name="ext_ai_video_filter_enabled_title">启用视频 AI 过滤</string>
-    <string name="ext_ai_video_filter_enabled_summary">根据列表已有的标题、播放量、UP 主等信息批量判断并过滤视频；失败时保留原视频</string>
+    <string name="ext_ai_video_filter_enabled_summary">将推荐标题和规则发送至所配置的 AI 接口，默认每批尽量保留 6 张卡片。超时或失败时保留本地过滤后的列表</string>
+    <string name="ai_video_filter_strict_title">严格执行 AI 过滤</string>
+    <string name="ai_video_filter_strict_summary">移除 AI 判定的全部视频，可能导致首页内容过少或刷新后没有新视频</string>
     <string name="ext_ai_video_filter_prompt_title">编辑过滤规则</string>
     <string name="ext_ai_video_filter_prompt_summary">设置模型判断视频时使用的业务条件</string>
     <string name="ext_export_access_key_title">复制访问密钥</string>
@@ -646,6 +652,7 @@
     <string name="block_comment_feedback_title">隐藏评论区反馈入口</string>
     <string name="block_comment_feedback_summary">隐藏评论区活动与反馈提示模块</string>
 
+    <string name="material_note_unimplemented">当前版本只保存设置，暂未实现对应功能。</string>
     <string name="material_badge_unimplemented">未实现</string>
     <string name="ext_reuse_home_filter_summary">打开首页过滤设置，复用其类型/关键词规则</string>
 
@@ -655,4 +662,8 @@
     <string name="purify_video_charge_title">移除充电按钮</string>
     <string name="purify_video_bgm_bar_title">移除歌曲/剧集栏</string>
     <string name="purify_video_mention_title">移除视频提及卡片</string>
+    <string name="long_press_save_cover_title">长按保存封面</string>
+    <string name="long_press_save_cover_summary">在首页推荐视频的长按菜单中添加「保存封面」</string>
+    <string name="vip_section_pull_up_title">我的服务整体上提</string>
+    <string name="vip_section_pull_up_summary">移除大会员横幅后收起占位，让下方服务列表上移</string>
 </resources>

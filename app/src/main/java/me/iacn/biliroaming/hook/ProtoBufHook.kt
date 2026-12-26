@@ -6,11 +6,9 @@ import me.iacn.biliroaming.utils.*
 class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     companion object {
         fun Any.removeCmdDms() {
-            callMethod("clearActivityMeta")
-            runCatchingOrNull {
-                callMethod("clearCommand")
-            }
-            setObjectField("unknownFields", instance.unknownFieldSetLiteInstance)
+            // 仅移除目标字段，保留新版协议中的字幕及其它未知字段。
+            callMethodOrNull("clearActivityMeta")
+            callMethodOrNull("clearCommand")
         }
     }
 
@@ -18,8 +16,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val emptyPageV1Class by Weak { "com.bapis.bilibili.main.community.reply.v1.EmptyPage" from mClassLoader }
     private val textV1Class by Weak { "com.bapis.bilibili.main.community.reply.v1.EmptyPage\$Text" from mClassLoader }
     private val textStyleV1Class by Weak { "com.bapis.bilibili.main.community.reply.v1.TextStyle" from mClassLoader }
-    private val textV2Class by Weak { "com.bapis.bilibili.main.community.reply.v2.EmptyPage\$Text" from mClassLoader }
-    private val textStyleV2Class by Weak { "com.bapis.bilibili.main.community.reply.v2.TextStyle" from mClassLoader }
     private val videoGuideClass by Weak { "com.bapis.bilibili.app.view.v1.VideoGuide" from mClassLoader }
 
 
@@ -43,7 +39,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val searchFilterContents = run {
         sPrefs.getStringSet("search_filter_keyword_content", null).orEmpty()
     }
-    private val searchFilterContentRegexes by lazy { searchFilterContents.map { it.toRegex() } }
+    private val searchFilterContentRegexes by lazy { searchFilterContents.mapNotNull { pattern -> runCatching { pattern.toRegex() }.getOrNull() } }
     private val searchFilterContentRegexMode = sPrefs.getBoolean("search_filter_content_regex_mode", false)
     private val searchFilterUpNames = run {
         sPrefs.getStringSet("search_filter_keyword_upname", null).orEmpty()
@@ -59,7 +55,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val commentFilterContents = run {
         sPrefs.getStringSet("comment_filter_keyword_content", null).orEmpty()
     }
-    private val commentFilterContentRegexes by lazy { commentFilterContents.map { it.toRegex() } }
+    private val commentFilterContentRegexes by lazy { commentFilterContents.mapNotNull { pattern -> runCatching { pattern.toRegex() }.getOrNull() } }
     private val commentFilterContentRegexMode = sPrefs.getBoolean("comment_filter_content_regex_mode", false)
     private val commentFilterAtUpNames = run {
         sPrefs.getStringSet("comment_filter_keyword_at_upname", null).orEmpty()
@@ -127,7 +123,8 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             ) { param ->
                 param.result?.run {
                     callMethod("clearDm")
-                    callMethod("getVideoGuide")?.callMethod("clearContractCard")
+                    if (callMethodOrNull("hasVideoGuide") == true)
+                        callMethod("getVideoGuide")?.callMethodOrNull("clearContractCard")
                 }
             }
             instance.viewMossClass?.replaceMethod(
@@ -149,19 +146,23 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
         if (hidden && blockWordSearch) {
-            "com.bapis.bilibili.main.community.reply.v1.Content".hookAfterMethod(
-                mClassLoader,
-                "internalGetUrls"
-            ) { param ->
-                (param.result as LinkedHashMap<*, *>?)?.let { m ->
-                    val iterator = m.iterator()
-                    while (iterator.hasNext()) {
-                        iterator.next().value.callMethodAs<String?>("getAppUrlSchema")
-                            ?.takeIf {
-                                it.startsWith("bilibili://search?from=appcommentline_search")
-                            }?.run {
-                                iterator.remove()
-                            }
+            // protobuf 的内部 MapFieldLite 可能已冻结，使用只读访问器的过滤副本。
+            for (model in listOf("Content", "KContent")) {
+                val cls = "com.bapis.bilibili.main.community.reply.v1.$model"
+                    .findClassOrNull(mClassLoader) ?: continue
+                cls.declaredMethods.filter {
+                    (it.name == "getUrlsMap" || it.name == "getUrls") &&
+                        it.parameterTypes.isEmpty() && it.returnType == Map::class.java
+                }.forEach { method ->
+                    method.hookAfterMethod { param ->
+                        val urls = param.result as? Map<*, *> ?: return@hookAfterMethod
+                        if (urls.isEmpty()) return@hookAfterMethod
+                        val kept = urls.filterValues { value ->
+                            val link = value?.callMethodOrNullAs<String>("getAppUrlSchema")
+                            link == null || !link.startsWith("bilibili://search?") ||
+                                android.net.Uri.parse(link).getQueryParameter("from") != "appcommentline_search"
+                        }
+                        if (kept.size != urls.size) param.result = kept
                     }
                 }
             }
@@ -196,7 +197,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     }
                 }
         }
-        if (blockCommentGuide || (hidden && blockVideoComment)) {
+        if (blockVideoComment) {
             "com.bapis.bilibili.main.community.reply.v1.ReplyMoss".hookBeforeMethod(
                 mClassLoader,
                 if (instance.useNewMossFunc) "executeMainList" else "mainList",
@@ -205,7 +206,9 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 val type = param.args[0].callMethodAs<Long>("getType")
                 if (hidden && blockVideoComment && type == 1L) {
                     val reply = mainListReplyClass?.new()?.apply {
-                        val subjectControl = callMethod("getSubjectControl")
+                        val subjectControl = "com.bapis.bilibili.main.community.reply.v1.SubjectControl"
+                            .findClassOrNull(mClassLoader)?.new() ?: return@hookBeforeMethod
+                        callMethod("setSubjectControl", subjectControl)
                         val emptyPage = emptyPageV1Class?.new()?.also {
                             subjectControl?.callMethod("setEmptyPage", it)
                         }
@@ -226,66 +229,12 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             emptyPage?.callMethod("addTexts", it)
                         }
                     }
-                    param.result = reply
-                    return@hookBeforeMethod
-                }
-                if (!blockCommentGuide) return@hookBeforeMethod
-                param.result.runCatchingOrNull {
-                    callMethod("getSubjectControl")?.run {
-                        callMethod("clearEmptyBackgroundTextPlain")
-                        callMethod("clearEmptyBackgroundTextHighlight")
-                        callMethod("clearEmptyBackgroundUri")
-                        callMethod("getEmptyPage")?.let { page ->
-                            page.callMethod("clearLeftButton")
-                            page.callMethod("clearRightButton")
-                            page.callMethodAs<List<Any>>("getTextsList").takeIf { it.size > 1 }
-                                ?.let {
-                                    page.callMethod("clearTexts")
-                                    page.callMethod("addTexts", it.first().apply {
-                                        callMethod("setRaw", "还没有评论哦")
-                                    })
-                                }
-                        }
-                    }
+                    if (reply != null) param.result = reply
                 }
             }
-            "com.bapis.bilibili.main.community.reply.v2.ReplyMoss".from(mClassLoader)
-                ?.hookBeforeMethod(
-                    if (instance.useNewMossFunc) "executeSubjectDescription" else "subjectDescription",
-                    "com.bapis.bilibili.main.community.reply.v2.SubjectDescriptionReq"
-                ) { param ->
-                    val defaultText = textV2Class?.new()?.apply {
-                        val tipStr = if (hidden && blockVideoComment) {
-                            "评论区已由漫游屏蔽"
-                        } else {
-                            "还没有评论哦"
-                        }
-                        callMethod("setRaw", tipStr)
-                        textStyleV2Class?.new()?.apply {
-                            callMethod("setFontSize", 14)
-                            callMethod("setTextDayColor", "#FF61666D")
-                            callMethod("setTextNightColor", "#FFA2A7AE")
-                        }?.let {
-                            callMethod("setStyle", it)
-                        }
-                    } ?: return@hookBeforeMethod
-                    param.result.runCatchingOrNull {
-                        callMethod("getEmptyPage")?.run {
-                            callMethod("clearLeftButton")
-                            callMethod("clearRightButton")
-                            callMethod("ensureTextsIsMutable")
-                            callMethodAs<MutableList<Any>>("getTextsList").run {
-                                clear()
-                                add(defaultText)
-                            }
-                            if (!(hidden && blockVideoComment)) return@run
-                            callMethod(
-                                "setImageUrl",
-                                "https://i0.hdslb.com/bfs/app-res/android/img_holder_forbid_style1.webp"
-                            )
-                        }
-                    }
-                }
+        }
+        if (blockCommentGuide || blockCommentOpSearch || blockCommentRating || blockCommentFeedback) {
+            hookCommentModules()
         }
         val needSearchFilter = hidden and (searchFilterContents.isNotEmpty() or searchFilterUid.isNotEmpty() or searchFilterUpNames.isNotEmpty()) or searchRemoveRelatePromote
         if (needSearchFilter) {
@@ -315,203 +264,167 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
         val needCommentFilter =
             hidden && (commentFilterBlockAtComment || commentFilterContents.isNotEmpty() || commentFilterAtUid.isNotEmpty() || commentFilterAtUpNames.isNotEmpty() || targetCommentAuthorLevel != 0L || blockCommentGoods)
-            val blockAtCommentSplitRegex = Regex("\\s+")
-
-            fun Any.validCommentAuthorLevel(): Boolean {
-                if (targetCommentAuthorLevel == 0L) return true
-                val authorLevel = getObjectField("member_")?.getObjectFieldAs<Long>("level_") ?: 6L
-                return authorLevel >= targetCommentAuthorLevel
-            }
-
-            fun Any.validCommentContent(): Boolean {
-                val content = getObjectField("content_") ?: return true
-                val commentMessage = content.getObjectFieldAs<String>("message_")
-
-                val contentIsToBlock = commentFilterContents.isNotEmpty() && if (commentFilterContentRegexMode) {
-                    commentFilterContentRegexes.any { commentMessage.contains(it) }
-                } else {
-                    commentFilterContents.any { commentMessage.contains(it) }
+        if (needCommentFilter) {
+            val separator = Regex("\\s+")
+            fun keepComment(reply: Any): Boolean {
+                if (targetCommentAuthorLevel > 0L) {
+                    val level = reply.callMethodOrNull("getMember")?.callMethodOrNull("getLevel") as? Number
+                    if (level != null && level.toLong() < targetCommentAuthorLevel) return false
                 }
-                if (contentIsToBlock) return false
-
-                if (commentFilterBlockAtComment && commentMessage.trim()
-                        .split(blockAtCommentSplitRegex).all { it.startsWith("@") }
-                ) return false
-
+                val content = reply.callMethodOrNull("getContent") ?: return true
+                val message = content.callMethodOrNullAs<String>("getMessage").orEmpty()
+                if (commentFilterContentRegexMode) {
+                    if (commentFilterContentRegexes.any { it.containsMatchIn(message) }) return false
+                } else if (commentFilterContents.any { message.contains(it) }) return false
+                if (commentFilterBlockAtComment && message.trim().split(separator).all { it.startsWith("@") })
+                    return false
                 if (blockCommentGoods) {
-                    val goods = runCatching {
-                        callMethodAs<Boolean>("hasGoodsCard") ||
-                                getObjectField("goodsCard_") != null ||
-                                getObjectField("content_")?.let { content2 ->
-                                    runCatching { content2.callMethodAs<Boolean>("hasUrl") }.getOrDefault(false) &&
-                                            runCatching {
-                                                content2.callMethodAs<Any?>("getUrl")
-                                                    ?.callMethodAs<Boolean>("hasExtra") == true
-                                            }.getOrDefault(false)
-                                } == true
-                    }.getOrDefault(false)
-                    if (goods) return false
+                    if (reply.callMethodOrNull("hasGoodsCard") == true ||
+                        content.callMethodOrNull("hasCardInfo") == true) return false
+                    if (content.javaClass.simpleName == "KContent" &&
+                        content.callMethodOrNull("getCardInfo") != null) return false
                 }
                 if (commentFilterAtUpNames.isEmpty() && commentFilterAtUid.isEmpty()) return true
-                val atNameToMid = content.getObjectFieldAs<Map<String, Long>>("atNameToMid_")
-                return !(atNameToMid.keys.any { it in commentFilterAtUpNames } || atNameToMid.values.any { it in commentFilterAtUid })
+                val mentions = (content.callMethodOrNull("getAtNameToMidMap")
+                    ?: content.callMethodOrNull("getAtNameToMid")) as? Map<*, *> ?: return true
+                return mentions.keys.none { it in commentFilterAtUpNames } &&
+                    mentions.values.none { it in commentFilterAtUid }
             }
 
-            fun Any.filterComment() = validCommentAuthorLevel() && validCommentContent()
-
-        if (needCommentFilter) {
-            arrayOf("v1", "v2").forEach { ver ->
-                val mainCls = "com.bapis.bilibili.main.community.reply.$ver.MainListReply".from(mClassLoader)
-                val replyCls = "com.bapis.bilibili.main.community.reply.$ver.ReplyInfo".from(mClassLoader)
-                Log.d("ProtoBufHook: comment $ver MainListReply=${mainCls?.name} ReplyInfo=${replyCls?.name}")
-                mainCls?.hookAfterMethod("getRepliesList") { p ->
-                        val l = p.result as? List<*> ?: return@hookAfterMethod
-                        if (l.isNotEmpty()) Log.d("ProtoBufHook: $ver replies=${l.size}")
-                        p.result = l.filter { it?.filterComment() ?: true }
-                        if (blockCommentOpSearch) {
-                            val reply = p.thisObject
-                            var cleared = false
-                            listOf(
-                                "clearSearchItem", "clearSearchItemPreHook",
-                                "clearOpSearch", "clearSearch"
-                            ).forEach { name ->
-                                runCatching {
-                                    reply.callMethod(name)
-                                    cleared = true
-                                }
-                            }
-                            runCatching {
-                                if (reply.getObjectField("searchItem_") != null) {
-                                    reply.setObjectField("searchItem_", null)
-                                    cleared = true
-                                }
-                            }
-                            if (cleared) Log.d("ProtoBufHook: 已清理评论区搜索推荐($ver)")
+            for (version in listOf("v1", "v2")) {
+                for (name in listOf("MainListReply", "ReplyInfo", "KMainListReply", "KReplyInfo")) {
+                    val cls = "com.bapis.bilibili.main.community.reply.$version.$name"
+                        .findClassOrNull(mClassLoader) ?: continue
+                    cls.declaredMethods.filter {
+                        it.name in setOf("getRepliesList", "getTopRepliesList", "getReplies", "getTopReplies") &&
+                            it.parameterTypes.isEmpty() && it.returnType == List::class.java
+                    }.forEach { method ->
+                        method.hookAfterMethod { param ->
+                            val original = param.result as? List<*> ?: return@hookAfterMethod
+                            val kept = original.filter { it == null || keepComment(it) }
+                            if (kept.size != original.size) param.result = kept
                         }
                     }
-                mainCls?.hookAfterMethod("getTopRepliesList") { p ->
-                    val l = p.result as? List<*> ?: return@hookAfterMethod
-                    if (l.isNotEmpty()) Log.d("ProtoBufHook: topReplies=${l.size}")
-                    p.result = l.filter { it?.filterComment() ?: true }
                 }
-                replyCls?.hookAfterMethod("getRepliesList") { p ->
-                        val l = p.result as? List<*> ?: return@hookAfterMethod
-                        p.result = l.filter { it?.filterComment() ?: true }
-                    }
             }
         }
 
-        if (needCommentFilter) {
-            fun Any.kFilterComment(): Boolean {
-                val content = runCatching { callMethod("getContent") }.getOrNull()
-                    ?: return true
-                val message = runCatching { content.callMethodAs<String>("getMessage") }
-                    .getOrDefault("")
-                val contentIsToBlock = commentFilterContents.isNotEmpty() && if (commentFilterContentRegexMode) {
-                    commentFilterContentRegexes.any { message.contains(it) }
-                } else {
-                    commentFilterContents.any { message.contains(it) }
+        val config = "com.bapis.bilibili.app.distribution"
+        fun disableFlag(model: String, getters: Set<String>) {
+            for (prefix in listOf("", "K")) {
+                val cls = "$config.setting.play.$prefix$model".findClassOrNull(mClassLoader) ?: continue
+                for (method in cls.declaredMethods) {
+                    if (method.name !in getters || method.parameterTypes.isNotEmpty() ||
+                        method.returnType.name != "$config.${prefix}BoolValue") continue
+                    val off = if (prefix.isEmpty()) method.returnType.callStaticMethodOrNull("getDefaultInstance")
+                        else runCatching { method.returnType.new(false, 0L, false, "") }.getOrNull()
+                    if (off != null) method.replaceMethod { off }
                 }
-                if (contentIsToBlock) return false
-                if (commentFilterBlockAtComment && message.trim()
-                        .split(Regex("\\s+")).all { it.startsWith("@") }
-                ) return false
-                if (blockCommentGoods) {
-                    val hasGoods = runCatching { content.callMethod("getCardInfo") != null }
-                        .getOrDefault(false)
-                    if (hasGoods) return false
-                }
-                if (commentFilterAtUpNames.isEmpty() && commentFilterAtUid.isEmpty()) return true
-                val atNameToMid = runCatching {
-                    content.callMethodAs<Map<String, Long>>("getAtNameToMid")
-                }.getOrNull() ?: return true
-                return !(atNameToMid.keys.any { it in commentFilterAtUpNames } ||
-                        atNameToMid.values.any { it in commentFilterAtUid })
             }
-            val kMainCls = "com.bapis.bilibili.main.community.reply.v1.KMainListReply".from(mClassLoader)
-            Log.d("ProtoBufHook: KMainListReply=${kMainCls?.name}")
-            kMainCls?.let { cls ->
-                listOf("getReplies", "getTopReplies").forEach { method ->
-                    runCatching {
-                        cls.hookAfterMethod(method) { p ->
-                            val l = p.result as? List<*> ?: return@hookAfterMethod
-                            val filtered = l.filter { it?.kFilterComment() ?: true }
-                            if (filtered.size != l.size) {
-                                Log.d("ProtoBufHook: K $method 过滤 ${l.size - filtered.size} 条")
-                            }
-                            p.result = filtered
-                        }
-                    }.onFailure { Log.e(it) }
-                }
-                if (blockCommentRating) {
-                    listOf("getEsportsGradeCard", "getVoteCard").forEach { m ->
-                        runCatching {
-                            cls.hookAfterMethod(m) { p ->
-                                val cur = p.result ?: return@hookAfterMethod
-                                p.result = cur.javaClass.callStaticMethod("getDefaultInstance")
-                            }
-                        }
-                    }
-                    runCatching {
-                        cls.hookAfterMethod("getSubjectTopCards") { p ->
-                            p.result = emptyList<Any>()
-                        }
-                    }
-                }
+        }
+        if (sPrefs.getBoolean("disable_segmented_section", false))
+            disableFlag("SpecificPlayConfig", setOf("getEnableSegmentedSection"))
+        if (sPrefs.getBoolean("replace_story_video", false))
+            disableFlag("PlayConfig", setOf("getLandscapeAutoStory", "getShouldAutoStory"))
+    }
+
+    private fun hookCommentModules() {
+        val root = "com.bapis.bilibili.main.community.reply"
+        fun Any.isSearch(): Boolean {
+            val type = callMethodOrNull("getType")
+            return type?.javaClass?.simpleName == "SEARCH" || type?.toString() == "SEARCH" ||
+                callMethodOrNullAs<String>("getLink")?.startsWith("bilibili://search?") == true
+        }
+
+        fun cleanGuide(control: Any) {
+            if (control.callMethodOrNull("hasEmptyPage") != true) return
+            val page = control.callMethodOrNull("getEmptyPage") ?: return
+            page.callMethodOrNull("clearLeftButton")
+            page.callMethodOrNull("clearRightButton")
+            val texts = page.callMethodOrNull("getTextsList") as? List<*> ?: return
+            if (texts.size > 1) {
+                val first = texts.first() ?: return
+                page.callMethod("clearTexts")
+                page.callMethod("addTexts", first)
+            }
+        }
+
+        fun clean(reply: Any, v1: Boolean) {
+            if (v1) {
+                if (blockCommentRating) reply.callMethodOrNull("clearEsportsGradeCard")
                 if (blockCommentFeedback) {
-                    listOf("getNotice", "getActivity").forEach { m ->
-                        runCatching {
-                            cls.hookAfterMethod(m) { p ->
-                                val cur = p.result ?: return@hookAfterMethod
-                                p.result = cur.javaClass.callStaticMethod("getDefaultInstance")
-                            }
-                        }
-                    }
+                    reply.callMethodOrNull("clearActivity")
+                    reply.callMethodOrNull("clearQoe")
                 }
                 if (blockCommentOpSearch) {
-                    runCatching {
-                        cls.hookAfterMethod("getSubjectTopCards") { p ->
-                            val l = p.result as? List<*> ?: return@hookAfterMethod
-                            if (l.isNotEmpty()) Log.d("ProtoBufHook: 清空评论区顶部卡片 ${l.size}")
-                            p.result = emptyList<Any>()
+                    for (field in listOf("Operation", "OperationV2")) {
+                        if (reply.callMethodOrNull("get$field")?.isSearch() == true)
+                            reply.callMethodOrNull("clear$field")
+                    }
+                }
+            }
+            if (!blockCommentGuide) return
+            if (!v1) return cleanGuide(reply)
+            if (reply.callMethodOrNull("hasSubjectControl") != true) return
+            val control = reply.callMethodOrNull("getSubjectControl") ?: return
+            control.callMethodOrNull("clearEmptyBackgroundTextPlain")
+            control.callMethodOrNull("clearEmptyBackgroundTextHighlight")
+            control.callMethodOrNull("clearEmptyBackgroundUri")
+            cleanGuide(control)
+        }
+
+        // 同步接口需在响应返回后处理。异步接口仅处理 onNext，错误原样传递。
+        for ((version, request) in listOf("v1" to "MainList", "v2" to "SubjectDescription")) {
+            val v1 = version == "v1"
+            if (!v1 && !blockCommentGuide) continue
+            val moss = "$root.$version.ReplyMoss".findClassOrNull(mClassLoader) ?: continue
+            val req = "$root.$version.${request}Req"
+            for (method in moss.declaredMethods) {
+                val types = method.parameterTypes
+                if (types.firstOrNull()?.name != req) continue
+                if (types.size == 1 && method.returnType.name == "$root.$version.${request}Reply") {
+                    method.hookAfterMethod { param -> param.result?.let { clean(it, v1) } }
+                } else if (types.size == 2 && types[1] == instance.mossResponseHandlerClass) {
+                    method.hookBeforeMethod { param ->
+                        val handler = param.args[1] ?: return@hookBeforeMethod
+                        param.args[1] = handler.mossResponseHandlerProxy { reply ->
+                            if (reply != null) runCatching { clean(reply, v1) }
                         }
-                    }.onFailure { Log.e(it) }
+                    }
                 }
             }
         }
 
-        val replyMossClass = "com.bapis.bilibili.main.community.reply.v1.ReplyMoss".from(mClassLoader)
-        val mainListReqClass = "com.bapis.bilibili.main.community.reply.v1.MainListReq".from(mClassLoader)
-        if (replyMossClass != null && mainListReqClass != null && needCommentFilter) {
-            replyMossClass.hookAfterMethod("executeMainList", mainListReqClass) { p ->
-                val reply = p.result ?: return@hookAfterMethod
-                Log.d("ProtoBufHook: executeMainList -> ${reply.javaClass.name}")
-                runCatching {
-                    val list = reply.callMethodAs<MutableList<Any>>("getRepliesList")
-                    val filtered = list.filter { it.filterComment() }
-                    if (filtered.size != list.size) {
-                        list.clear()
-                        list.addAll(filtered)
-                        Log.d("ProtoBufHook: 评论已过滤 ${list.size} 条")
+        for (model in listOf("MainListReply", "KMainListReply")) {
+            val cls = "$root.v1.$model".findClassOrNull(mClassLoader) ?: continue
+            for (method in cls.declaredMethods) {
+                if (method.parameterTypes.isNotEmpty()) continue
+                if (method.name in setOf("getSubjectTopCardsList", "getSubjectTopCards") &&
+                    (blockCommentRating || blockCommentOpSearch)) {
+                    method.hookAfterMethod { param ->
+                        val cards = param.result as? List<*> ?: return@hookAfterMethod
+                        val kept = cards.filterNot { card ->
+                            if (card == null) return@filterNot false
+                            val type = card.callMethodOrNull("getType")
+                            val kind = if (type is Enum<*>) type.name else type?.javaClass?.simpleName
+                            when (kind) {
+                                "OGV_GRADE", "ESPORTS_GRADE" -> blockCommentRating
+                                "OPERATION" -> blockCommentOpSearch &&
+                                    card.callMethodOrNull("getOperation")?.isSearch() == true
+                                else -> false
+                            }
+                        }
+                        if (kept.size != cards.size) param.result = kept
                     }
-                }.onFailure { Log.e(it) }
-                runCatching {
-                    val list = reply.callMethodAs<MutableList<Any>>("getTopRepliesList")
-                    val filtered = list.filter { it.filterComment() }
-                    if (filtered.size != list.size) {
-                        list.clear()
-                        list.addAll(filtered)
-                        Log.d("ProtoBufHook: 热门评论已过滤 ${list.size} 条")
-                    }
-                }.onFailure { Log.e(it) }
+                }
+                if (model != "KMainListReply") continue
+                when (method.name) {
+                    "getOperation", "getOperationV2" -> if (blockCommentOpSearch)
+                        method.hookAfterMethod { if (it.result?.isSearch() == true) it.result = null }
+                    "getEsportsGradeCard" -> if (blockCommentRating) method.replaceMethod { null }
+                    "getActivity", "getQoe" -> if (blockCommentFeedback) method.replaceMethod { null }
+                }
             }
-        }
-
-        if (!sPrefs.getBoolean("replace_story_video", false)) return
-        val disableBooleanValue = "com.bapis.bilibili.app.distribution.BoolValue".from(mClassLoader)?.callStaticMethod("getDefaultInstance") ?: return
-        "com.bapis.bilibili.app.distribution.setting.play.PlayConfig".from(mClassLoader)?.run {
-            replaceAllMethods("getLandscapeAutoStory") { disableBooleanValue }
-            replaceAllMethods("getShouldAutoStory") { disableBooleanValue }
         }
     }
 
@@ -540,10 +453,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             runCatching {
                 val supplement = viewReply.callMethod("getSupplement")
                 val viewBase = viewReply.callMethod("getViewBase")
-                val activityText = runCatching {
-                    viewBase?.callMethod("getActivityResource")?.toString()
-                }.getOrNull()
-                Log.d("ProtoBufHook: diag activityResourceText=${activityText?.take(500)}")
                 Log.d("ProtoBufHook: diag hasCm=${viewReply.callMethodAs<Boolean>("hasCm")} " +
                         "cm=${viewReply.callMethod("getCm")?.javaClass?.name} " +
                         "supplement=${supplement?.javaClass?.name} " +
@@ -559,18 +468,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     ?.callMethod("getIntroduction")
                 intro?.callMethodAs<List<Any>>("getModulesList")?.forEachIndexed { i, m ->
                     val case = runCatching { m.callMethod("getDataCase")?.toString() }.getOrNull()
-                    val extra = when {
-                        runCatching { m.callMethodAs<Boolean>("hasHeadLine") }.getOrDefault(false) ->
-                            " headline=" + runCatching {
-                                m.callMethod("getHeadLine")?.callMethodAs<String>("getContent")
-                            }.getOrNull()
-                        runCatching { m.callMethodAs<Boolean>("hasSpecialTag") }.getOrDefault(false) ->
-                            " special=" + runCatching {
-                                m.callMethod("getSpecialTag")?.toString()?.take(200)
-                            }.getOrNull()
-                        else -> ""
-                    }
-                    Log.d("ProtoBufHook: diag intro[$i] case=$case$extra")
+                    Log.d("ProtoBufHook: diag intro[$i] case=$case")
                 }
             }.onFailure { Log.e("view diag: $it") }
         }
@@ -586,31 +484,32 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         BangumiPlayUrlHook.qnApplied.set(false)
 
         // 视频详情页荣誉卡片
-        fun Any.isHonor() = removeHonor && callMethodAs("hasHonor")
+        fun Any.hasModule(name: String) = callMethodOrNull(name) == true
+        fun Any.isHonor() = removeHonor && hasModule("hasHonor")
 
         // 视频详情页活动卡片(含会员购等), 区分于视频下方推荐处的广告卡片
-        fun Any.isActivityEntranceModule() = blockViewPageAds && callMethodAs("hasActivityEntranceModule")
+        fun Any.isActivityEntranceModule() = blockViewPageAds && hasModule("hasActivityEntranceModule")
 
         // 视频详情页直播预约卡片
-        fun Any.isLiveOrder() = blockLiveOrder && callMethodAs("hasLiveOrder")
+        fun Any.isLiveOrder() = blockLiveOrder && hasModule("hasLiveOrder")
 
         // 视频下方分集列表
-        fun Any.isUgcSeason() = removeUgcSeason && callMethodAs("hasUgcSeason")
+        fun Any.isUgcSeason() = removeUgcSeason && hasModule("hasUgcSeason")
 
-        fun Any.isLikeComment() = blockCommentGuide && callMethodAs("hasLikeComment")
+        fun Any.isLikeComment() = blockCommentGuide && hasModule("hasLikeComment")
         fun Any.isLiveReserve() = blockActivityTab && (
-                callMethodAs("hasActivityReserve") || callMethodAs("hasOgvLiveReserve") ||
-                        callMethodAs("hasActivityGuidanceBar"))
+                hasModule("hasActivityReserve") || hasModule("hasOgvLiveReserve") ||
+                        hasModule("hasActivityGuidanceBar"))
         fun Any.isFanGuide() = blockFanGuide && (
-                callMethodAs("hasAttentionRecommend") || callMethodAs("hasFollowLayer"))
-        fun Any.isDmFeedback() = blockDmFeedback && callMethodAs("hasLikeComment")
+                hasModule("hasAttentionRecommend") || hasModule("hasFollowLayer"))
+        fun Any.isDmFeedback() = blockDmFeedback && hasModule("hasLikeComment")
         fun Any.isActivityLabel() = blockActivityLabel && (
-                callMethodAs("hasSpecialTag") || callMethodAs("hasHeadLine"))
-        fun Any.isVideoMentions() = (blockActivityTab || removeVideoPopups) && callMethodAs("hasVideoMentions")
+                hasModule("hasSpecialTag") || hasModule("hasHeadLine"))
+        fun Any.isVideoMentions() = (blockActivityTab || removeVideoPopups) && hasModule("hasVideoMentions")
         fun Any.isPopup() = removeVideoPopups && (
-                callMethodAs("hasDeliveryData") || callMethodAs("hasBanner") ||
-                        callMethodAs("hasActivityIframe") || callMethodAs("hasKingPosition") ||
-                        callMethodAs("hasMerchandise"))
+                hasModule("hasDeliveryData") || hasModule("hasBanner") ||
+                        hasModule("hasActivityIframe") || hasModule("hasKingPosition") ||
+                        hasModule("hasMerchandise"))
 
         fun MutableList<Any>.filter() = removeAll {
             it.isActivityEntranceModule() || it.isHonor() || it.isLiveOrder() || it.isUgcSeason() ||
@@ -651,9 +550,9 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     val cards = relates.callMethodAs<MutableList<Any>>("getCardsList")
                     val before = cards.size
                     cards.removeAll {
-                        it.callMethodAs<Boolean>("hasCm") || it.callMethodAs<Boolean>("hasCmStock") ||
-                                it.callMethodAs<Boolean>("hasGame") || it.callMethodAs<Boolean>("hasCourse") ||
-                                it.callMethodAs<Boolean>("hasSpecial")
+                        it.hasModule("hasCm") || it.hasModule("hasCmStock") ||
+                                it.hasModule("hasGame") || it.hasModule("hasCourse") ||
+                                it.hasModule("hasSpecial")
                     }
                     Log.d("ProtoBufHook: 相关推荐广告过滤 ${before - cards.size}/${before}")
                 }.onFailure { Log.e(it) }
@@ -671,7 +570,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         it.callMethodAs("hasReply")
                     }
                 }
-                if (!(blockCommentGuide || blockViewPageAds || removeHonor || removeUgcSeason ||
+                if (!(blockCommentGuide || blockLiveOrder || blockViewPageAds || removeHonor || removeUgcSeason ||
                             blockActivityTab || blockFanGuide || blockDmFeedback ||
                             blockActivityLabel || removeVideoPopups)) return@run
                 tabModuleList.firstOrNull { it.callMethod("hasIntroduction") == true }?.let {

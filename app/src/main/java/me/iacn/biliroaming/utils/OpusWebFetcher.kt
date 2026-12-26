@@ -58,7 +58,7 @@ object OpusWebFetcher {
         for (url in urls) {
             val html = runCatching { request(context, url) }
                 .onFailure {
-                    Log.d("OpusWeb: 请求异常 $url ${it.javaClass.simpleName}: ${it.message}")
+                    Log.d("OpusWeb: 请求异常 ${it.javaClass.simpleName}")
                 }
                 .getOrNull()
             if (html.isNullOrEmpty()) continue
@@ -70,12 +70,12 @@ object OpusWebFetcher {
                 ?: Regex("\"rid_str\"\\s*:\\s*\"?(\\d+)\"?")
                     .find(html)?.groupValues?.get(1)
             Log.d(
-                "OpusWeb: $url htmlLen=${html.length} textLen=${body?.length ?: -1} " +
-                        "commentType=$commentType commentOid=$commentOid"
+                "OpusWeb: htmlLen=${html.length} textLen=${body?.length ?: -1} " +
+                        "commentType=$commentType"
             )
             val comments = if (commentType != null && !commentOid.isNullOrEmpty()) {
                 runCatching { fetchComments(context, commentType, commentOid) }
-                    .onFailure { Log.d("OpusWeb: 评论抓取异常 ${it.javaClass.simpleName}: ${it.message}") }
+                    .onFailure { Log.d("OpusWeb: 评论抓取异常 ${it.javaClass.simpleName}") }
                     .getOrNull().orEmpty()
             } else {
                 emptyList()
@@ -126,7 +126,7 @@ object OpusWebFetcher {
                 }
             }
         }.onFailure {
-            Log.d("OpusWeb: WBI 评论异常 ${it.javaClass.simpleName}: ${it.message}")
+            Log.d("OpusWeb: WBI 评论异常 ${it.javaClass.simpleName}")
         }
         // 2) 兜底：legacy 评论接口
         val url = "https://api.bilibili.com/x/v2/reply?type=$type&oid=$oid&sort=2&ps=20&pn=1"
@@ -142,7 +142,7 @@ object OpusWebFetcher {
     private fun parseComments(json: String): List<Pair<String, String>> {
         val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
         if (root.optInt("code", -1) != 0) {
-            Log.d("OpusWeb: 评论接口 code=${root.optInt("code")} msg=${root.optString("message")}")
+            Log.d("OpusWeb: 评论接口 code=${root.optInt("code")}")
             return emptyList()
         }
         val data = root.optJSONObject("data") ?: return emptyList()
@@ -206,7 +206,6 @@ object OpusWebFetcher {
             val subUrl = wbiImg.optString("sub_url")
             wbiImgKey = imgUrl.substringAfterLast('/').substringBefore('.')
             wbiSubKey = subUrl.substringAfterLast('/').substringBefore('.')
-            Log.d("OpusWeb: WBI 密钥 img=${wbiImgKey?.take(6)} sub=${wbiSubKey?.take(6)}")
         }
     }
 

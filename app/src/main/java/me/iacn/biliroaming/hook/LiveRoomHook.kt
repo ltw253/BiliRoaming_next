@@ -7,6 +7,15 @@ import me.iacn.biliroaming.utils.from
 
 class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
+        if (sPrefs.getBoolean("disable_auto_float", false) &&
+            packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300) {
+            // 只跳过点击直播小窗时顺带写入的 true，保留设置页和权限弹窗的显式操作。
+            "ajb1".findClassOrNull(mClassLoader)?.hookBeforeMethod("c", Boolean::class.javaPrimitiveType) {
+                if (it.args[0] == true && Throwable().stackTrace.any { frame ->
+                        frame.className == "com.bilibili.live.miniplayer.coordinator.a" && frame.methodName == "a"
+                    }) it.result = null
+            }
+        }
         val liveWatermarkSelected =
             sPrefs.getStringSet("purify_live_popups", emptySet())?.contains("liveWatermark") == true
         if (liveWatermarkSelected || sPrefs.getBoolean("hide_live_watermark", false)) {
@@ -64,6 +73,9 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 隐藏直播间左上角的「bilibili直播 / 房间号」水印层。 */
     private fun hideLiveWatermark() {
+        val hostUnit = runCatching {
+            mClassLoader.loadClass("kotlin.Unit").getField("INSTANCE").get(null)
+        }.getOrDefault(Unit)
         // 9.23：WatermarkServiceImpl 根据直播状态把水印类型切到 Live/Round，阻断该 emit 可保持 Hidden
         runCatching {
             listOf(
@@ -73,9 +85,9 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 val cls = className.from(mClassLoader) ?: return@forEach
                 cls.declaredMethods.filter {
                     it.name == "emit" && it.parameterTypes.size == 2 &&
-                            it.parameterTypes[1] == kotlin.coroutines.Continuation::class.java
+                            it.parameterTypes[1].name == "kotlin.coroutines.Continuation"
                 }.forEach { method ->
-                    method.hookBeforeMethod { param -> param.result = Unit }
+                    method.hookBeforeMethod { param -> param.result = hostUnit }
                 }
             }
         }.onFailure { Log.e(it) }
@@ -84,10 +96,10 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val storeCls = "com.bilibili.live.watermark.store.WatermarkStore".from(mClassLoader)
             storeCls?.declaredMethods?.filter {
                 it.name == "d" && it.parameterTypes.size == 2 &&
-                        it.parameterTypes[1] == kotlin.coroutines.Continuation::class.java
+                        it.parameterTypes[1].name == "kotlin.coroutines.Continuation"
             }?.forEach { method ->
                 method.hookBeforeMethod { param ->
-                    param.result = Unit
+                    param.result = hostUnit
                 }
             }
         }.onFailure { Log.e(it) }
@@ -117,7 +129,9 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val view = param.result as? android.view.View ?: return@hookAfterMethod
             val activity = view.context as? android.app.Activity
                 ?: (view.context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity
-            val resources = activity?.resources ?: view.resources
+            if (activity == null || !activityClass.isInstance(activity) || view === param.args[1])
+                return@hookAfterMethod
+            val resources = activity.resources
             val name = runCatching { resources.getResourceEntryName(resId) }.getOrNull() ?: return@hookAfterMethod
             if (name.contains("watermark", true) || name.contains("water_mark", true)) {
                 view.visibility = android.view.View.GONE
@@ -126,6 +140,7 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     private fun hideWatermarkViews(activity: android.app.Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val root = activity.window?.decorView ?: return
         fun walk(view: android.view.View) {
             val name = if (view.id != android.view.View.NO_ID) {

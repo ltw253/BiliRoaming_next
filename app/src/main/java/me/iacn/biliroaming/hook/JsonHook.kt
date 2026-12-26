@@ -13,7 +13,6 @@ import java.lang.ref.WeakReference
 import java.lang.reflect.Type
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     companion object {
@@ -77,7 +76,11 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         Log.d("startHook: Json")
 
         val hidden = sPrefs.getBoolean("hidden", false)
-        val purifyLivePopups = sPrefs.getStringSet("purify_live_popups", null) ?: setOf()
+        val purifyLivePopups = sPrefs.getStringSet("purify_live_popups", null).orEmpty().toMutableSet()
+        if (sPrefs.getBoolean("no_live_mask", false)) purifyLivePopups.add("liveMask")
+        if (sPrefs.getBoolean("hide_live_watermark", false)) purifyLivePopups.add("liveWatermark")
+        runCatching { startLivePopupPurify(purifyLivePopups) }
+            .onFailure { Log.e(it) }
         val unlockPlayLimit = sPrefs.getBoolean("play_arc_conf", false)
 
         val tabResponseClass =
@@ -420,11 +423,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             Type::class.java,
             "com.alibaba.fastjson.parser.Feature[]"
         ) { param ->
-            // 净化直播间浮窗：广告、各类浮窗、入口都写死在布局里，没有接口字段可删，
-            // 所以在这里借一次 parse 回调做初始化（id / desc / 文案规则 + 直播间生命周期 hook，
-            // 内部只跑一次）
-            startLivePopupPurify(purifyLivePopups)
-
             var result = param.result ?: return@hookAfterMethod
             if (result.javaClass == instance.generalResponseClass)
                 result = result.getObjectField("data") ?: return@hookAfterMethod
@@ -521,11 +519,7 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     /** 进入直播间才安装的临时 hook，离开时卸载。 */
     private val purifyHooks = ArrayList<XC_MethodHook.Unhook>()
 
-    /** parse hook 会被高频调用，这里保证初始化只做一次。 */
-    private val purifyInited = AtomicBoolean(false)
-
     private fun startLivePopupPurify(selected: Set<String>) {
-        if (!purifyInited.compareAndSet(false, true)) return
         if (selected.isEmpty()) return
         purifyAppointment = "appointment" in selected
         purifyVerticalPopup = "verticalPopup" in selected
@@ -573,15 +567,17 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /**
      * 隐藏「直播预约」引导卡后，B 站仍按引导卡高度压缩弹幕区高度
-     * （`vertical.c.a()` 会调用 `LiveRoomChronosGuideServiceImpl.Fd()` 取高度，
-     * 导致弹幕底部与输入框之间空出一截）。`Fd()` 只被这一处布局计算使用，
-     * 勾选「直播预约」时直接返回 0，让弹幕区铺满互动区域。
+     * 9.8 使用 Fd，9.23 使用 Of。仅匹配无参整型高度方法。
      */
     private fun hookChronosGuideHeight() {
         runCatching {
             val cls = "com.bilibili.bililive.room.ui.chronosguidecard.service.LiveRoomChronosGuideServiceImpl"
                 .findClassOrNull(mClassLoader) ?: return@runCatching
-            val unhook = cls.hookBeforeMethod("Fd") { param ->
+            val height = cls.declaredMethods.singleOrNull {
+                (it.name == "Fd" || it.name == "Of") &&
+                    it.parameterTypes.isEmpty() && it.returnType == Int::class.javaPrimitiveType
+            } ?: return@runCatching
+            val unhook = height.hookBeforeMethod { param ->
                 param.result = 0
             }
             chronosHeightHookInstalled = unhook != null
@@ -666,7 +662,7 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun purifyItemOf(view: View): View {
         var current = view
         repeat(4) {
-            val parent = current.parent as? View ?: return current
+            val parent = current.parent as? View ?: return view
             if (parent.javaClass.name.endsWith("RecyclerView")) return current
             current = parent
         }
@@ -703,12 +699,15 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (!isLiveRoomActivity(activity)) return
         if (inLiveRoom && liveActivityRef?.get() === activity) return
         inLiveRoom = true
-        liveActivityRef = WeakReference(activity)
+        val room = WeakReference(activity)
+        liveActivityRef = room
         installPurifyHooks()
         // 直播间是分帧 inflate 的，多扫几个时间点，晚出现的浮层也能被藏掉
         listOf(300L, 800L, 1500L, 3000L, 6000L, 10000L).forEach { delay ->
             uiHandler.postDelayed({
-                if (!activity.isFinishing) purifyTree(activity)
+                val active = room.get() ?: return@postDelayed
+                if (liveActivityRef === room && !active.isFinishing && !active.isDestroyed)
+                    purifyTree(active)
             }, delay)
         }
     }
@@ -755,11 +754,12 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         purifying = true
         try {
+            val previousVisibility = target.visibility
             target.visibility = View.GONE
             // 列表 item 只置 GONE 仍会占着原位（RecyclerView 量高时不看 visibility），
             // 顺手把高度和上下间距归零，弹幕区才不会留一条空白
             if ((target.parent as? View)?.javaClass?.name?.endsWith("RecyclerView") == true) {
-                collapseItem(target)
+                collapseItem(target, previousVisibility)
             }
         } catch (t: Throwable) {
             Log.e("[LivePurify] 隐藏失败：$t")
@@ -824,10 +824,35 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return view.visibility != View.VISIBLE
     }
 
-    private fun collapseItem(view: View) {
+    private fun collapseItem(view: View, previousVisibility: Int) {
         val params = view.layoutParams ?: return
         val margin = params as? ViewGroup.MarginLayoutParams
         if (params.height == 0 && (margin == null || (margin.topMargin == 0 && margin.bottomMargin == 0))) return
+        // 回收前恢复宿主的布局，避免下一条普通弹幕继承零高度。
+        val previousHeight = params.height
+        val minimum = view.minimumHeight
+        val top = margin?.topMargin ?: 0
+        val bottom = margin?.bottomMargin ?: 0
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+
+            override fun onViewDetachedFromWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                val previousGuard = purifying
+                purifying = true
+                try {
+                    if (v.layoutParams === params && params.height == 0) {
+                        params.height = previousHeight
+                        margin?.topMargin = top
+                        margin?.bottomMargin = bottom
+                    }
+                    if (v.minimumHeight == 0) v.minimumHeight = minimum
+                    if (v.visibility == View.GONE) v.visibility = previousVisibility
+                } finally {
+                    purifying = previousGuard
+                }
+            }
+        })
         params.height = 0
         if (margin != null) {
             margin.topMargin = 0

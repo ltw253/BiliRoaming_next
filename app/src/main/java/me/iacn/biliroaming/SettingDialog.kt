@@ -58,6 +58,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
         private val scope = MainScope()
         private lateinit var prefs: SharedPreferences
         private lateinit var biliprefs: SharedPreferences
+        var pendingVideos = emptySet<File>()
         private var counter: Int = 0
         private var customSubtitleDialog: CustomSubtitleDialog? = null
         private lateinit var listView: ListView
@@ -434,52 +435,50 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 }
 
                 PREF_EXPORT, PREF_IMPORT -> {
-                    val file = File(currentContext.filesDir, "../shared_prefs/biliroaming.xml")
                     val uri = data?.data
-                    if (resultCode == RESULT_CANCELED || uri == null) return
-                    when (requestCode) {
-                        PREF_IMPORT -> {
-                            try {
-                                file.bufferedWriter().use { output ->
-                                    activity.contentResolver.openInputStream(uri)
-                                        ?.use { it.bufferedReader().copyTo(output) }
-                                }
-                            } catch (e: Exception) {
-                                Log.toast(e.message ?: "未知错误", true, alsoLog = true)
-                            }
-                            Log.toast("请至少重新打开哔哩漫游设置", true)
+                    if (resultCode != android.app.Activity.RESULT_OK || uri == null) return
+                    runCatching {
+                        if (requestCode == PREF_IMPORT) {
+                            requireNotNull(activity.contentResolver.openInputStream(uri))
+                                .buffered().use(SettingsBackup::restoreFrom)
+                            Log.toast("已导入配置，重启客户端后生效", true)
+                        } else {
+                            requireNotNull(activity.contentResolver.openOutputStream(uri, "wt"))
+                                .buffered().use(SettingsBackup::exportTo)
+                            Log.toast("已导出配置，不含密钥", true)
                         }
-
-                        PREF_EXPORT -> {
-                            try {
-                                file.bufferedReader().use { input ->
-                                    activity.contentResolver.openOutputStream(uri)?.use {
-                                        it.bufferedWriter().use { output ->
-                                            input.copyTo(output)
-                                        }
-                                    }
-                                }
-                            } catch (e: Exception) {
-                                Log.toast(e.message ?: "未知错误", true, alsoLog = true)
-                            }
-                        }
-                    }
+                    }.onFailure { Log.toast("配置读写失败，请检查文件格式和权限", true) }
                 }
 
                 VIDEO_EXPORT -> {
-                    val videosToExport = VideoExportDialog.videosToExport
-                    VideoExportDialog.videosToExport = emptySet()
+                    val pages = pendingVideos
+                    pendingVideos = emptySet()
                     val uri = data?.data
-                    if (resultCode == RESULT_CANCELED || uri == null) return
-                    val targetDir = DocumentFile.fromTreeUri(activity, uri) ?: return
-                    try {
-                        videosToExport.forEach { video ->
-                            targetDir.findOrCreateDir(video.parentFile!!.name)
-                                ?.let { DocumentFile.fromFile(video).copyTo(it) }
+                    if (resultCode != android.app.Activity.RESULT_OK || uri == null) return
+                    if (pages.isEmpty()) {
+                        Log.toast("选择已失效，请重新选择视频", true)
+                        return
+                    }
+                    Log.toast("正在后台导出 ${pages.size} 项", true)
+                    kotlin.concurrent.thread(name = "BiliRoaming-export") {
+                        try {
+                            val root = DocumentFile.fromTreeUri(currentContext, uri)
+                            check(root != null && root.canWrite()) { "目录不可写" }
+                            var completed = 0
+                            pages.forEach { page ->
+                                try {
+                                    val parent = checkNotNull(page.parentFile)
+                                    DocumentFile.fromFile(page).copyTo(root.findOrCreateDir(parent.name))
+                                    completed++
+                                } catch (e: Exception) {
+                                    Log.d("缓存导出失败：${e.javaClass.simpleName}")
+                                }
+                            }
+                            Log.toast(if (completed == pages.size) "导出成功，共 $completed 项"
+                                else "已导出 $completed/${pages.size} 项，请检查剩余空间及目录权限", true)
+                        } catch (e: Exception) {
+                            Log.toast("导出失败，请检查目录权限", true)
                         }
-                        Log.toast("导出成功", true)
-                    } catch (e: Exception) {
-                        Log.toast("${e.message}", alsoLog = true)
                     }
                 }
             }
@@ -583,7 +582,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                     override fun onProgressChanged(
                         seekBar: SeekBar?, progress: Int, fromUser: Boolean
                     ) {
-                        tvHint.text = "${progress * 10}%"
+                        tvHint.text = "${progress.coerceAtLeast(1) * 10}%"
                     }
 
                     override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -591,12 +590,12 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 })
                 val current = prefs.getInt("default_speed", 100)
                 @SuppressLint("SetTextI18n")
-                tvHint.text = "${current * 10}%"
+                tvHint.text = "${current}%"
                 seekBar.progress = current / 10
                 setTitle(R.string.default_speed_title)
                 setNegativeButton(android.R.string.cancel, null)
                 setPositiveButton(android.R.string.ok) { _, _ ->
-                    prefs.edit().putInt("default_speed", seekBar.progress * 10).apply()
+                    prefs.edit().putInt("default_speed", seekBar.progress.coerceAtLeast(1) * 10).apply()
                 }
                 setView(view)
                 show()
@@ -948,7 +947,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                     override fun onProgressChanged(
                         seekBar: SeekBar?, progress: Int, fromUser: Boolean
                     ) {
-                        tvHint.text = "${progress * 10}%"
+                        tvHint.text = "${progress.coerceAtLeast(1) * 10}%"
                     }
 
                     override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -956,12 +955,12 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 })
                 val current = prefs.getInt("long_press_speed", 300)
                 @SuppressLint("SetTextI18n")
-                tvHint.text = "${current * 10}%"
+                tvHint.text = "${current}%"
                 seekBar.progress = current / 10
                 setTitle(R.string.long_press_speed)
                 setNegativeButton(android.R.string.cancel, null)
                 setPositiveButton(android.R.string.ok) { _, _ ->
-                    prefs.edit().putInt("long_press_speed", seekBar.progress * 10).apply()
+                    prefs.edit().putInt("long_press_speed", seekBar.progress.coerceAtLeast(1) * 10).apply()
                 }
                 setView(view)
                 show()
