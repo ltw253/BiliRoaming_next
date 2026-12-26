@@ -45,6 +45,10 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             ),
             // 右上：top_operation_container 右侧的 lynx 运营位
             "topOperationAd" to PurifyRule(ids = listOf("top_operation_right_lynx_container")),
+            // 右上：second line 的「更多直播 / 更多帮玩」入口（无 id 的 ViewGroup，全屏与竖屏共用 desc 标识）
+            "moreLiveEntry" to PurifyRule(
+                descs = listOf("second-line-more-live-entry", "second-line-more-game-together-entry")
+            ),
             // 右下：live_operation_banner_container 里竖排的 lynx 浮窗
             "verticalPopup" to PurifyRule(ids = listOf("vertical_container")),
             // 右下：一起玩 / 购物面板本体及其内部 RecyclerView
@@ -69,8 +73,11 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     "send_gift_layout", "live_send_gift", "tv_gift_num", "tv_shopping_bubble"
                 )
             ),
-            // 右下：9.23 底栏新增的爱心入口（关注 / 粉丝团），隐藏后送礼按钮由 goneMarginEnd 贴回右侧
-            "followHeart" to PurifyRule(ids = listOf("live_bottom_follow_slot"))
+            // 右下：9.23 爱心入口（关注 / 粉丝团）：竖屏为 live_bottom_follow_slot，
+            // 全屏底栏为 live_bottom_fans_club_action；隐藏后送礼按钮由 goneMarginEnd 贴回右侧
+            "followHeart" to PurifyRule(
+                ids = listOf("live_bottom_follow_slot", "live_bottom_fans_club_action")
+            )
         )
     }
 

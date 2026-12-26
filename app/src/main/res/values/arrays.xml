@@ -227,6 +227,7 @@
         <item>系统提示</item>
         <item>直播预约</item>
         <item>右上角广告</item>
+        <item>右上角更多直播/帮玩</item>
         <item>右下角浮窗</item>
         <item>右下角一起玩/购物</item>
         <item>右下角送人气票</item>
@@ -239,6 +240,7 @@
         <item>systemToast</item>
         <item>appointment</item>
         <item>topOperationAd</item>
+        <item>moreLiveEntry</item>
         <item>verticalPopup</item>
         <item>outerPanel</item>
         <item>speedySendGift</item>
