@@ -68,7 +68,9 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 ids = listOf(
                     "send_gift_layout", "live_send_gift", "tv_gift_num", "tv_shopping_bubble"
                 )
-            )
+            ),
+            // 右下：9.23 底栏新增的爱心入口（关注 / 粉丝团），隐藏后送礼按钮由 goneMarginEnd 贴回右侧
+            "followHeart" to PurifyRule(ids = listOf("live_bottom_follow_slot"))
         )
     }
 

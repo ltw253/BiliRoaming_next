@@ -231,6 +231,7 @@
         <item>右下角一起玩/购物</item>
         <item>右下角送人气票</item>
         <item>右下角送礼</item>
+        <item>右下角爱心</item>
     </string-array>
         <string-array name="live_popup_values">
         <item>liveWatermark</item>
@@ -242,6 +243,7 @@
         <item>outerPanel</item>
         <item>speedySendGift</item>
         <item>sendGift</item>
+        <item>followHeart</item>
     </string-array>
     <string-array name="half_screen_quality_entries">
         <item>默认</item>
