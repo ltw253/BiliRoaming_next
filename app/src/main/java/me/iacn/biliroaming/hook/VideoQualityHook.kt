@@ -10,7 +10,13 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         fun halfQnRaw() = qualityPrefValue("half_screen_quality")
         fun fullQnRaw() = qualityPrefValue("full_screen_quality")
         // half_screen_quality == 1 是"跟随全屏/默认"的哨兵值，不是真实 qn。
-        fun effectiveHalfQn(): Int = halfQnRaw().let { if (it == 1) fullQnRaw() else it }
+        fun effectiveHalfQn(): Int {
+            val (half, full) = playbackQualities()
+            return if (half == 1) full else half
+        }
+        val hasHalf = hasQualityPreference("half_screen_quality")
+        val hasFull = hasQualityPreference("full_screen_quality")
+        if (!hasHalf && !hasFull) return
         val halfScreenQuality = halfQnRaw()
         val fullScreenQuality = fullQnRaw()
         val effectiveHalfQuality = effectiveHalfQn()
@@ -18,20 +24,25 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             "startHook: VideoQuality half=$halfScreenQuality full=$fullScreenQuality " +
                     "effectiveHalf=$effectiveHalfQuality"
         )
-        if (effectiveHalfQuality != 0) {
-            instance.playerPreloadHolderClass?.replaceAllMethods(instance.getPreload()) { null }
+        if (hasHalf) {
+            instance.playerPreloadHolderClass?.hookBeforeAllMethods(instance.getPreload()) { param ->
+                if (effectiveHalfQn() > 0) param.result = null
+            }
             instance.playerQualityServices().forEach { (clazz, getDefaultQnThumb) ->
-                clazz?.replaceAllMethods(getDefaultQnThumb) { effectiveHalfQuality }
+                clazz?.hookBeforeAllMethods(getDefaultQnThumb) { param ->
+                    effectiveHalfQn().takeIf { it > 0 }?.let { param.result = it }
+                }
             }
         }
-        if (fullScreenQuality != 0) {
-            instance.playerSettingHelperClass?.replaceMethod(instance.getDefaultQn()) { fullScreenQuality }
+        if (hasFull) {
+            instance.playerSettingHelperClass?.hookBeforeMethod(instance.getDefaultQn()) { param ->
+                fullQnRaw().takeIf { it > 0 }?.let { param.result = it }
+            }
         }
 
-        if (effectiveHalfQuality != 0 || fullScreenQuality != 0) {
-            val desiredQn = if (fullScreenQuality != 0) fullScreenQuality else effectiveHalfQuality
+        run {
             // 9.8.0+: 播放器画质为“自动”时会调用 setUserQn(0)，这里强制成设定值；
-            // 同时关闭自动画质切换，避免随后又被 ABR 改回
+            // 只调整当前会话的读取，不把默认画质写回宿主的持久设置。
             val abrClass = "tv.danmaku.videoplayer.coreV2.ABRManagerKt"
                 .findClassOrNull(mClassLoader)
             Log.d("VideoQuality ABRManagerKt=${abrClass != null}")
@@ -42,11 +53,12 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val settingCompanion = "tv.danmaku.biliplayerv2.service.setting.IPlayerSettingService\$Companion"
                 .findClassOrNull(mClassLoader)
             Log.d("VideoQuality settingCompanion=${settingCompanion != null}")
-            settingCompanion?.hookBeforeMethod(
-                "putBoolean", String::class.java, Boolean::class.java
+            settingCompanion?.hookAfterMethod(
+                "getBoolean", String::class.java, Boolean::class.javaPrimitiveType
             ) { param ->
-                if (param.args[0] == "pref_player_mediaSource_quality_auto_switch") {
-                    param.args[1] = false
+                if (!param.hasThrowable() && param.args[0] == "pref_player_mediaSource_quality_auto_switch" &&
+                    (fullQnRaw() > 0 || effectiveHalfQn() > 0)) {
+                    param.result = false
                 }
             }
 
@@ -106,10 +118,12 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
-        if (effectiveHalfQuality != 0 || fullScreenQuality != 0) {
+        run {
             instance.autoSupremumQualityClass?.hookBeforeConstructor(
                 *Array(6) { Int::class.javaPrimitiveType }
             ) { param ->
+                val (half, fullScreenQuality) = playbackQualities()
+                val effectiveHalfQuality = if (half == 1) fullScreenQuality else half
                 if (effectiveHalfQuality != 0) {
                     param.args[0] = effectiveHalfQuality    // loginHalf
 
@@ -134,7 +148,7 @@ class VideoQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 //     isFullscreen -> loginHalf
                 //     else -> unloginHalf
                 // }
-                param.args[2] = true
+                if (fullQnRaw() > 0 || effectiveHalfQn() > 0) param.args[2] = true
             }
         }
     }

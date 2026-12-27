@@ -7,6 +7,22 @@ import me.iacn.biliroaming.utils.from
 
 class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
+        if (sPrefs.getBoolean("disable_slide_left", false) &&
+            packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300) {
+            // 9230300 的左滑是 k6f1.i → zdg1.onChanged → U0 主动 openDrawer。
+            // 按钮经 ydg1 进入同一个 U0；不要锁 DrawerLayout 或禁用整个播放器的触摸事件。
+            runCatching {
+                val observer = mClassLoader.loadClass("zdg1")
+                val panel = mClassLoader.loadClass("com.bilibili.bililive.room.ui.topic.slide.b")
+                observer.getDeclaredConstructor(panel, panel)
+                observer.getDeclaredMethod("onChanged", Any::class.java).hookBeforeMethod { param ->
+                    if (param.args.firstOrNull() != true) return@hookBeforeMethod
+                    // false 仍让原逻辑处理引导条和视图初始化。
+                    param.args[0] = false
+                    Log.dThrottled("lockLiveDrawer", "LiveRoom: 拦截左滑抽屉")
+                }
+            }.onFailure { Log.d("LiveRoom: 跳过左滑限制 $it") }
+        }
         if (sPrefs.getBoolean("disable_auto_float", false) &&
             packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300) {
             // 只跳过点击直播小窗时顺带写入的 true，保留设置页和权限弹窗的显式操作。

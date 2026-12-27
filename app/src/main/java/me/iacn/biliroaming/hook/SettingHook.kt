@@ -16,6 +16,24 @@ import java.lang.reflect.Proxy
 class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private var startSetting = false
 
+    // 由宿主主进程显示，不依赖主功能开关。成功显示后才标记，窗口失效下次再试。
+    private fun showArm32Notice(activity: Activity) {
+        if (is64 || sPrefs.getBoolean(SettingsBackup.ARM32_NOTICE, false)) return
+        activity.window.decorView.post {
+            if (activity.isFinishing || activity.isDestroyed ||
+                sPrefs.getBoolean(SettingsBackup.ARM32_NOTICE, false)) return@post
+            runCatching {
+                android.app.AlertDialog.Builder(activity)
+                    .setTitle("哔哩漫游 · 32 位客户端")
+                    .setMessage("当前使用的是 32 位哔哩哔哩，长按倍速暂不支持超过 300%（3 倍速）。如需更高倍速，请使用受支持的 64 位客户端。")
+                    .setPositiveButton("知道了", null)
+                    .show()
+                sPrefs.edit().putBoolean(SettingsBackup.ARM32_NOTICE, true).apply()
+                Log.d("Arm32Notice: shown")
+            }.onFailure { Log.e(it) }
+        }
+    }
+
     /** 已确认含菜单数据的适配器类（弱引用，避免泄漏）。 */
     private val knownMenuAdapterClasses: MutableSet<Class<*>> =
         java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
@@ -74,7 +92,6 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         "remove_live_mask" to "no_live_mask",
         "remove_live_watermark" to "hide_live_watermark",
         "block_comment_only_at" to "comment_filter_block_at_comment",
-        "custom_update" to "block_update",
         "always_mini_play" to "allow_mini_play",
         "no_colorful_danmaku" to "disable_vip_dm_colorful",
         "force_old_favorite" to "old_fav",
@@ -84,7 +101,6 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         "block_popular_top_entrance" to "hide_top_entrance_popular",
         "block_popular_topic_list" to "hide_topic_list_popular",
         "block_popular_rcmd_up" to "hide_suggest_follow_popular",
-        "disable_slide_left" to "forbid_switch_live_room",
         "block_bangumi_page_ads" to "block_view_page_ads",
         "disable_player_long_press" to "forbid_player_long_click_accelerate"
     )
@@ -166,6 +182,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 SettingDialog.show(activity)
             }
             scheduleTabScan(activity)
+            showArm32Notice(activity)
         }
 
         // 图片取色：监听宿主 Activity 的 onActivityResult 拿到用户选择的图片

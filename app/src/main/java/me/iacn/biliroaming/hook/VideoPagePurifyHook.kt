@@ -103,9 +103,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     if (visibility == View.GONE) return@hookBeforeMethod
                     if (handled.isEmpty()) return@hookBeforeMethod
                     val view = param.thisObject as? View ?: return@hookBeforeMethod
-                    if (view in handled ||
-                        (removeCharge && chargeId != 0 && view.id == chargeId)
-                    ) {
+                    if (view in handled) {
                         param.args[0] = View.GONE
                     }
                 }
@@ -198,7 +196,8 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val list = view.parent as? ViewGroup ?: return false
         if (!list.javaClass.name.endsWith(RECYCLER_CLASS_SUFFIX)) return false
         val page = list.parent as? ViewGroup ?: return false
-        if (introContainerId == 0 || recyclerId == 0) return true
+        // 资源映射缺失时不能把全站所有无 ID 的 Compose 列表项当作视频提及。
+        if (introContainerId == 0 || recyclerId == 0) return false
         return page.findViewById<View>(introContainerId) != null
     }
 

@@ -320,7 +320,7 @@
     <string name="skip_reward_ad_summary">有了这个，终于能过第二关了😋（需重启两次哔哩哔哩）</string>
     <string name="purify_story_video_ad_title">净化竖屏模式广告/推广</string>
     <string name="purify_story_video_ad_summary">有了这个，连第一关都看不到了😭</string>
-    <string name="long_press_speed_summary">粉版 9.23 已适配部分 IJK 播放器，长按最高可设 1000%。高帧率视频或其他播放器仍可能限速。</string>
+    <string name="long_press_speed_summary">32 位客户端最高 300%。64 位粉版 9.23 的部分 IJK 播放器最高可设 1000%。高帧率视频或其他播放器仍可能限速。</string>
     <string name="long_press_speed">长按播放速度设置</string>
 
     <!-- Material Design 3 设置界面 -->
@@ -440,13 +440,13 @@
     <string name="ext_full_screen_quality_title">Wi-Fi网络视频全屏清晰度</string>
     <string name="ext_full_screen_quality_mobile_title">移动网络视频全屏清晰度</string>
     <string name="ext_mini_follow_full_title">小窗清晰度跟随全屏清晰度</string>
-    <string name="ext_mini_follow_full_summary">视频小窗清晰度跟随全屏清晰度</string>
+    <string name="ext_mini_follow_full_summary">小窗按当前网络跟随对应的全屏清晰度（Wi-Fi 或流量），设为「默认」时由播放器决定</string>
     <string name="ext_subtitle_translate_server_title">翻译服务提供商</string>
     <string name="ext_customize_subtitle_style_title">字幕样式</string>
     <string name="ext_mini_subtitle_title">小窗显示字幕</string>
     <string name="ext_mini_subtitle_summary">显示已选字幕，重新进入小窗后生效</string>
     <string name="ext_subtitle_import_save_title">导入及保存字幕</string>
-    <string name="ext_subtitle_import_save_summary">字幕选择面板添加导入及保存字幕按钮，允许导入ass、srt、vtt、bcc(json)类型的字幕，以srt或bcc格式保存字幕</string>
+    <string name="ext_subtitle_import_save_summary">字幕面板或长按播放器进度时间：导入 SRT、ASS、VTT、BCC，导出 SRT 或 BCC。可选记住最近一个视频的字幕，仅存本机</string>
     <string name="ext_auto_select_ai_subtitle_title">自动选择AI中文字幕</string>
     <string name="ext_auto_select_ai_subtitle_summary">当视频没有CC中文字幕时，自动选择可用的AI中文字幕</string>
     <string name="ext_mini_danmaku_title">小窗显示弹幕</string>
@@ -514,8 +514,6 @@
     <string name="ext_switch_dark_dialog_summary">当深色跟随系统启用时，点击右上角切换深色模式图标时弹框确认，防止误触</string>
     <string name="ext_remove_live_mask_title">移除马赛克遮罩</string>
     <string name="ext_remove_live_mask_summary">移除部分直播间官方添加的屏幕内容马赛克遮罩</string>
-    <string name="ext_default_max_qn_title">默认原画</string>
-    <string name="ext_default_max_qn_summary">进入直播间时默认选择原画画质，会降低直播间的加载速度</string>
     <string name="ext_disable_slide_left_title">禁止向左滑动弹出抽屉</string>
     <string name="ext_disable_slide_left_summary">侧滑返回时容易误触</string>
     <string name="ext_disable_auto_float_title">禁止自动开启小窗播放</string>
@@ -530,7 +528,7 @@
     <string name="ext_block_activity_label_title">隐藏标题旁的标签</string>
     <string name="ext_block_activity_label_summary">例如活动、热门等</string>
     <string name="ext_time_airborne_title">时间点空降</string>
-    <string name="ext_time_airborne_summary">使所有带有时间点的弹幕、分P或交互视频评论内的时间点均可以空降</string>
+    <string name="ext_time_airborne_summary">在视频评论的自由复制弹窗中点击时间，跳到当前视频的对应进度</string>
     <string name="ext_block_comment_rating_title">隐藏评论区顶部评分卡片</string>
     <string name="ext_check_comment_title">报告评论审查结果</string>
     <string name="ext_check_comment_summary">检测评论是否正常发布并公开，结果仅供参考</string>
@@ -582,8 +580,8 @@
     <string name="ext_disable_comm_skin_summary">启用自制主题后会默认禁用节日主题</string>
     <string name="ext_skin_title">启用自制主题</string>
     <string name="ext_skin_json_pref_title">导入自制主题配置</string>
-    <string name="ext_custom_update_title">允许检查预构建包更新</string>
-    <string name="ext_custom_update_summary">允许APP检查作者官方项目提供的预构建漫游X集成包更新</string>
+    <string name="ext_custom_update_title">检查模块预发布版</string>
+    <string name="ext_custom_update_summary">在漫游设置中检查本项目的预发布版，不改变哔哩哔哩客户端的更新设置</string>
     <string name="ext_disable_hot_patch_title">禁止热更新</string>
     <string name="ext_disable_hot_patch_summary">禁止APP热更新，防止模块功能失效，但在没有更新APP的情况下可能错过官方严重BUG的修复。</string>
     <string name="ext_prefs_clear_app_icon_title">干净的APP图标</string>

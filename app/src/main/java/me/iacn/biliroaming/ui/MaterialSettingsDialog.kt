@@ -1079,7 +1079,8 @@ class MaterialSettingsDialog private constructor(
         "force_th_comment", "add_custom_button",
         // 播放器增强（参考包移植，尚待逐项验证）
         "auto_select_ai_subtitle", "remember_playback_speed",
-        "disable_segmented_section", "clear_audio",
+        "disable_segmented_section", "clear_audio", "remove_video_screenshot_watermark",
+        "subtitle_import_save", "time_airborne",
         // 视频详情页
         "block_fan_guide", "block_activity_label", "block_dm_feedback",
         "relate_keyword_filter", "block_back", "fake_not_in_multi_window",
@@ -1089,7 +1090,7 @@ class MaterialSettingsDialog private constructor(
         "block_comment_rating", "block_comment_feedback", "pic_no_fold",
         "block_follow_button",
         // 直播（PR #14 新净化规则；9.23 部分场景已验证）
-        "purify_live_popups", "disable_slide_left",
+        "purify_live_popups", "disable_slide_left", "hide_live_banner", "not_suicide",
         // 首页与动态
         "force_tablet_mode", "prefer_video_tab",
         "purify_city", "purify_campus", "filter_apply_to_video",
@@ -1115,13 +1116,13 @@ class MaterialSettingsDialog private constructor(
     // 已尝试定位/接线但仍未实现的功能（诚实标注为「未实现」）
     private val unimplementedKeys = setOf(
         "old_fav",
-        "subtitle_translate_server", "subtitle_import_save",
-        "remove_video_screenshot_watermark", "trial_vip_quality",
-        "time_airborne", "force_old_comments", "live_no_block",
+        "subtitle_translate_server",
+        "trial_vip_quality",
+        "force_old_comments", "live_no_block",
         "dynamic_force_old_tab", "add_article_tab", "ignore_blacklist",
         "block_tips", "add_thai_animation", "add_thai_movie",
         "grpc_proxies", "delay_download_modules", "auto_receive_coupon", "enable_doc_provider",
-        "disallow_collect_privacy_info", "disable_non_official_alert", "not_suicide", "disable_comm_skin",
+        "disallow_collect_privacy_info", "disable_non_official_alert", "disable_comm_skin",
         "skin",
     )
     private val deprecatedKeys = emptySet<String>()

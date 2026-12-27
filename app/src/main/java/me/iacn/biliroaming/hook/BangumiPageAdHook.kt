@@ -5,7 +5,7 @@ import me.iacn.biliroaming.utils.*
 
 class BangumiPageAdHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
-        if (!sPrefs.getBoolean("block_view_page_ads", false)) return
+        if (!sPrefs.getBoolean("block_view_page_ads", true)) return
         Log.d("startHook: BangumiPageAd")
 
         val oGVActivityVoHooker: Hooker = { param ->
@@ -13,8 +13,12 @@ class BangumiPageAdHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             for (i in args.indices) {
                 when (val item = args[i]) {
                     is Int -> args[i] = 0
-                    is MutableList<*> -> item.clear()
-                    else -> args[i] = null
+                    // emptyList()/只读列表不可 clear，且原列表可能在其它页面共用。
+                    is List<*> -> if ((param.method as java.lang.reflect.Constructor<*>)
+                            .parameterTypes[i].isAssignableFrom(ArrayList::class.java))
+                        args[i] = arrayListOf<Any>()
+                    else -> if (item != null && item.javaClass.simpleName.startsWith("Ogv"))
+                        args[i] = null
                 }
             }
         }

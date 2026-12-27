@@ -31,7 +31,7 @@ import me.iacn.biliroaming.hook.SettingHook
 import me.iacn.biliroaming.ui.M3
 import me.iacn.biliroaming.ui.M3Switch
 import me.iacn.biliroaming.ui.MaterialThemeHelper
-import me.iacn.biliroaming.utils.fetchJson
+import me.iacn.biliroaming.utils.ReleaseUpdates
 import org.json.JSONObject
 
 /**
@@ -562,7 +562,11 @@ class MainActivity : Activity() {
 
     private fun checkUpdate() {
         scope.launch {
-            val result = fetchJson(getString(R.string.version_url)) ?: return@launch
+            val result = ReleaseUpdates.latest(getString(R.string.version_url), false)
+            if (result == null) {
+                updateSummary.text = "无法检查更新，点击查看发布页"
+                return@launch
+            }
             val newest = parseLatestVersion(result)
             if (newest.isNotEmpty()) {
                 latestVersion = newest
@@ -570,8 +574,8 @@ class MainActivity : Activity() {
                     .filter { it.isNotBlank() }
                     .joinToString("\n") { it.trimStart('#', ' ') }
                 versionSummary.text = "版本 ${BuildConfig.VERSION_NAME}"
-                updateSummary.text = if (BuildConfig.VERSION_NAME == newest) {
-                    "已是最新版本（$newest）"
+                updateSummary.text = if (!ReleaseUpdates.isNewer(newest, BuildConfig.VERSION_NAME)) {
+                    "没有更新的正式版本"
                 } else {
                     "发现新版本 $newest"
                 }
@@ -585,7 +589,7 @@ class MainActivity : Activity() {
 
     private fun onClickUpdate() {
         val newest = latestVersion
-        if (newest != null && newest != BuildConfig.VERSION_NAME) {
+        if (newest != null && ReleaseUpdates.isNewer(newest, BuildConfig.VERSION_NAME)) {
             AlertDialog.Builder(this, R.style.Theme_BiliRoaming_MaterialDialog)
                 .setTitle("发现新版本 $newest")
                 .setMessage(latestBody?.take(600)?.ifEmpty { null } ?: "点击确定打开下载页面")
@@ -595,7 +599,7 @@ class MainActivity : Activity() {
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
         } else {
-            Toast.makeText(this, "当前已是最新版本", Toast.LENGTH_SHORT).show()
+            if (newest != null) Toast.makeText(this, "没有更新的正式版本", Toast.LENGTH_SHORT).show()
             openUrl(getString(R.string.update_url))
         }
     }

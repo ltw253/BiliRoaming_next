@@ -16,6 +16,13 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.View
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.webkit.WebView
+import org.json.JSONArray
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.ImageView
 import me.iacn.biliroaming.utils.*
 import java.io.File
@@ -29,11 +36,250 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     override fun startHook() {
         if (!sPrefs.getBoolean(PREF_KEY, false)) return
+        if (getVersionCode(packageName) == 9230300) {
+            runCatching { installLiveFeedback() }.onFailure { Log.e(it) }
+            runCatching { installSpaceCovers() }.onFailure { Log.e(it) }
+            runCatching { installFollowingVideoCover() }.onFailure { Log.e(it) }
+            runCatching { installOgvCovers() }.onFailure { Log.e(it) }
+        }
         // Register the click handler before adding a synthetic item to its menu.
         installMenu("frt2", "a", 8, "ert2", "xl90")
         installMenu("com.bilibili.pegasus.card.base.CardClickProcessor", "e", 5,
             "com.bilibili.pegasus.card.base.CardClickProcessor\$d", "on90\$a")
         installMenu("Ns0.v", "b", 6, "Ns0.y")
+    }
+
+    // 不暴露 JS 接口。只在本地空间页长按后查询当前命中的投稿封面。
+    private fun installSpaceCovers() {
+        val space = "com.bilibili.app.authorspace.local.LocalAuthorSpaceActivity"
+            .findClassOrNull(mClassLoader) ?: return
+        CurrentActivity.install()
+        var pending: Runnable? = null
+        var downX = 0f
+        var downY = 0f
+        var slop = 0
+        WebView::class.java.hookBeforeMethod("onTouchEvent", MotionEvent::class.java) { param ->
+            val activity = CurrentActivity.activity ?: return@hookBeforeMethod
+            if (!space.isInstance(activity)) return@hookBeforeMethod
+            val web = param.thisObject as? WebView ?: return@hookBeforeMethod
+            val event = param.args[0] as? MotionEvent ?: return@hookBeforeMethod
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1 &&
+                kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop)
+                return@hookBeforeMethod
+            pending?.let { mainHandler.removeCallbacks(it) }
+            pending = null
+            if (event.actionMasked != MotionEvent.ACTION_DOWN || web.width <= 0 || web.height <= 0)
+                return@hookBeforeMethod
+            val url = web.url ?: return@hookBeforeMethod
+            val page = android.net.Uri.parse(url)
+            if (page.host != "hilo.bilibili.com" ||
+                !page.path.orEmpty().startsWith("/author_space/")) return@hookBeforeMethod
+            downX = event.x
+            downY = event.y
+            slop = ViewConfiguration.get(web.context).scaledTouchSlop
+            val x = downX / web.width
+            val y = downY / web.height
+            val task = Runnable {
+                pending = null
+                if (!web.isAttachedToWindow || !web.hasWindowFocus() || web.url != url ||
+                    CurrentActivity.activity !== activity) return@Runnable
+                web.evaluateJavascript("""
+                    (function(){
+                      const node = document.elementFromPoint(innerWidth * $x, innerHeight * $y);
+                      const cover = node && node.closest('.video-list-card__cover__content');
+                      const card = cover && cover.closest('.video-list-card-wrap');
+                      const img = cover && cover.querySelector('img.video-list-card__cover, .video-list-card__cover img');
+                      if (!card || !img) return null;
+                      const title = card.querySelector('.video-list-card__title');
+                      return [img.currentSrc || img.src, title ? title.textContent.slice(0,100) : ''];
+                    })()
+                """.trimIndent()) { result ->
+                    if (!web.isAttachedToWindow || !web.hasWindowFocus() || web.url != url ||
+                        CurrentActivity.activity !== activity) return@evaluateJavascript
+                    val data = runCatchingOrNull { JSONArray(result) } ?: return@evaluateJavascript
+                    val image = normalizeCoverUrl(data.optString(0)) ?: return@evaluateJavascript
+                    val uri = android.net.Uri.parse(image)
+                    if (uri.scheme != "https" || uri.host?.endsWith(".hdslb.com") != true ||
+                        uri.userInfo != null || uri.port !in listOf(-1, 443)) return@evaluateJavascript
+                    val original = image.substringBefore('@').takeIf { uri.path?.startsWith("/bfs/") == true }
+                        ?: image
+                    android.app.AlertDialog.Builder(activity)
+                        .setItems(arrayOf(MENU_TITLE_SAVE_COVER)) { _, _ ->
+                            saveCoverAsync(activity, original, null, data.optString(1))
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                    Log.d("LongPressSaveCover: space video")
+                }
+            }
+            pending = task
+            mainHandler.postDelayed(task, ViewConfiguration.getLongPressTimeout().toLong())
+        }
+    }
+
+    private var ogvDown = -1L
+    private var ogvCover: String? = null
+
+    // 动画/影视分区的封面是 Compose 图片。仅记录收到按下事件的图，不按标题猜测。
+    private fun installOgvCovers() {
+        val cls = "mcw1".findClassOrNull(mClassLoader) ?: return
+        val spy = "androidx.compose.ui.input.pointer.PointerInteropFilter_androidKt"
+            .findClassOrNull(mClassLoader)?.declaredMethods?.singleOrNull {
+                it.name == "motionEventSpy" && it.parameterTypes.size == 2
+            } ?: return
+        val modifier = spy.parameterTypes[0]
+        val function = spy.parameterTypes[1]
+        val unit = mClassLoader.loadClass("kotlin.Unit").getField("INSTANCE").get(null)
+        val companion = modifier.getField("Companion").get(null)
+        val methods = cls.declaredMethods.filter {
+            val types = it.parameterTypes
+            ((it.name == "b" && types.size == 7) || (it.name == "f" && types.size == 5)) &&
+                types.last() == String::class.java && types[types.size - 2] == modifier &&
+                types[types.size - 3].name == "androidx.compose.runtime.Composer"
+        }
+        for (method in methods) method.hookBeforeMethod { param ->
+            val url = normalizeCoverUrl(param.args.last() as? String) ?: return@hookBeforeMethod
+            val uri = android.net.Uri.parse(url)
+            if (uri.scheme != "https" || uri.host?.endsWith(".hdslb.com") != true) return@hookBeforeMethod
+            val index = param.args.size - 2
+            val original = param.args[index] ?: companion ?: return@hookBeforeMethod
+            val callback = java.lang.reflect.Proxy.newProxyInstance(mClassLoader, arrayOf(function)) { self, m, args ->
+                when (m.name) {
+                    "hashCode" -> System.identityHashCode(self)
+                    "equals" -> self === args?.firstOrNull()
+                    "toString" -> "CoverTouch"
+                    else -> {
+                        val event = args?.firstOrNull() as? MotionEvent
+                        if (event != null && event.actionMasked == MotionEvent.ACTION_DOWN) {
+                            ogvDown = event.downTime
+                            ogvCover = url
+                        }
+                        unit
+                    }
+                }
+            }
+            param.args[index] = spy.invoke(null, original, callback) ?: return@hookBeforeMethod
+        }
+    }
+
+    // 从当前绑定的 holder 取原图，内联自动播放后 dy_video_cover 可能已不可见。
+    private fun installFollowingVideoCover() {
+        val holder = "iib0".findClassOrNull(mClassLoader) ?: return
+        val model = "c6q1".findClassOrNull(mClassLoader) ?: return
+        if (holder.getDeclaredField("d").type.name != "ckb0" ||
+            model.getDeclaredField("n").type != String::class.java) return
+        val views = java.util.WeakHashMap<View, java.lang.ref.WeakReference<Any>>()
+        val ids = listOf("dy_player_wrapper", "dy_live_img_cover", "dy_video_cover")
+            .map { getId(it) }.filter { it > 0 }
+        if (ids.isEmpty()) return
+        holder.declaredMethods.single { it.name == "p0" && it.parameterTypes.size == 4 }
+            .hookAfterMethod { param ->
+                val row = param.thisObject.getObjectFieldOrNull("itemView") as? View ?: return@hookAfterMethod
+                if (!model.isInstance(param.args[0])) {
+                    views.remove(row)
+                    return@hookAfterMethod
+                }
+                views[row] = java.lang.ref.WeakReference(param.thisObject)
+            }
+        var tracking = false
+        var x = 0f
+        var y = 0f
+        var slop = 0
+        android.app.Activity::class.java.hookBeforeMethod(
+            "dispatchTouchEvent", MotionEvent::class.java
+        ) { param ->
+            val event = param.args[0] as? MotionEvent ?: return@hookBeforeMethod
+            val activity = param.thisObject as? android.app.Activity ?: return@hookBeforeMethod
+            if (activity.javaClass.name != "tv.danmaku.bili.MainActivityV2") return@hookBeforeMethod
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    ogvCover = null
+                    tracking = true
+                    x = event.rawX
+                    y = event.rawY
+                    slop = ViewConfiguration.get(activity).scaledTouchSlop
+                }
+                MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(x - event.rawX) > slop ||
+                    kotlin.math.abs(y - event.rawY) > slop) tracking = false
+                MotionEvent.ACTION_UP -> {
+                    if (!tracking) return@hookBeforeMethod
+                    tracking = false
+                    if (event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() ||
+                        !activity.hasWindowFocus() || kotlin.math.abs(x - event.rawX) > slop ||
+                        kotlin.math.abs(y - event.rawY) > slop) return@hookBeforeMethod
+                    val animation = ogvCover
+                    if (animation != null && ogvDown == event.downTime) {
+                        ogvCover = null
+                        android.app.AlertDialog.Builder(activity)
+                            .setItems(arrayOf(MENU_TITLE_SAVE_COVER)) { _, _ ->
+                                saveCoverAsync(activity, animation, null, null)
+                            }.setNegativeButton(android.R.string.cancel, null).show()
+                        event.action = MotionEvent.ACTION_CANCEL
+                        Log.d("LongPressSaveCover: ogv video")
+                        return@hookBeforeMethod
+                    }
+                    val rect = android.graphics.Rect()
+                    fun hit(v: View) = v.isShown && v.getGlobalVisibleRect(rect) &&
+                        rect.contains(x.toInt(), y.toInt())
+                    for ((row, ref) in views) {
+                        if (row.rootView !== activity.window.decorView || !hit(row)) continue
+                        if (ids.none { id -> row.findViewById<View>(id)?.let { hit(it) } == true }) continue
+                        val data = ref.get()?.getObjectFieldOrNull("d") ?: continue
+                        if (!model.isInstance(data)) continue
+                        val url = normalizeCoverUrl(data.getObjectFieldOrNull("n") as? String) ?: continue
+                        if (android.net.Uri.parse(url).host?.endsWith(".hdslb.com") != true) continue
+                        val title = data.getObjectFieldOrNull("m") as? String
+                        android.app.AlertDialog.Builder(activity)
+                            .setItems(arrayOf(MENU_TITLE_SAVE_COVER)) { _, _ ->
+                                saveCoverAsync(activity, url, null, title)
+                            }.setNegativeButton(android.R.string.cancel, null).show()
+                        event.action = MotionEvent.ACTION_CANCEL
+                        Log.d("LongPressSaveCover: following video")
+                        return@hookBeforeMethod
+                    }
+                }
+                else -> tracking = false
+            }
+        }
+    }
+
+    // 9.23 直播频道的反馈面板不使用 Pegasus。只改当前弹窗，不改原生反馈数据和索引。
+    private fun installLiveFeedback() {
+        val adapter = "com.bilibili.bililive.biz.livehome.indexfeed.ui.live.home.LiveHomeFeedBackAdapter"
+            .findClassOrNull(mClassLoader) ?: return
+        adapter.hookAfterAllConstructors { param ->
+            val callback = param.args.getOrNull(1) ?: return@hookAfterAllConstructors
+            val field = when (callback.javaClass.name) {
+                "ax81" -> "d"
+                "co41" -> "f"
+                else -> return@hookAfterAllConstructors
+            }
+            val card = callback.getObjectFieldOrNull("c")?.getObjectFieldOrNull("j")
+                ?: return@hookAfterAllConstructors
+            if (card.javaClass.simpleName != "LiveHomeSmallCard") return@hookAfterAllConstructors
+            val cover = listOf("cover", "systemCover").firstNotNullOfOrNull {
+                (card.getObjectFieldOrNull(it) as? String)?.takeIf(String::isNotBlank)
+            } ?: return@hookAfterAllConstructors
+            val title = card.getObjectFieldOrNull("title") as? String
+            val dialog = callback.getObjectFieldOrNull(field) as? android.app.Dialog
+                ?: return@hookAfterAllConstructors
+            val root = dialog.getObjectFieldOrNull("b")?.callMethodOrNull("getRoot") as? LinearLayout
+                ?: return@hookAfterAllConstructors
+            if (root.findViewWithTag<View>(SAVE_ROW) != null || root.orientation != LinearLayout.VERTICAL)
+                return@hookAfterAllConstructors
+            val row = TextView(root.context).apply {
+                tag = SAVE_ROW
+                text = MENU_TITLE_SAVE_COVER
+                gravity = android.view.Gravity.CENTER
+                textSize = 16f
+                minimumHeight = (48 * resources.displayMetrics.density).toInt()
+                setOnClickListener {
+                    dialog.dismiss()
+                    saveCoverAsync(context, cover, null, title)
+                }
+            }
+            root.addView(row, minOf(1, root.childCount),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            Log.d("LongPressSaveCover: live feedback row")
+        }
     }
 
     private fun installMenu(name: String, method: String, count: Int, vararg callbacks: String) {
@@ -290,7 +536,7 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 }
             }
             val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            resolver.update(uri, done, null, null)
+            if (resolver.update(uri, done, null, null) != 1) throw IOException("Cannot publish cover")
             null
         } catch (e: Throwable) {
             Log.e(e)
@@ -328,6 +574,7 @@ class LongPressSaveCoverHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     companion object {
         private const val MENU_TITLE_SAVE_COVER = "保存封面"
+        private const val SAVE_ROW = "biliroaming.live.cover"
         private const val PREF_KEY = "long_press_save_cover"
         private const val THREAD_NAME = "BiliRoaming-SaveCover"
         private const val ALBUM_NAME = "BiliRoaming"

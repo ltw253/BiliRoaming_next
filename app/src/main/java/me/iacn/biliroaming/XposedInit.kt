@@ -57,6 +57,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     Log.d("BiliRoaming version: ${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) from $modulePath${if (isBuiltIn) "(BuiltIn)" else ""}")
                     Log.d("Bilibili version: ${getPackageVersion(lpparam.packageName)} (${if (is64) "64" else "32"}bit)")
                     Log.d("SDK: ${Build.VERSION.RELEASE}(${Build.VERSION.SDK_INT}); Phone: ${Build.BRAND} ${Build.MODEL}")
+                    // 在主进程读取清晰度、初始化设置界面之前迁移，不依赖主功能是否启用。
+                    SettingsBackup.migrateLiveQuality()
                     // 「启用隐藏功能」已合并进主开关：模块生效即启用隐藏功能（不再单独显示开关）
                     if (!sPrefs.getBoolean("hidden", false)) {
                         sPrefs.edit().putBoolean("hidden", true).apply()
@@ -109,6 +111,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                         startHook { NightSwitchHook(lpparam.classLoader) }
                         startHook { ReleaseAudioFocusHook(lpparam.classLoader) }
                         startHook { MiniPlaybackHook(lpparam.classLoader) }
+                        startHook { VideoSnapshotHook(lpparam.classLoader) }
+                        startHook { PlayerToolsHook(lpparam.classLoader) }
                         startHook { PinchRatioHook(lpparam.classLoader) }
                         startHook { LosslessAudioHook(lpparam.classLoader) }
                     }
@@ -138,6 +142,9 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     // 自动点赞、净化分享/小程序分享都是高级设置里的独立开关，不跟主功能开关绑定
                     startHookDeferred { AutoLikeHook(lpparam.classLoader) }
                     startHookDeferred { ShareHook(lpparam.classLoader) }
+                    if (sPrefs.getBoolean("number_format", false)) {
+                        startHook { LiveOnlineCountHook(lpparam.classLoader) }
+                    }
                     
                     if (mainEnabled) {
                     startHook { SplashHook(lpparam.classLoader) }

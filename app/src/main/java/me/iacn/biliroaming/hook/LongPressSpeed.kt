@@ -3,6 +3,7 @@ package me.iacn.biliroaming.hook
 import me.iacn.biliroaming.utils.from
 import me.iacn.biliroaming.utils.getVersionCode
 import me.iacn.biliroaming.utils.packageName
+import me.iacn.biliroaming.utils.maxLongPressPercent
 import me.iacn.biliroaming.utils.hookAfterAllConstructors
 import me.iacn.biliroaming.utils.hookAfterMethod
 import me.iacn.biliroaming.utils.Log
@@ -11,7 +12,7 @@ import me.iacn.biliroaming.utils.sPrefs
 class LongPressSpeed(cl: ClassLoader) : BaseHook(cl) {
     override fun startHook() {
         val percent = sPrefs.getInt("long_press_speed", 300)
-        if (percent == 300 || percent !in 10..1000) return
+        if (percent == 300 || percent !in 10..maxLongPressPercent) return
         val speed = percent / 100f
 
         // 9230300 的普通视频、theseus2 与竖屏入口也用这里的值生成提示。

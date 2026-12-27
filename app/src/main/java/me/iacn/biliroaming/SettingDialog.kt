@@ -47,7 +47,6 @@ import me.iacn.biliroaming.utils.UposReplaceHelper.isLocatedCn
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URL
 import kotlin.system.exitProcess
 
 
@@ -59,6 +58,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
         private lateinit var prefs: SharedPreferences
         private lateinit var biliprefs: SharedPreferences
         var pendingVideos = emptySet<File>()
+        var exportAsMp4 = false
         private var counter: Int = 0
         private var customSubtitleDialog: CustomSubtitleDialog? = null
         private lateinit var listView: ListView
@@ -238,13 +238,16 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             }
         }
 
+        private var updateTag: String? = null
+
         private fun checkUpdate() {
-            val url = URL(XposedInit.moduleRes.getString(R.string.version_url))
+            val api = XposedInit.moduleRes.getString(R.string.version_url)
             scope.launch {
-                val result = fetchJson(url) ?: return@launch
+                val result = ReleaseUpdates.latest(api, prefs.getBoolean("custom_update", false)) ?: return@launch
                 val newestVer = result.optString("tag_name").removePrefix("v").ifEmpty { result.optString("name").removePrefix("v") }
                 val versionName = BuildConfig.VERSION_NAME
-                if (newestVer.isNotEmpty() && versionName != newestVer) {
+                if (isAdded && ReleaseUpdates.isNewer(newestVer, versionName)) {
+                    updateTag = result.optString("tag_name").takeIf { it.isNotBlank() }
                     searchItems.forEach { it.restore() }
                     findPreference("version").summary = "${versionName}（最新版$newestVer）"
                     (findPreference("about") as PreferenceCategory).addPreference(
@@ -452,6 +455,8 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
 
                 VIDEO_EXPORT -> {
                     val pages = pendingVideos
+                    val mp4 = exportAsMp4
+                    exportAsMp4 = false
                     pendingVideos = emptySet()
                     val uri = data?.data
                     if (resultCode != android.app.Activity.RESULT_OK || uri == null) return
@@ -467,14 +472,15 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                             var completed = 0
                             pages.forEach { page ->
                                 try {
-                                    val parent = checkNotNull(page.parentFile)
-                                    DocumentFile.fromFile(page).copyTo(root.findOrCreateDir(parent.name))
+                                    if (mp4) CachedMp4.export(currentContext, page, root)
+                                    else DocumentFile.fromFile(page).copyTo(root.findOrCreateDir(checkNotNull(page.parentFile).name))
                                     completed++
                                 } catch (e: Exception) {
-                                    Log.d("缓存导出失败：${e.javaClass.simpleName}")
+                                    Log.d("缓存导出失败：${e.javaClass.simpleName} @${e.stackTrace.firstOrNull()?.lineNumber}")
                                 }
                             }
-                            Log.toast(if (completed == pages.size) "导出成功，共 $completed 项"
+                            Log.toast(if (completed == pages.size) (if (mp4) "MP4 导出成功，共 $completed 项" else "原始缓存备份成功，共 $completed 项")
+                                else if (mp4) "已导出 $completed/${pages.size} 项。请检查缓存完整性、编码及空间，或选择备份原文件"
                                 else "已导出 $completed/${pages.size} 项，请检查剩余空间及目录权限", true)
                         } catch (e: Exception) {
                             Log.toast("导出失败，请检查目录权限", true)
@@ -500,7 +506,8 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
         }
 
         private fun onUpdateClick(): Boolean {
-            val uri = Uri.parse(XposedInit.moduleRes.getString(R.string.update_url))
+            val latest = XposedInit.moduleRes.getString(R.string.update_url)
+            val uri = Uri.parse(updateTag?.let { latest.removeSuffix("/latest") + "/tag/" + Uri.encode(it) } ?: latest)
             val intent = Intent(Intent.ACTION_VIEW, uri)
             startActivity(intent)
             return true
@@ -940,7 +947,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             AlertDialog.Builder(activity).run {
                 val view = context.inflateLayout(R.layout.seekbar_dialog)
                 val seekBar = view.findViewById<SeekBar>(R.id.seekBar)
-                seekBar.max = 100
+                seekBar.max = maxLongPressPercent / 10
                 val tvHint = view.findViewById<TextView>(R.id.tvHint)
                 seekBar.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
                     @SuppressLint("SetTextI18n")
@@ -953,7 +960,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                     override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                     override fun onStopTrackingTouch(seekBar: SeekBar?) {}
                 })
-                val current = prefs.getInt("long_press_speed", 300)
+                val current = prefs.getInt("long_press_speed", 300).coerceIn(10, maxLongPressPercent)
                 @SuppressLint("SetTextI18n")
                 tvHint.text = "${current}%"
                 seekBar.progress = current / 10

@@ -114,7 +114,10 @@ val isBuiltIn
     get() = XposedInit.modulePath.endsWith("so")
 
 val is64
-    get() = currentContext.applicationInfo.nativeLibraryDir.contains("64")
+    get() = android.os.Process.is64Bit()
+
+internal val maxLongPressPercent: Int
+    get() = if (is64) 1000 else 300
 
 val platform by lazy {
     @Suppress("DEPRECATION")
@@ -163,13 +166,25 @@ fun isWifiConnected(): Boolean = runCatching {
 }.getOrDefault(false)
 
 /** WiFi/流量下分别读取清晰度；-1 表示跟随默认清晰度。 */
-fun qualityPrefValue(baseKey: String, default: Int = 0): Int {
-    val suffix = if (isWifiConnected()) "_wifi" else "_cell"
+fun qualityPrefValue(baseKey: String, default: Int = 0, wifi: Boolean = isWifiConnected()): Int {
+    val suffix = if (wifi) "_wifi" else "_cell"
     val raw = sPrefs.getString(baseKey + suffix, null)
     val specific = raw?.toIntOrNull()
     if (specific != null && specific >= 0) return specific
     // 迁移：旧版本用户/尚未设置过网络专属值时，沿用原清晰度设置
     return sPrefs.getString(baseKey, default.toString())?.toIntOrNull() ?: default
+}
+
+/** 启动时决定是否装钩；选档时按请求当时的网络读取，不能把冷启动网络缓存到进程退出。 */
+internal fun hasQualityPreference(baseKey: String) =
+    listOf("_wifi", "_cell", "").any {
+        (sPrefs.getString(baseKey + it, null)?.toIntOrNull() ?: 0) > 0
+    }
+
+internal fun playbackQualities(): Pair<Int, Int> {
+    val wifi = isWifiConnected()
+    return qualityPrefValue("half_screen_quality", wifi = wifi) to
+            qualityPrefValue("full_screen_quality", wifi = wifi)
 }
 
 val sPrefs: SharedPreferences

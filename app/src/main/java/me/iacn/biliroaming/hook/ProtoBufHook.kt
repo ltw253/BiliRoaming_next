@@ -73,19 +73,23 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val blockModules = hidden && sPrefs.getBoolean("block_modules", false)
     private val blockUpperRecommendAd = sPrefs.getBoolean("block_upper_recommend_ad", true)
     private val blockVideoComment = hidden && sPrefs.getBoolean("block_video_comment", false)
-    private val blockActivityTab =
-        (hidden && sPrefs.getBoolean("purify_video_mention", true)) ||
-                sPrefs.getBoolean("block_activity_tab", false)
+    private val isPink923 = packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300
+    // 旧版布尔键已没有对应入口。只有用户尚未在新版菜单做过选择时才读取它。
+    private fun videoOption(key: String, legacy: String): Boolean {
+        if (isPink923 && sPrefs.contains(key)) return hidden && sPrefs.getBoolean(key, true)
+        return (hidden && sPrefs.getBoolean(key, true)) || sPrefs.getBoolean(legacy, false)
+    }
+    private val blockActivityTab = videoOption("purify_video_mention", "block_activity_tab")
     private val blockFanGuide = sPrefs.getBoolean("block_fan_guide", false)
     private val blockDmFeedback = sPrefs.getBoolean("block_dm_feedback", false)
     private val blockActivityLabel = sPrefs.getBoolean("block_activity_label", false)
     private val removeVideoPopups = sPrefs.getBoolean("remove_video_popups", false)
+    private val hideMentions = blockActivityTab ||
+        (removeVideoPopups && (!isPink923 || !sPrefs.contains("purify_video_mention")))
     private val checkComment = sPrefs.getBoolean("check_comment", false)
     private val blockCommentRating = sPrefs.getBoolean("block_comment_rating", false)
     private val blockCommentFeedback = sPrefs.getBoolean("block_comment_feedback", false)
-    private val removeElecButton =
-        (hidden && sPrefs.getBoolean("purify_video_charge", true)) ||
-                sPrefs.getBoolean("remove_elec_button", false)
+    private val removeElecButton = videoOption("purify_video_charge", "remove_elec_button")
     private val blockViewPageAds = sPrefs.getBoolean("block_view_page_ads", true)
 
 
@@ -111,20 +115,46 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
 
         if (hidden && removeCmdDms) {
-            instance.viewMossClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeViewProgress" else "viewProgress",
-                "com.bapis.bilibili.app.view.v1.ViewProgressReq"
-            ) { param ->
-                param.result?.callMethod("setVideoGuide", videoGuideClass?.new())
+            if (isPink923) {
+                // Kotlin 模型不经过旧 DmViewReply 的 clearCommand，单独处理指令列表。
+                "com.bapis.bilibili.community.service.dm.v1.KCommand".findClassOrNull(mClassLoader)
+                    ?.declaredMethods?.singleOrNull {
+                        it.name == "getCommandDms" && it.parameterTypes.isEmpty() &&
+                            it.returnType == List::class.java
+                    }?.hookAfterMethod { param ->
+                        if (!param.hasThrowable() && (param.result as? List<*>)?.isNotEmpty() == true) {
+                            param.result = emptyList<Any>()
+                            Log.dThrottled("cmd-k", "CmdDms: filtered KCommand")
+                        }
+                    }
             }
-            instance.viewUniteMossClass?.hookAfterMethod(
-                if (instance.useNewMossFunc) "executeViewProgress" else "viewProgress",
-                "com.bapis.bilibili.app.viewunite.v1.ViewProgressReq"
-            ) { param ->
-                param.result?.run {
-                    callMethod("clearDm")
-                    if (callMethodOrNull("hasVideoGuide") == true)
-                        callMethod("getVideoGuide")?.callMethodOrNull("clearContractCard")
+            for (service in listOfNotNull(instance.viewMossClass, instance.viewUniteMossClass)) {
+                val prefix = service.name.substringBeforeLast('.')
+                fun clean(reply: Any?, async: Boolean) {
+                    if (reply == null || reply.javaClass.name != "$prefix.ViewProgressReply") return
+                    if (prefix.endsWith(".viewunite.v1")) {
+                        reply.callMethodOrNull("clearDm")
+                        if (reply.callMethodOrNull("hasVideoGuide") == true)
+                            reply.callMethodOrNull("getVideoGuide")?.callMethodOrNull("clearContractCard")
+                    } else {
+                        reply.callMethodOrNull("setVideoGuide", videoGuideClass?.new())
+                    }
+                    Log.dThrottled("progress-$async", "CmdDms: progress async=$async")
+                }
+                for (method in service.declaredMethods) {
+                    val types = method.parameterTypes
+                    if (types.firstOrNull()?.name != "$prefix.ViewProgressReq") continue
+                    if (types.size == 1 && method.returnType.name == "$prefix.ViewProgressReply") {
+                        method.hookAfterMethod { if (!it.hasThrowable()) clean(it.result, false) }
+                    } else if (isPink923 && method.name == "viewProgress" && types.size == 2 &&
+                        types[1] == instance.mossResponseHandlerClass) {
+                        method.hookBeforeMethod { param ->
+                            val handler = param.args[1] ?: return@hookBeforeMethod
+                            param.args[1] = handler.mossResponseHandlerProxy { reply ->
+                                runCatching { clean(reply, true) }.onFailure { Log.e(it) }
+                            }
+                        }
+                    }
                 }
             }
             instance.viewMossClass?.replaceMethod(
@@ -162,7 +192,10 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             link == null || !link.startsWith("bilibili://search?") ||
                                 android.net.Uri.parse(link).getQueryParameter("from") != "appcommentline_search"
                         }
-                        if (kept.size != urls.size) param.result = kept
+                        if (kept.size != urls.size) {
+                            param.result = kept
+                            Log.dThrottled("word-search", "ProtoBufHook: filtered comment search links")
+                        }
                     }
                 }
             }
@@ -505,7 +538,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         fun Any.isDmFeedback() = blockDmFeedback && hasModule("hasLikeComment")
         fun Any.isActivityLabel() = blockActivityLabel && (
                 hasModule("hasSpecialTag") || hasModule("hasHeadLine"))
-        fun Any.isVideoMentions() = (blockActivityTab || removeVideoPopups) && hasModule("hasVideoMentions")
+        fun Any.isVideoMentions() = hideMentions && hasModule("hasVideoMentions")
         fun Any.isPopup() = removeVideoPopups && (
                 hasModule("hasDeliveryData") || hasModule("hasBanner") ||
                         hasModule("hasActivityIframe") || hasModule("hasKingPosition") ||

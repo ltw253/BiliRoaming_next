@@ -25,6 +25,7 @@ class CommentMenuFreeCopyHook(cl: ClassLoader) : BaseHook(cl) {
                 installLongPress(rich)
             }.onFailure { Log.d("CommentCard: long press $it") }
         }
+        // 时间按钮只增强已有的自由复制弹窗，不替换原生复制。
         if (!enabled()) return
         val callback = "s0w".findClassOrNull(mClassLoader) ?: return
         // 限定评论模块，避免其他版本重用混淆类名时误拦截。
@@ -39,8 +40,9 @@ class CommentMenuFreeCopyHook(cl: ClassLoader) : BaseHook(cl) {
         CurrentActivity.install()
         invoke.hookBeforeMethod { param ->
             val text = param.args.firstOrNull() as? String ?: return@hookBeforeMethod
-            if (text.isEmpty() || !enabled()) return@hookBeforeMethod
+            if (text.isEmpty()) return@hookBeforeMethod
             val activity = CurrentActivity.activity ?: return@hookBeforeMethod
+            if (!enabled()) return@hookBeforeMethod
             if (showFreeCopyDialog(activity, text)) {
                 param.result = hostUnit
                 Log.d("CommentMenuFreeCopy: 已拦截评论复制")
@@ -101,9 +103,26 @@ class CommentMenuFreeCopyHook(cl: ClassLoader) : BaseHook(cl) {
     private fun showFreeCopyDialog(context: Context, text: String): Boolean =
         runCatching {
             val appDialogTheme = getResId("AppTheme.Dialog.Alert", "style")
-            val dialog = AlertDialog.Builder(context, appDialogTheme).run {
+            val points = (context as? android.app.Activity)?.let { PlayerToolsHook.timeActions(it, text) }.orEmpty()
+            lateinit var dialog: AlertDialog
+            dialog = AlertDialog.Builder(context, appDialogTheme).run {
                 setTitle("自由复制内容")
                 setMessage(text)
+                if (points.isNotEmpty()) {
+                    val row = android.widget.LinearLayout(context)
+                    val strip = android.widget.HorizontalScrollView(context)
+                    strip.addView(row)
+                    for ((label, seek) in points) {
+                        row.addView(android.widget.Button(context).apply {
+                            this.text = "跳至 $label"
+                            setOnClickListener {
+                                dialog.dismiss()
+                                seek()
+                            }
+                        })
+                    }
+                    setView(strip)
+                }
                 setPositiveButton("分享") { _, _ ->
                     context.startActivity(
                         Intent.createChooser(

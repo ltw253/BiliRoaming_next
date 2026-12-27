@@ -86,9 +86,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
         if (!sPrefs.getBoolean("main_func", false)) return
         Log.d("startHook: BangumiPlayUrl")
-        val blockBangumiPageAds = sPrefs.getBoolean("block_view_page_ads", false)
-        val halfScreenQuality = qualityPrefValue("half_screen_quality")
-        val fullScreenQuality = qualityPrefValue("full_screen_quality")
+        val blockBangumiPageAds = sPrefs.getBoolean("block_view_page_ads", true)
 
         instance.signQueryName()?.let {
             instance.libBiliClass?.hookBeforeMethod(it, Map::class.java) { param ->
@@ -152,6 +150,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 "playView",
                 "com.bapis.bilibili.pgc.gateway.player.v1.PlayViewReq"
             ) { param ->
+                val (halfScreenQuality, fullScreenQuality) = playbackQualities()
                 val request = param.args[0]
                 isDownload = sPrefs.getBoolean("allow_download", false)
                         && request.callMethodAs<Int>("getDownload") >= 1
@@ -215,6 +214,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 if (instance.useNewMossFunc) "executePlayView" else "playView",
                 "com.bapis.bilibili.pgc.gateway.player.v2.PlayViewReq"
             ) { param ->
+                val (halfScreenQuality, fullScreenQuality) = playbackQualities()
                 val request = param.args[0]
                 // if getDownload == 1 -> flv download
                 // if getDownload == 2 -> dash download
@@ -309,6 +309,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 if (instance.useNewMossFunc) "executePlayViewUnite" else "playViewUnite",
                 instance.playViewUniteReqClass
             ) { param ->
+                val (halfScreenQuality, fullScreenQuality) = playbackQualities()
                 val request = param.args[0]
                 val bvid = request.callMethod("getBvid") as? String
                 // 换视频时重置，避免首页预加载把 qnApplied 消耗掉。
@@ -339,7 +340,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     vod.callMethod("setFourk", true)
                     // qn == 0 表示自动画质；手动切清晰度时 qn != 0，不覆盖
                     if (halfScreenQuality != 0 &&
-                        (vod.callMethodAs<Long>("getQn") == 0L || qnApplied.compareAndSet(false, true))
+                        (qnApplied.compareAndSet(false, true) || vod.callMethodAs<Long>("getQn") == 0L)
                     ) {
                         if (halfScreenQuality != 1) {
                             vod.callMethod("setQn", halfScreenQuality)
@@ -423,6 +424,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 instance.playViewUniteReqClass,
                 instance.mossResponseHandlerClass
             ) { param ->
+                val (halfScreenQuality, fullScreenQuality) = playbackQualities()
                 val request = param.args[0]
                 val videoKey = requestVideoKey(request)
                 if (videoKey != null && videoKey != lastVideoKey) {
@@ -446,7 +448,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         callMethod("setFourk", true)
                         // qn == 0 表示自动画质；手动切清晰度时 qn != 0，不覆盖
                         if (halfScreenQuality != 0 &&
-                            (callMethodAs<Long>("getQn") == 0L || qnApplied.compareAndSet(false, true))
+                            (qnApplied.compareAndSet(false, true) || callMethodAs<Long>("getQn") == 0L)
                         ) {
                             if (halfScreenQuality != 1) {
                                 callMethod("setQn", halfScreenQuality)
@@ -524,13 +526,14 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val request = param.args[0]
             val isDownload = request.callMethodAs<Int>("getDownload") >= 1
             if (isDownload) return@hookBeforeMethod
+            val (halfScreenQuality, fullScreenQuality) = playbackQualities()
             if (halfScreenQuality != 0 || fullScreenQuality != 0) {
                 request.callMethod("setFnval", MAX_FNVAL)
                 request.callMethod("setFourk", true)
                 val currentQn = request.callMethodAs<Long>("getQn")
                 Log.d("PlayURLMoss playView: qn=$currentQn half=$halfScreenQuality full=$fullScreenQuality")
                 if (halfScreenQuality != 0 &&
-                    (currentQn == 0L || qnApplied.compareAndSet(false, true))
+                    (qnApplied.compareAndSet(false, true) || currentQn == 0L)
                 ) {
                     if (halfScreenQuality != 1) {
                         request.callMethod("setQn", halfScreenQuality)

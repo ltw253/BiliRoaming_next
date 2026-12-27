@@ -16,7 +16,7 @@ internal object IjkPressRate {
 
     @Suppress("DEPRECATION")
     fun install(loader: ClassLoader) {
-        if (packageName != "tv.danmaku.bili" || getVersionCode(packageName) != 9230300 ||
+        if (!is64 || packageName != "tv.danmaku.bili" || getVersionCode(packageName) != 9230300 ||
             !sPrefs.getBoolean("main_func", false)) return
         val player = "tv.danmaku.ijk.media.player.services.IjkMediaPlayerClient"
             .findClassOrNull(loader) ?: return

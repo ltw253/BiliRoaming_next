@@ -17,6 +17,7 @@ import me.iacn.biliroaming.utils.Log
 import me.iacn.biliroaming.utils.SettingsBackup
 import me.iacn.biliroaming.utils.inflateLayout
 import me.iacn.biliroaming.utils.logFile
+import me.iacn.biliroaming.utils.maxLongPressPercent
 import me.iacn.biliroaming.utils.oldLogFile
 import me.iacn.biliroaming.utils.sPrefs
 import me.iacn.biliroaming.utils.shouldSaveLog
@@ -465,10 +466,11 @@ internal class MaterialSettingsActions(
     private fun showSpeed(preference: Preference, key: String, fallback: Int, titleRes: Int) {
         val prefs = preference.sharedPreferences
         val current = prefs.getInt(key, fallback)
+        val steps = if (key == "long_press_speed") maxLongPressPercent / 10 else 100
         factory.seekBar(
             title = factory.string(titleRes),
-            max = 99,
-            progress = (current / 10).coerceIn(1, 100) - 1,
+            max = steps - 1,
+            progress = (current / 10).coerceIn(1, steps) - 1,
             formatter = { value -> "${(value + 1) * 10}%" },
             onConfirm = { value ->
                 preference.editor.apply {

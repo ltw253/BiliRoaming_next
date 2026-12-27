@@ -503,7 +503,8 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         if (pressHits.any {
                                 val className = it.javaClass.name.lowercase()
                                 className.contains("surfaceview") || className.contains("textureview") ||
-                                    className.contains("playerview") || className.contains("ijk")
+                                    className.contains("playerview") || className.contains("ijk") ||
+                                    className.endsWith(".playerprogresstextwidget")
                             }
                         ) {
                             return@hookBeforeMethod

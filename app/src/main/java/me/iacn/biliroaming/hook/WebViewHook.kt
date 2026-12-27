@@ -157,7 +157,7 @@ private fun purifyButtons(data: JSONObject, labels: Set<String>): Boolean {
         val drop = item != null && labels.any { label ->
             shouldDropButton(title, item.optString("module_type"), item.optString("url"), label)
         }
-        if (drop) removed = true else kept.put(item ?: JSONObject.NULL)
+        if (drop) removed = true else kept.put(list.opt(i) ?: JSONObject.NULL)
     }
     if (!removed) return false
     data.put("space_button_list", kept)
@@ -173,7 +173,7 @@ private fun purifyTabs(data: JSONObject, params: Set<String>): Boolean {
         for (i in 0 until tab2.length()) {
             val item = tab2.optJSONObject(i)
             if (item != null && item.optString("param") in params) removed = true
-            else kept.put(item ?: JSONObject.NULL)
+            else kept.put(tab2.opt(i) ?: JSONObject.NULL)
         }
         if (removed) {
             data.put("tab2", kept)
@@ -195,6 +195,60 @@ private fun purifyTabs(data: JSONObject, params: Set<String>): Boolean {
     return changed
 }
 
+// 9.23 的作者空间使用 card.avatar 绘制头像。动态和静态回退两套图层都要处理。
+private fun purifySpaceHeader923(data: JSONObject, options: Set<String>): Boolean {
+    val card = data.optJSONObject("card") ?: return false
+    var changed = false
+    if ("space_entrance" in options && !data.isNull("space_entrance")) {
+        data.put("space_entrance", JSONObject.NULL)
+        changed = true
+    }
+    val hidePendant = "space_medal" in options
+    val hideVerify = "space_verify" in options
+    // 9.23 在昵称旁单独渲染成就勋章，仅清空 honours 不会移除它。
+    if (hideVerify && !card.isNull("achieve")) {
+        card.put("achieve", JSONObject.NULL)
+        changed = true
+    }
+    val avatar = card.optJSONObject("avatar") ?: return changed
+    val hideVip = "space_badge" in options
+    val hideNft = "space_nft" in options
+    if (!hidePendant && !hideVerify && !hideVip && !hideNft) return changed
+
+    // ICON_LAYER 是通用角标，不能因为隐藏认证就一起删除会员或数字藏品。
+    fun hideIcon(layer: JSONObject): Boolean {
+        val resource = layer.optJSONObject("resource") ?: return false
+        val source = resource.optJSONObject("res_image")?.optJSONObject("image_src")
+            ?: resource.optJSONObject("res_animation")?.optJSONObject("webp_src")
+            ?: return false
+        return when (source.optInt("local", 0).takeIf { it > 0 } ?: source.optInt("placeholder", 0)) {
+            1, 2 -> hideVip
+            3, 4 -> hideVerify
+            5 -> hideNft
+            else -> false
+        }
+    }
+
+    fun clean(group: JSONObject, depth: Int) {
+        val layers = group.optJSONArray("layers") ?: return
+        for (i in layers.length() - 1 downTo 0) {
+            val layer = layers.optJSONObject(i) ?: continue
+            val tags = layer.optJSONObject("layer_config")?.optJSONObject("tags")
+            if (tags != null && !tags.has("AVATAR_LAYER") && !tags.has("BACKGROUND_LAYER") &&
+                ((hidePendant && tags.has("PENDENT_LAYER")) ||
+                    (tags.has("ICON_LAYER") && hideIcon(layer)))) {
+                layers.remove(i)
+                changed = true
+            } else if (depth < 4) {
+                clean(layer, depth + 1)
+            }
+        }
+    }
+    clean(avatar, 0)
+    avatar.optJSONObject("fallback_layers")?.let { clean(it, 0) }
+    return changed
+}
+
 /** 净化空间页 JSON。返回 null 表示无需改写（调用方保持原文）。 */
 internal fun purifySpaceJson(text: String, prefetch: Boolean = false): String? {
     val purifySet = sPrefs.getStringSet("customize_space", emptySet()).orEmpty()
@@ -205,6 +259,11 @@ internal fun purifySpaceJson(text: String, prefetch: Boolean = false): String? {
     var changed = false
 
     if (prefetch && (!data.has("card") || !(data.has("tab2") || data.has("space_button_list") || data.has("fans_dress")))) return null
+    if (packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300 &&
+        purifySpaceHeader923(data, purifySet)) {
+        changed = true
+        Log.dThrottled("space-header-923", "purifySpace: 9.23 header updated")
+    }
     // 固定字段：走规则表
     for (entry in SPACE_RULES) {
         if (entry.key in purifySet && data.at(entry.target)?.fill(*entry.pairs) == true) changed = true

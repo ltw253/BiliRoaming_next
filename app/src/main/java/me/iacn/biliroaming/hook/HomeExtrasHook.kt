@@ -1,5 +1,7 @@
 package me.iacn.biliroaming.hook
 
+import android.view.View
+import android.view.ViewGroup
 import me.iacn.biliroaming.utils.*
 import java.lang.reflect.Modifier
 
@@ -8,6 +10,22 @@ class HomeExtrasHook(loader: ClassLoader) : BaseHook(loader) {
     override fun startHook() {
         if (packageName != "tv.danmaku.bili" || getVersionCode(packageName) != 9230300) return
 
+        install("hide_live_banner") {
+            // 只折叠带 V8Banner 的专用横幅 holder；普通直播卡、预约和关注行不复用它。
+            val holder = mClassLoader.loadClass("com.bilibili.bililive.biz.livehome.indexfeed.ui.live.home.banner.a")
+            check(holder.declaredFields.any { it.type.name.endsWith(".home.banner.V8Banner") })
+            holder.getDeclaredMethod("onBind", Any::class.java).hookAfterMethod { param ->
+                if (param.hasThrowable()) return@hookAfterMethod
+                val row = param.thisObject.getObjectFieldOrNull("itemView") as? View ?: return@hookAfterMethod
+                row.visibility = View.GONE
+                row.layoutParams?.let { params ->
+                    if (params is ViewGroup.MarginLayoutParams) params.setMargins(0, 0, 0, 0)
+                    params.height = 0
+                    row.layoutParams = params
+                }
+                Log.dThrottled("liveBanner", "HomeExtras: 已隐藏直播顶部横幅")
+            }
+        }
         install("block_home_recent_used") {
             // KRecentRes → RecentPageState。原生界面允许这一项为空，其他分区独立读取。
             val recent = mClassLoader.loadClass("com.bapis.bilibili.app.home.v1.v")

@@ -65,16 +65,17 @@ class VideoExportDialog(activity: Activity, fragment: SettingDialog.PrefsFragmen
             setMessage("未找到缓存视频，请先在客户端缓存视频。")
         } else {
             setView(view)
-            setPositiveButton("导出") { _, _ ->
+            fun choose(mp4: Boolean) {
                 if (selectedVideos.isEmpty()) {
                     Log.toast("请先选择视频", true)
-                    return@setPositiveButton
+                    return
                 }
+                fragment.exportAsMp4 = mp4
                 fragment.pendingVideos = selectedVideos.toSet()
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 try {
                     fragment.startActivityForResult(
-                        Intent.createChooser(intent, "导出视频"),
+                        intent,
                         SettingDialog.VIDEO_EXPORT
                     )
                 } catch (ex: ActivityNotFoundException) {
@@ -82,6 +83,8 @@ class VideoExportDialog(activity: Activity, fragment: SettingDialog.PrefsFragmen
                     Log.toast("请安装文件管理器", true)
                 }
             }
+            setNeutralButton("备份原文件") { _, _ -> choose(false) }
+            setPositiveButton("导出 MP4") { _, _ -> choose(true) }
         }
     }
 
@@ -138,5 +141,6 @@ class VideoExportDialog(activity: Activity, fragment: SettingDialog.PrefsFragmen
         }
 
         override fun getCount() = allVideos.size
+        override fun getItem(position: Int) = allVideos[position]
     }
 }

@@ -9,9 +9,8 @@ import org.json.JSONObject
 class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     override fun startHook() {
-        val forceMaxQn = sPrefs.getBoolean("default_max_qn", false)
-        fun targetQuality() = if (forceMaxQn) 10000 else qualityPrefValue("live_quality")
-        if (!forceMaxQn && listOf("live_quality_wifi", "live_quality_cell", "live_quality").none {
+        fun targetQuality() = qualityPrefValue("live_quality")
+        if (listOf("live_quality_wifi", "live_quality_cell", "live_quality").none {
                 (sPrefs.getString(it, null)?.toIntOrNull() ?: 0) > 0
             }) return
 
@@ -22,30 +21,52 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     "selectUtil=${instance.livePlayUrlSelectUtilClass?.name}"
         )
 
-        instance.defaultRequestInterceptClass?.hookBeforeAllMethods(instance.interceptMethod()) { param ->
-            val request = param.args[0]
-            val httpUrl = request.getObjectField(instance.urlField())
-            val url = httpUrl.toString()
-            if (!url.startsWith("https://api.live.bilibili.com/xlive/app-room/v2/index/getRoomPlayInfo?")) {
-                return@hookBeforeAllMethods
-            }
+        val useBlps = packageName == "tv.danmaku.bili" && getVersionCode(packageName) >= 9230000 &&
+                "com.bilibili.bililive.blps.liveplayer.resolver.LiveMediaResourceResolver"
+                    .findClassOrNull(mClassLoader) != null
 
-            val liveQuality = targetQuality()
-            if (liveQuality <= 0) return@hookBeforeAllMethods
-            val uri = Uri.parse(url)
-            val qn = uri.getQueryParameter("qn")
-            // 不改手选档位。缺失 qn 时也要追加，不重新编码其它参数。
-            if (qn.isNullOrEmpty() || qn == "0") {
-                val parts = uri.encodedQuery.orEmpty().split('&').filter {
-                    it.isNotEmpty() && Uri.decode(it.substringBefore('=')) != "qn"
+        fun injectQnIntoRequest(param: MethodHookParam) {
+            runCatching {
+                val request = param.args.getOrNull(0) ?: return@runCatching
+                val httpUrl = request.getObjectFieldOrNull(instance.urlField()) ?: return@runCatching
+                val url = httpUrl.toString()
+                // 9.23 的直播播放接口走 LivePlayerRequestInterceptor / oqb1，不再只走默认拦截器。
+                val path = "/xlive/app-room/v2/index/getRoomPlayInfo"
+                if (!url.contains(path)) return@runCatching
+                val uri = Uri.parse(url)
+                if (uri.scheme != "https" || uri.path != path ||
+                    uri.host?.endsWith(".bilibili.com") != true) return@runCatching
+                // 只补缺失或 qn=0 的请求；已有 qn 的手动选档和已注入请求不覆盖。
+                if (uri.getQueryParameters("qn").all { it.isEmpty() || it == "0" }) {
+                    val liveQuality = targetQuality()
+                    if (liveQuality <= 0) return@runCatching
+                    val updated = uri.modified({ it == "qn" }, mapOf("qn" to liveQuality.toString()))
+                    val parsed = instance.httpUrlClass?.callStaticMethod(
+                        instance.httpUrlParseMethod(), updated.toString()
+                    ) ?: return@runCatching
+                    request.setObjectField(instance.urlField(), parsed)
+                    Log.d("LiveQuality: 已注入 qn=$liveQuality")
                 }
-                val updated = uri.buildUpon().encodedQuery((parts + "qn=$liveQuality").joinToString("&")).build()
-                val parsed = instance.httpUrlClass?.callStaticMethod(
-                    instance.httpUrlParseMethod(), updated.toString()
-                ) ?: return@hookBeforeAllMethods
-                request.setObjectField(instance.urlField(), parsed)
-                Log.d("LiveQuality: 已注入 qn=$liveQuality")
+            }.onFailure { Log.e("LiveQuality: 注入 qn 失败 ${it.javaClass.simpleName}") }
+        }
+
+        instance.defaultRequestInterceptClass?.let { interceptorClass ->
+            instance.interceptMethod()?.let { methodName ->
+                interceptorClass.hookBeforeAllMethods(methodName) { param -> injectQnIntoRequest(param) }
             }
+        }
+        // 9.23 解包：rlb1 使用 LivePlayerRequestInterceptor，slb1 使用 oqb1；两者都重写了 intercept。
+        if (useBlps) listOf(
+            "com.bilibili.bililive.blps.liveplayer.apis.LivePlayerRequestInterceptor",
+            "oqb1"
+        ).forEach { className ->
+            val intercept = className.findClassOrNull(mClassLoader)
+                ?.declaredMethods?.firstOrNull { method ->
+                    method.name == "intercept" && method.parameterCount == 1 &&
+                            method.returnType == method.parameterTypes[0]
+                }
+            intercept?.hookBeforeMethod { param -> injectQnIntoRequest(param) }
+            Log.d("LiveQuality: ${className.substringAfterLast('.')} intercept=${intercept != null}")
         }
 
         instance.retrofitResponseClass?.hookBeforeAllConstructors { param ->
@@ -90,6 +111,55 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }.onFailure { Log.e("LiveQuality: 处理响应失败 $it") }
         }
 
+        // BLPS 手动切档也会触发 TOP_ORDER；旧决策器再次强制选流会覆盖手选或自动模式。
+        if (useBlps) installBlpsQuality(::targetQuality)
+        else installLegacyQuality(::targetQuality)
+
+        val selectorClass = instance.livePlayUrlSelectUtilClass
+        val selectorMethod = instance.buildSelectorDataMethod()
+        if (selectorClass != null && selectorMethod != null) {
+            selectorClass.hookBeforeMethod(selectorMethod, Uri::class.java) { param ->
+                val originalUri = param.args[0] as? Uri ?: return@hookBeforeMethod
+                val liveQuality = targetQuality()
+                if (liveQuality <= 0 || !originalUri.isLive()) {
+                    return@hookBeforeMethod
+                }
+
+                if (originalUri.getQueryParameter("no_playurl") != "1") {
+                    param.args[0] = originalUri.modified(
+                        removeIf = { it.startsWith("playurl") || it == "no_playurl" },
+                        append = mapOf("no_playurl" to "1")
+                    )
+                }
+                Log.d("LiveQuality: 请求直播播放地址 qn=$liveQuality")
+            }
+        }
+
+        // 9.23 的 Bundle 键是 expected_qn（Int）与 current_qn（String），不存在旧版的 qn 键。
+        // 不覆盖已有的非零档位，只在未指定时补目标值。
+        "com.bilibili.bililive.liveplayer.params.LiveFastPlayUrlSelector"
+            .findClassOrNull(mClassLoader)?.declaredMethods?.firstOrNull {
+                it.name == "parsePlayUrlInBundle" && it.parameterTypes.contentEquals(arrayOf(android.os.Bundle::class.java))
+            }?.hookBeforeMethod { param ->
+                val bundle = param.args[0] as? android.os.Bundle ?: return@hookBeforeMethod
+                val liveQuality = targetQuality()
+                if (liveQuality <= 0) return@hookBeforeMethod
+                if (!useBlps) {
+                    if (bundle.getInt("qn", 0) == 0) bundle.putInt("qn", liveQuality)
+                    return@hookBeforeMethod
+                }
+                // 一对字段里只要有一个已指定，就不为另一个填入冲突的默认档位。
+                @Suppress("DEPRECATION")
+                fun hasQuality(key: String) = bundle.get(key)?.toString()?.let {
+                    it.isNotEmpty() && it != "0"
+                } == true
+                if (hasQuality("expected_qn") || hasQuality("current_qn")) return@hookBeforeMethod
+                bundle.putInt("expected_qn", liveQuality)
+                bundle.putString("current_qn", liveQuality.toString())
+            }
+    }
+
+    private fun installLegacyQuality(targetQuality: () -> Int) {
         // Mode 枚举（解包 classes7.dex 确认）：
         //   0 UN_SET / 1 USER_SELECT / 2 AUTO / 3 SELECT_TO_AUTO
         //   4 BIZ_AUTO / 5 QOE_AUTO / 6 ONLY_AUDIO / 7 BROADCAST_AUTO
@@ -159,7 +229,7 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     }
                     val liveQuality = targetQuality()
                     if (liveQuality <= 0 || param.hasThrowable()) return@runCatching
-                    // 9.23 进房为 TOP_ORDER。手动选档后 KEEP 可能返回 null，表示维持当前流。
+                    // 手动选档后 KEEP 可能返回 null，表示维持当前流。
                     // 不接管后续手动切换和播放器的升降档决策。
                     if (expectation != null && expectation != "TOP_ORDER") return@runCatching
                     val target = findStreamOfQuality(streams, liveQuality) ?: run {
@@ -177,34 +247,73 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
             Log.d("LiveQuality: 选流钩子=${selectMethod?.name ?: "null"}")
         }
+    }
 
-        instance.livePlayUrlSelectUtilClass?.hookBeforeMethod(
-            instance.buildSelectorDataMethod(),
-            Uri::class.java
-        ) { param ->
-            val originalUri = param.args[0] as Uri
-            val liveQuality = targetQuality()
-            if (liveQuality <= 0 || !originalUri.isLive()) {
-                return@hookBeforeMethod
-            }
+    private fun installBlpsQuality(targetQuality: () -> Int) {
+        val liveRoomQnClass = "com.bilibili.bililive.blps.liveplayer.apis.beans.url.v2.LiveRoomQn"
+            .findClassOrNull(mClassLoader) ?: return
+        fun newLiveRoomQn(qn: Int) = liveRoomQnClass.new(qn)
 
-            if (originalUri.getQueryParameter("no_playurl") != "1") {
-                param.args[0] = originalUri.modified(
-                    removeIf = { it.startsWith("playurl") || it == "no_playurl" },
-                    append = mapOf("no_playurl" to "1")
-                )
-            }
-            Log.d("LiveQuality: 请求直播播放地址 qn=$liveQuality")
-        }
-
-        // 不伪造已有流的 currentQn，仅在解析前指定期望值。
-        "com.bilibili.bililive.liveplayer.params.LiveFastPlayUrlSelector"
-            .findClassOrNull(mClassLoader)?.declaredMethods?.firstOrNull {
-                it.name == "parsePlayUrlInBundle" && it.parameterTypes.contentEquals(arrayOf(android.os.Bundle::class.java))
+        // 初始清晰度取自 PlayerMediaBusinessInfo.currentQnInfo（来自 LiveRoomFeedItem.currentQn）。
+        // 进房前把它改成设置值，后续 getRoomPlayInfo 的 qn 与 LiveP0PlayUrlSelector 都会按目标档位选流；
+        // 已记住手选档位（MultiPlayerItemManager.getRememberQn）或正在切档时不干预。
+        val multiPlayerItemManager = "com.bilibili.bililive.blps.core.utils.multi.MultiPlayerItemManager"
+            .findClassOrNull(mClassLoader)?.getStaticObjectFieldOrNull("INSTANCE")
+        "com.bilibili.bililive.blps.liveplayer.resolver.LiveMediaResourceResolver"
+            .findClassOrNull(mClassLoader)
+            ?.declaredMethods?.firstOrNull { method ->
+                method.name == "resolve" && method.parameterCount == 3 &&
+                        method.parameterTypes[0] == android.content.Context::class.java
             }?.hookBeforeMethod { param ->
-                val bundle = param.args[0] as? android.os.Bundle ?: return@hookBeforeMethod
-                val liveQuality = targetQuality()
-                if (liveQuality > 0 && bundle.getInt("qn", 0) == 0) bundle.putInt("qn", liveQuality)
+                runCatching {
+                    val liveQuality = targetQuality()
+                    if (liveQuality <= 0) return@runCatching
+                    val playerParams = param.args.getOrNull(1) ?: return@runCatching
+                    val businessInfo = playerParams.getObjectFieldOrNull("playerMediaBusinessInfo")
+                        ?: return@runCatching
+
+                    val officialRoomId = (businessInfo.callMethodOrNull("getOfficialRoomId") as? Number)?.toLong() ?: 0L
+                    val roomId = (businessInfo.callMethodOrNull("getRoomId") as? Number)?.toLong() ?: 0L
+                    val rememberKey = if (officialRoomId > 0L) officialRoomId else roomId
+                    val rememberedQn = multiPlayerItemManager?.callMethodOrNull("getRememberQn", rememberKey)
+                    if (rememberedQn != null) return@runCatching
+
+                    val changingQuality = businessInfo.callMethodOrNull("isChangeQuality") as? Boolean ?: false
+                    if (changingQuality) return@runCatching
+
+                    val current = businessInfo.callMethod("getCurrentQnInfo")
+                    if (current?.callMethodOrNull("isAutoQuality") == true) return@runCatching
+                    val currentQn = (current?.callMethodOrNull("getQn") as? Number)?.toInt()
+                    if (currentQn == liveQuality) return@runCatching
+
+                    businessInfo.callMethod("setCurrentQnInfo", newLiveRoomQn(liveQuality))
+                    Log.d("LiveQuality: 9.23 默认清晰度 qn=$liveQuality（原 qn=${currentQn ?: "无"}）")
+                }.onFailure { Log.e("LiveQuality: 应用 9.23 默认清晰度失败 $it") }
+            }
+
+        // 9.23 的 LiveP0PlayUrlSelector 在进房/外部 resolver 场景可能不传 LiveRoomQn（默认档）。
+        // 仅在未指定档位且非自动清晰度时补上目标档位；手动选档和自动模式保持原样。
+        "com.bilibili.bililive.liveplayer.params.LiveP0PlayUrlSelector"
+            .findClassOrNull(mClassLoader)
+            ?.declaredMethods?.firstOrNull { method ->
+                method.name == "startPlayUrlSelect" && method.parameterCount == 7 &&
+                        method.parameterTypes[3] == liveRoomQnClass
+            }?.hookBeforeMethod { param ->
+                runCatching {
+                    val liveQuality = targetQuality()
+                    if (liveQuality <= 0) return@runCatching
+                    val qnInfo = param.args.getOrNull(3)
+                    if (qnInfo != null) {
+                        val qn = (qnInfo.callMethodOrNull("getQn") as? Number)?.toInt() ?: 0
+                        val auto = qnInfo.callMethodOrNull("isAutoQuality") as? Boolean ?: false
+                        if (qn != 0 || auto) {
+                            Log.d("LiveQuality: 9.23 保留选流 qn=$qn auto=$auto")
+                            return@runCatching
+                        }
+                    }
+                    param.args[3] = newLiveRoomQn(liveQuality)
+                    Log.d("LiveQuality: 9.23 选流补默认 qn=$liveQuality")
+                }.onFailure { Log.e("LiveQuality: 补 9.23 默认选流档位失败 $it") }
             }
     }
 

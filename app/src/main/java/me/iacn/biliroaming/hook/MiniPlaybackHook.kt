@@ -1,5 +1,6 @@
 package me.iacn.biliroaming.hook
 
+import android.app.Activity
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedHelpers
 import me.iacn.biliroaming.utils.*
@@ -12,12 +13,42 @@ class MiniPlaybackHook(loader: ClassLoader) : BaseHook(loader) {
             !sPrefs.getBoolean("main_func", false)) return
         if (sPrefs.getBoolean("disable_auto_next_play", false))
             runCatching { blockRelatedQueue() }.onFailure { Log.e(it) }
-        if (sPrefs.getBoolean("mini_follow_full", false))
+        if (sPrefs.getBoolean("mini_follow_full", true))
             runCatching { followQuality() }.onFailure { Log.e(it) }
+        if (sPrefs.getBoolean("not_suicide", false))
+            runCatching { keepMiniOnExit() }.onFailure { Log.e(it) }
         val danmaku = sPrefs.getBoolean("mini_danmaku", false)
         val subtitle = sPrefs.getBoolean("mini_subtitle", false)
         if (danmaku || subtitle)
             runCatching { shareLayers(danmaku, subtitle) }.onFailure { Log.e(it) }
+    }
+
+    // F9 是 9230300 首页完成返回确认后的 doExitMain，不拦截视频页返回、关闭小窗或普通退出。
+    private fun keepMiniOnExit() {
+        val main = "tv.danmaku.bili.MainActivityV2".findClassOrNull(mClassLoader) ?: return
+        val api = "com.bilibili.playerbizcommon.miniplayer.IMiniPlayerWindowManager"
+            .findClassOrNull(mClassLoader) ?: return
+        val router = "com.bilibili.lib.blrouter.BLRouter".findClassOrNull(mClassLoader) ?: return
+        val get = router.declaredMethods.singleOrNull {
+            it.name == "get\$default" && it.parameterTypes.contentEquals(arrayOf(
+                router, Class::class.java, String::class.java, Int::class.javaPrimitiveType, Any::class.java))
+        } ?: return
+        val active = api.getMethod("isMiniPlayerActive", Boolean::class.javaPrimitiveType)
+        val exit = main.getDeclaredMethod("F9")
+        if (exit.returnType != Void.TYPE) return
+        exit.hookBeforeMethod { param ->
+            val activity = param.thisObject as? Activity ?: return@hookBeforeMethod
+            if (activity.isFinishing || activity.isDestroyed) return@hookBeforeMethod
+            val playing = runCatching {
+                val service = get.invoke(null, router.getStaticObjectField("INSTANCE"), api, null, 2, null)
+                    ?: return@runCatching false
+                active.invoke(service, false) == true
+            }.getOrDefault(false)
+            if (playing && activity.moveTaskToBack(true)) {
+                param.result = null
+                Log.d("MiniPlayback: 保留小窗并将首页移到后台")
+            } else Log.d("MiniPlayback: 使用原生退出 active=$playing")
+        }
     }
 
     private fun blockRelatedQueue() {
@@ -61,7 +92,10 @@ class MiniPlaybackHook(loader: ClassLoader) : BaseHook(loader) {
         request.hookAfterMethod { param ->
             if (param.hasThrowable() || param.result == null) return@hookAfterMethod
             val qn = qualityPrefValue("full_screen_quality")
-            if (qn > 1) param.result = constructor.newInstance(qn.toLong(), default)
+            if (qn > 1) {
+                param.result = constructor.newInstance(qn.toLong(), default)
+                Log.dThrottled("miniQuality", "MiniPlayback: 跟随全屏 qn=$qn")
+            }
         }
     }
 
@@ -85,7 +119,7 @@ class MiniPlaybackHook(loader: ClassLoader) : BaseHook(loader) {
                 val task = param.args[0]
                 val mini = task?.callMethodOrNull("getCardPlayerReportScene") === scene
                 binding.set(mini)
-                if (mini && task != null) {
+            if (mini) {
                     task.callMethodOrNull("setChronosEnable", true)
                     task.callMethodOrNull("setDanmakuSwitchShareEnable", danmaku)
                 }

@@ -45,6 +45,10 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             ),
             // 右上：top_operation_container 右侧的 lynx 运营位
             "topOperationAd" to PurifyRule(ids = listOf("top_operation_right_lynx_container")),
+            // 右上：second line 的「更多直播 / 更多帮玩」入口（无 id 的 ViewGroup，全屏与竖屏共用 desc 标识）
+            "moreLiveEntry" to PurifyRule(
+                descs = listOf("second-line-more-live-entry", "second-line-more-game-together-entry")
+            ),
             // 右下：live_operation_banner_container 里竖排的 lynx 浮窗
             "verticalPopup" to PurifyRule(ids = listOf("vertical_container")),
             // 右下：一起玩 / 购物面板本体及其内部 RecyclerView
@@ -68,6 +72,11 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 ids = listOf(
                     "send_gift_layout", "live_send_gift", "tv_gift_num", "tv_shopping_bubble"
                 )
+            ),
+            // 右下：9.23 爱心入口（关注 / 粉丝团）：竖屏为 live_bottom_follow_slot，
+            // 全屏底栏为 live_bottom_fans_club_action；隐藏后送礼按钮由 goneMarginEnd 贴回右侧
+            "followHeart" to PurifyRule(
+                ids = listOf("live_bottom_follow_slot", "live_bottom_fans_club_action")
             )
         )
     }
@@ -123,6 +132,18 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val dmAdvertClass =
             "com.bilibili.ad.adview.videodetail.danmakuv2.model.DmAdvert".from(mClassLoader)
                 ?: "com.bilibili.adcommon.data.model.DmAdvert".from(mClassLoader)
+        // 9.23 还会从包装对象、缓存读取广告列表，不一定经由顶层 fastjson 回调。
+        if (hidden && sPrefs.getBoolean("block_up_rcmd_ads", false) &&
+            packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300) {
+            dmAdvertClass?.declaredMethods?.singleOrNull {
+                it.name == "getAds" && it.parameterTypes.isEmpty() && it.returnType == List::class.java
+            }?.hookAfterMethod { param ->
+                if (!param.hasThrowable() && (param.result as? List<*>)?.isNotEmpty() == true) {
+                    param.result = ArrayList<Any>()
+                    Log.dThrottled("dm-advert", "VideoPurify: 已过滤 UP 推荐广告列表")
+                }
+            }
+        }
         val biliLiveRoomInfoClass =
             "com.bilibili.bililive.videoliveplayer.net.beans.gateway.roominfo.BiliLiveRoomInfo"
                 .from(mClassLoader)
@@ -252,11 +273,13 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                                         if (!showing) sections.setObjectField("button", null)
                                     }
                                 }
-                                // 改变样式
-                                sections?.setIntField(
-                                    "style",
-                                    if (sPrefs.getBoolean("drawer_style", false)) 2 else 1
-                                )
+                                // 主开关关闭时完全保留客户端返回的样式。
+                                if (sPrefs.getBoolean("drawer_style_switch", false)) {
+                                    sections?.setIntField(
+                                        "style",
+                                        if (sPrefs.getBoolean("drawer_style", false)) 2 else 1
+                                    )
+                                }
                             } catch (e: Exception) {
                                 Log.d(e)
                             }
@@ -755,6 +778,10 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         purifying = true
         try {
             val previousVisibility = target.visibility
+            if (previousVisibility == View.GONE) return
+            val name = runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull()
+                ?: view.javaClass.simpleName
+            Log.dThrottled("live-hidden-$name", "[LivePurify] hidden=$name")
             target.visibility = View.GONE
             // 列表 item 只置 GONE 仍会占着原位（RecyclerView 量高时不看 visibility），
             // 顺手把高度和上下间距归零，弹幕区才不会留一条空白
@@ -866,6 +893,25 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     private fun installPurifyHooks() {
         if (purifyHooks.isNotEmpty()) return
+
+        // 9.23 部分提示在 addView 后才绑定，下一帧再次核对窗口和文字，避免误伤复用行。
+        if (purifyTexts.isNotEmpty() && packageName == "tv.danmaku.bili" &&
+            getVersionCode(packageName) == 9230300) {
+            TextView::class.java.getDeclaredMethod(
+                "setText", CharSequence::class.java, TextView.BufferType::class.java
+            ).hookAfterMethod { param ->
+                if (!inLiveRoom || purifying) return@hookAfterMethod
+                val value = param.args[0] as? CharSequence ?: return@hookAfterMethod
+                if (purifyTexts.none { value.startsWith(it) }) return@hookAfterMethod
+                val label = param.thisObject as? TextView ?: return@hookAfterMethod
+                val room = liveActivityRef ?: return@hookAfterMethod
+                label.post {
+                    if (inLiveRoom && liveActivityRef === room && label.isAttachedToWindow &&
+                        label.rootView === room.get()?.window?.decorView && purifyMatchesText(label))
+                        purifyHide(label)
+                }
+            }?.let { purifyHooks.add(it) }
+        }
 
         // 被选中控件再次被置为 VISIBLE 时立刻改回 GONE
         runCatching {

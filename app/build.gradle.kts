@@ -41,7 +41,7 @@ apktransform {
 cmaker {
     default {
         targets("biliroaming")
-        abiFilters("arm64-v8a")
+        abiFilters("armeabi-v7a", "arm64-v8a")
         arguments += arrayOf(
             "-DANDROID_STL=none",
             "-DCMAKE_CXX_STANDARD=23",
