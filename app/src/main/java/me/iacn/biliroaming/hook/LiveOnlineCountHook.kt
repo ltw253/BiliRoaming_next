@@ -108,11 +108,11 @@ class LiveOnlineCountHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     name.contains("COLLABORATION_LIVE")
         }
 
-        private fun rewriteArray(array: JSONArray, depth: Int): Boolean {
+        private fun rewriteArray(array: JSONArray, depth: Int, event: String?): Boolean {
             var changed = false
             for (i in 0 until array.length()) {
                 val item = array.opt(i)
-                if (item is JSONObject && rewriteObject(item, null, depth + 1)) changed = true
+                if (item is JSONObject && rewriteObject(item, event, depth + 1)) changed = true
             }
             return changed
         }
@@ -151,7 +151,14 @@ class LiveOnlineCountHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         }
                         if (rewriteObject(value, childEvent, depth + 1)) changed = true
                     }
-                    is JSONArray -> if (rewriteArray(value, depth)) changed = true
+                    is JSONArray -> {
+                        val arrayEvent = when {
+                            key == "data" -> event
+                            isEventKey(key) -> key
+                            else -> null
+                        }
+                        if (rewriteArray(value, depth, arrayEvent)) changed = true
+                    }
                 }
             }
             return changed
@@ -169,7 +176,7 @@ class LiveOnlineCountHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val changed = if (cmd.isNotEmpty()) {
                 when (val payload = root.opt("data")) {
                     is JSONObject -> rewriteObject(payload, cmd, 0)
-                    is JSONArray -> rewriteArray(payload, 0)
+                    is JSONArray -> rewriteArray(payload, 0, cmd)
                     else -> false
                 }
             } else {

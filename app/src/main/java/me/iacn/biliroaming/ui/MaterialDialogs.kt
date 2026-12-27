@@ -42,6 +42,7 @@ import me.iacn.biliroaming.R
 internal class MaterialDialogFactory(
     private val hostActivity: Activity,
     private val theme: MaterialThemeHelper,
+    private val maxCardWidthDp: Int? = null,
 ) {
 
     fun string(id: Int, vararg args: Any): String = theme.string(id, *args)
@@ -52,7 +53,8 @@ internal class MaterialDialogFactory(
         dialog.setCanceledOnTouchOutside(true)
         val context = dialog.context
         val t = MaterialThemeHelper(context, hostActivity)
-        val windowWidthPx = screenMetrics(context).first - t.dp(48)
+        val available = screenMetrics(context).first - t.dp(48)
+        val windowWidthPx = minOf(available, maxCardWidthDp?.let { t.dp(it) } ?: available)
 
         dialog.window?.let { window ->
             window.setWindowAnimations(R.style.M3DialogWindowAnimation)
@@ -90,7 +92,7 @@ internal class MaterialDialogFactory(
         root.addView(
             card,
             FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (windowWidthPx < available) windowWidthPx else ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
@@ -794,7 +796,7 @@ internal class MaterialDialogShell(
         val context = dialog.context
         val (screenWidthPx, realHeightPx, usableHeightPx) =
             MaterialDialogFactory.screenMetrics(context)
-        val cardWidthPx = screenWidthPx - rootPaddingPx * 2
+        val cardWidthPx = minOf(windowWidthPx, screenWidthPx - rootPaddingPx * 2)
         runCatching {
             card.measure(
                 View.MeasureSpec.makeMeasureSpec(cardWidthPx, View.MeasureSpec.AT_MOST),

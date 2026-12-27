@@ -1,43 +1,92 @@
 package me.iacn.biliroaming.hook
 
-import android.widget.TextView
+import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import me.iacn.biliroaming.utils.*
 
-/** 数字格式化：把「1.2万」「3.4亿」等中文单位换算成完整数字。 */
+/** Never expand rounded labels. Only use raw data for the current author. */
 class NumberFormatHook(cl: ClassLoader) : BaseHook(cl) {
-    private val wan = Regex("(\\d+(?:\\.\\d+)?)\\s*万")
-    private val yi = Regex("(\\d+(?:\\.\\d+)?)\\s*亿")
-
     override fun startHook() {
         if (!sPrefs.getBoolean("number_format", false)) return
-        // 仅处理个人统计数字。首页封面按原始短文本分配宽度，展开后会挤掉相邻计数。
-        val counters = listOf("following_count", "attention_count", "fans_count", "dynamic_count",
-            "likes_count", "like_count").map { getId(it) }.filter { it > 0 }.toSet()
-        val amount = getId("amount_layout")
-        TextView::class.java.hookBeforeMethod(
-            "setText", CharSequence::class.java, TextView.BufferType::class.java
-        ) { param ->
-            val view = param.thisObject as TextView
-            if (view.id !in counters) return@hookBeforeMethod
-            val text = param.args[0] as? CharSequence ?: return@hookBeforeMethod
-            if (text is android.text.Spanned || ('万' !in text && '亿' !in text)) return@hookBeforeMethod
-            val s = text.toString()
-            if (!wan.matches(s) && !yi.matches(s)) return@hookBeforeMethod
-            var parent = view.parent
-            while (parent is android.view.View) {
-                if ((amount > 0 && parent.id == amount) || parent.javaClass.name.startsWith("com.bilibili.app.authorspace.")) {
-                    param.args[0] = replace(s)
-                    return@hookBeforeMethod
+        val space = "com.bilibili.app.authorspace.local.LocalAuthorSpaceActivity"
+            .findClassOrNull(mClassLoader) ?: return
+        Activity::class.java.hookAfterMethod("onResume") { p ->
+            val activity = p.thisObject as? Activity ?: return@hookAfterMethod
+            if (!space.isInstance(activity)) return@hookAfterMethod
+            val root = activity.window.decorView
+            fun inspect(attempt: Int) {
+                if (activity.isFinishing || activity.isDestroyed || !root.isAttachedToWindow) return
+                val web = findSpace(root)
+                if (web == null && attempt < 6) {
+                    root.postDelayed({ inspect(attempt + 1) }, 500L)
+                    return
                 }
-                parent = parent.parent
+                val id = activity.getObjectFieldOrNull("f1")?.getLongFieldOrNull("b") ?: 0L
+                web?.evaluateJavascript(script.replace("__MID__", id.toString())) { result ->
+                    Log.dThrottled("spaceCount", "SpaceCount: $result")
+                }
             }
+            root.postDelayed({ inspect(0) }, 550L)
         }
-        Log.d("NumberFormatHook: installed")
     }
 
-    private fun replace(text: String): String {
-        val digits = if (text.endsWith('亿')) 8 else 4
-        return text.dropLast(1).trim().toBigDecimalOrNull()
-            ?.movePointRight(digits)?.toBigInteger()?.toString() ?: text
+    private fun findSpace(view: View): WebView? {
+        if (view is WebView) {
+            val uri = view.url?.let { android.net.Uri.parse(it) } ?: return null
+            return view.takeIf { uri.host == "hilo.bilibili.com" &&
+                uri.path.orEmpty().startsWith("/author_space/") }
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) {
+            findSpace(view.getChildAt(i))?.let { return it }
+        }
+        return null
     }
+
+    private val script = """
+        (function(){
+          if (location.hostname !== 'hilo.bilibili.com' || !location.pathname.startsWith('/author_space/')) return 'other';
+          const expected = '__MID__';
+          const selector = '.user-relation__follower .user-relation__item__text__normal';
+          if (window.__brCountStop) window.__brCountStop();
+          const href = location.href;
+          let stopped = false, tries = 0, timer, observer;
+          function stop(){
+            stopped = true;
+            clearTimeout(timer);
+            if (observer) observer.disconnect();
+          }
+          window.__brCountStop = stop;
+          function retry(){ if (!stopped && ++tries < 15) timer = setTimeout(read, 550); }
+          function read(){
+            if (stopped || location.href !== href) return stop();
+            if (typeof window.getSpaceMainData !== 'function' || !document.querySelector(selector)) return retry();
+            Promise.resolve().then(() => window.getSpaceMainData()).then(raw => {
+              if (stopped || location.href !== href) return;
+              const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+              const data = obj && (obj.data || obj);
+              if (!data) return retry();
+              const card = data.card || {};
+              const mid = String(card.mid || data.mid || '');
+              if (!mid || expected === '0' || mid !== expected) return;
+              const value = data.fans == null ? card.fans : data.fans;
+              if (typeof value !== 'number' && typeof value !== 'string') return;
+              const fans = String(value);
+              if (!/^[0-9]{1,15}$/.test(fans)) return;
+              const node = document.querySelector(selector);
+              if (!node) return retry();
+              function paint(){
+                if (stopped || location.href !== href || !node.isConnected) return stop();
+                if (!node.children.length && node.textContent !== fans) node.textContent = fans;
+              }
+              observer = new MutationObserver(paint);
+              observer.observe(node, {childList:true,characterData:true,subtree:true});
+              paint();
+            }).catch(retry);
+          }
+          read();
+          return [typeof window.getSpaceMainData, !!document.querySelector(selector), expected !== '0'];
+        })()
+    """.trimIndent()
 }

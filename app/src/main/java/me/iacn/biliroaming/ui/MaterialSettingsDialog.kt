@@ -11,6 +11,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.preference.EditTextPreference
+import me.iacn.biliroaming.utils.SponsorSegments
 import android.preference.ListPreference
 import android.preference.MultiSelectListPreference
 import android.preference.Preference
@@ -105,6 +106,33 @@ class MaterialSettingsDialog private constructor(
     private val theme = MaterialThemeHelper(context, hostActivity)
     private val rows = ArrayList<RowBinding>()
     private val sections = ArrayList<SectionBinding>()
+    private lateinit var menu: LinearLayout
+    private lateinit var pageTitle: TextView
+    private lateinit var navigateUp: ImageView
+    private var page: String? = null
+    private var homeY = 0
+    private var categoryY = 0
+    private var subPage: String? = null
+    private val subTiles = linkedMapOf<Pair<String, String>, View>()
+    private val mergedTerms = mutableMapOf<String, String>()
+    private var lastQuery = ""
+
+    override fun onBackPressed() {
+        when {
+            searchInput.text.isNotEmpty() -> searchInput.setText("")
+            subPage != null -> {
+                subPage = null
+                applyFilter("")
+                scrollView.post { scrollView.scrollTo(0, categoryY) }
+            }
+            page != null -> {
+                page = null
+                applyFilter("")
+                scrollView.post { scrollView.scrollTo(0, homeY) }
+            }
+            else -> super.onBackPressed()
+        }
+    }
 
     private lateinit var preferenceFragment: SettingDialog.PrefsFragment
     private lateinit var preferenceScreen: PreferenceScreen
@@ -277,6 +305,7 @@ class MaterialSettingsDialog private constructor(
             M3.style(this, M3.HEADLINE_MEDIUM, weight = 400, letterSpacing = 0f)
             maxLines = 2
         }
+        pageTitle = title
         titleColumn.addView(title)
 
         val close = ImageView(context).apply {
@@ -290,6 +319,16 @@ class MaterialSettingsDialog private constructor(
             setOnClickListener { dismiss() }
         }
 
+        navigateUp = ImageView(context).apply {
+            setImageDrawable(theme.drawable(R.drawable.ic_md3_chevron_right))
+            rotation = 180f
+            imageTintList = ColorStateList.valueOf(theme.color(R.attr.mdColorPrimary, R.color.md3_primary))
+            contentDescription = theme.string(R.string.material_settings_back)
+            theme.selectableBackground(borderless = true)?.let { setBackground(it) }
+            setPadding(theme.dp(10), theme.dp(10), theme.dp(10), theme.dp(10))
+            setOnClickListener { onBackPressed() }
+        }
+        topRow.addView(navigateUp, LinearLayout.LayoutParams(theme.dp(48), theme.dp(48)))
         topRow.addView(titleColumn)
         topRow.addView(close, LinearLayout.LayoutParams(theme.dp(48), theme.dp(48)))
         header.addView(topRow)
@@ -348,7 +387,7 @@ class MaterialSettingsDialog private constructor(
             setHintTextColor(
                 theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant)
             )
-            hint = theme.string(R.string.material_settings_search_hint)
+            hint = "搜索全部设置，如倍速、空降、缓存"
             M3.style(this, M3.BODY_LARGE, weight = 400)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -467,7 +506,7 @@ class MaterialSettingsDialog private constructor(
             setPadding(0, theme.dp(4), 0, 0)
         }
         buttons.addView(
-            md3Button(theme.string(R.string.material_settings_back), filled = false) { dismiss() }
+            md3Button(theme.string(R.string.material_settings_back), filled = false) { onBackPressed() }
         )
         buttons.addView(
             md3Button(theme.string(R.string.material_settings_restart), filled = true) {
@@ -529,38 +568,173 @@ class MaterialSettingsDialog private constructor(
         rows.clear()
         sections.clear()
 
-        var pending = ArrayList<Preference>()
-        fun flushPending() {
-            if (pending.isNotEmpty()) {
-                addSection(null, pending)
-                pending = ArrayList()
+        val groups = linkedMapOf<Pair<String, String>, MutableList<Preference>>()
+        subTiles.clear()
+        mergedTerms.clear()
+        // 只合并展示入口，保留原 Preference、别名同步和旧版本回退。
+        val destinations = mapOf(
+            "home_filter" to listOf("filter_popular", "filter_popular_by_keyword", "filter_story",
+                "filter_story_by_type", "filter_story_by_keyword", "filter_home_recommend_by_type",
+                "relate_keyword_filter", "block_popular_top_entrance", "block_popular_topic_list",
+                "block_popular_rcmd_up"),
+            "customize_dynamic" to listOf("filter_dynamic_by_type", "prefer_video_tab",
+                "filter_apply_to_video", "purify_city", "purify_campus"),
+            "filter_comment" to listOf("block_comment_only_at"),
+            "customize_bottom_bar" to listOf("prefer_bottom_tab"),
+            "fake_non_multiwindow" to listOf("fake_not_in_multi_window")
+        ).filterKeys { preferenceScreen.findPreference(it) != null }
+        fun collect(title: String, pref: Preference) {
+            val k = pref.key.orEmpty()
+            val target = destinations.entries.firstOrNull { k in it.value }?.key
+            if (target != null) {
+                mergedTerms[target] = mergedTerms[target].orEmpty() + " $k ${pref.title?.toString().orEmpty()} ${pref.summary?.toString().orEmpty()}"
+                return
             }
+            val group = when {
+                k.startsWith("full_screen_quality_") || k.startsWith("half_screen_quality_") ||
+                    k == "mini_follow_full" -> "播放与画质" to "视频清晰度"
+                k == "home_filter" || k == "block_popular_live" -> "首页与动态" to "推荐与热门过滤"
+                k.startsWith("ai_video_filter") -> "字幕、弹幕与 AI" to "AI 视频过滤"
+                k.startsWith("ai_") -> "字幕、弹幕与 AI" to "AI 服务与字幕翻译"
+                k.startsWith("add_thai") || k in listOf("add_korea", "add_bangumi", "add_movie",
+                    "search_area_movie", "search_area_bangumi") -> "网络与地区" to "地区与搜索"
+                k.contains("splash") && title == theme.string(R.string.beautify_category) ->
+                    "界面与个人页" to "启动画面"
+                k.contains("theme") || k == "display_size" -> "界面与个人页" to "主题与显示"
+                k in listOf("block_update", "custom_update", "disable_hot_patch", "block_modules",
+                    "delay_download_modules") -> "高级设置" to "更新与模块"
+                k in listOf("copy_comment", "comment_copy", "comment_copy_enhance", "time_airborne",
+                    "unlock_gif", "pic_no_fold", "show_sex", "force_old_comments") -> "视频详情与评论" to "评论阅读与复制"
+                k in listOf("filter_comment", "block_comment_only_at") || k.startsWith("block_comment_") ->
+                    "视频详情与评论" to "评论过滤"
+                k.startsWith("sponsor_") -> "视频详情与评论" to "空降助手 · SponsorBlock"
+                k == "number_format" -> "直播" to "直播与空间数据"
+                k.startsWith("live_quality") -> "直播" to "直播画质"
+                k.contains("subtitle") && !k.startsWith("ai_") -> "字幕、弹幕与 AI" to "字幕工具"
+                k.contains("danmaku") || k == "disable_vip_dm_colorful" -> "字幕、弹幕与 AI" to "弹幕"
+                k in listOf("save_log", "share_log", "show_info") -> "数据与维护" to "诊断日志"
+                k in listOf("upos_host", "test_upos", "force_upos", "block_pcdn") -> "网络与地区" to "播放线路与 CDN"
+                k.contains("speed") || k == "forbid_player_long_click_accelerate" -> "播放与画质" to "倍速与长按"
+                k.contains("lossless") || k.contains("audio") -> "播放与画质" to "音质与声音"
+                k.startsWith("dynamic_") || k in listOf("customize_dynamic", "filter_dynamic_by_type", "prefer_video_tab") -> "首页与动态" to "动态"
+                k.contains("popular") -> "首页与动态" to "热门"
+                k.startsWith("drawer") || k.contains("_drawer") || k == "customize_bottom_bar" -> "界面与个人页" to "侧栏与导航"
+                k == "remove_vip_section" || k == "vip_section_pull_up" -> "界面与个人页" to "我的页面"
+                else -> when (title) {
+                    theme.string(R.string.main_category) -> "网络与地区" to title
+                    theme.string(R.string.cdn_category) -> "播放与画质" to theme.string(R.string.category_player_enhance)
+                    theme.string(R.string.category_player_enhance) -> "播放与画质" to title
+                    theme.string(R.string.category_video_detail), theme.string(R.string.category_comment) -> "视频详情与评论" to title
+                    theme.string(R.string.category_live) -> "直播" to "直播间与手势"
+                    theme.string(R.string.category_home_dynamic) -> "首页与动态" to "首页推荐"
+                    theme.string(R.string.ai_category_title) -> "字幕、弹幕与 AI" to title
+                    theme.string(R.string.filter_category), theme.string(R.string.category_search_space) -> "内容过滤与搜索" to title
+                    theme.string(R.string.beautify_category), theme.string(R.string.category_mine) -> "界面与个人页" to title
+                    theme.string(R.string.pref_backup), theme.string(R.string.about) -> "数据与维护" to title
+                    else -> "高级设置" to title.ifBlank { "其他" }
+                }
+            }
+            groups.getOrPut(group) { arrayListOf() }.add(pref)
         }
-
         for (i in 0 until preferenceScreen.preferenceCount) {
-            val preference = preferenceScreen.getPreference(i) ?: continue
-            if (preference is PreferenceCategory) {
-                flushPending()
-                val children = ArrayList<Preference>()
-                for (j in 0 until preference.preferenceCount) {
-                    val child = preference.getPreference(j) ?: continue
-                    children.add(child)
+            val p = preferenceScreen.getPreference(i) ?: continue
+            if (p is PreferenceCategory) {
+                for (j in 0 until p.preferenceCount) collect(p.title.toString(), p.getPreference(j))
+            } else collect("", p)
+        }
+        menu = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        contentColumn.addView(menu)
+        val pages = linkedMapOf(
+            "播放与画质" to "清晰度、长按倍速、音质、播放器手势",
+            "视频详情与评论" to "空降服务器、赞助片段、视频净化、评论复制",
+            "字幕、弹幕与 AI" to "导入字幕、AI 翻译、弹幕过滤",
+            "首页与动态" to "推荐、热门、动态、自动刷新",
+            "直播" to "画质、弹窗净化、人数与空间粉丝数",
+            "内容过滤与搜索" to "广告、搜索、空间、分享",
+            "界面与个人页" to "主题、侧栏、底部导航、我的页面",
+            "网络与地区" to "CDN、PCDN、地区及代理设置",
+            "数据与维护" to "导出缓存、备份与恢复、日志、关于",
+            "高级设置" to "更新、模块、兼容性与其他选项"
+        )
+        val available = groups.keys.map { it.first }.toSet()
+        if (page !in available) page = null
+        fun addTile(name: String, hint: String, parent: String? = null) {
+            val tile = dialogFactory.createRow(context, theme)
+            tile.background = theme.rounded(theme.cardColor(), theme.dp(20))
+            tile.minimumHeight = theme.dp(72)
+            val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(context).apply {
+                text = name
+                setTextColor(theme.color(R.attr.mdColorOnSurface, R.color.md3_on_surface))
+                textSize = 17f
+            })
+            labels.addView(TextView(context).apply {
+                text = hint
+                setPadding(0, theme.dp(3), 0, 0)
+                setTextColor(theme.color(R.attr.mdColorOnSurfaceVariant, R.color.md3_on_surface_variant))
+                textSize = 13f
+            })
+            tile.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            tile.addView(ImageView(context).apply {
+                setImageDrawable(theme.drawable(R.drawable.ic_md3_chevron_right))
+                imageTintList = ColorStateList.valueOf(theme.color(R.attr.mdColorPrimary, R.color.md3_primary))
+            }, LinearLayout.LayoutParams(theme.dp(22), theme.dp(22)))
+            tile.setOnClickListener {
+                if (parent == null) {
+                    homeY = scrollView.scrollY
+                    page = name
+                } else {
+                    categoryY = scrollView.scrollY
+                    subPage = name
                 }
-                if (children.isNotEmpty()) {
-                    addSection(preference.title, children)
-                }
-            } else {
-                pending.add(preference)
+                applyFilter("")
+                scrollView.scrollTo(0, 0)
+            }
+            if (parent != null) subTiles[parent to name] = tile
+            val container = if (parent == null) menu else contentColumn
+            container.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = theme.dp(8) })
+        }
+        for ((name, hint) in pages) if (name in available) addTile(name, hint)
+        val nested = linkedMapOf(
+            "视频清晰度" to "全屏、小窗 · Wi-Fi 与移动网络",
+            "倍速与长按" to "默认倍速、长按加速、记忆倍速",
+            "音质与声音" to "无损音质、音频焦点",
+            theme.string(R.string.category_player_enhance) to "小窗播放、自动连播、双指缩放",
+            "评论阅读与复制" to "自由复制、时间点空降、图片与 GIF",
+            "评论过滤" to "关键词、仅 @ 评论、商品与评分",
+            "字幕工具" to "样式、导入与保存、自动选择",
+            "AI 服务与字幕翻译" to "服务地址、模型、提示词与连接测试",
+            "AI 视频过滤" to "严格模式、提示词、清理缓存",
+            "首页推荐" to "首页标签、推荐样式、自动刷新",
+            "动态" to "净化动态、默认标签、内容过滤",
+            "侧栏与导航" to "侧栏样式、红点、底部导航",
+            "主题与显示" to "主题颜色、取色、显示大小",
+            "启动画面" to "启动图、标志与全屏显示",
+            "地区与搜索" to "番剧、电影与地区分页",
+            "更新与模块" to "客户端更新、热修复、模块下载",
+            "诊断日志" to "保存、分享日志与调试信息",
+            theme.string(R.string.about) to "版本、帮助与支持"
+        )
+        for ((name, hint) in nested) {
+            for ((group, items) in groups) {
+                if (group.second == name && items.size > 1) addTile(name, hint, group.first)
             }
         }
-        flushPending()
+        if (subPage != null && (page.orEmpty() to subPage.orEmpty()) !in subTiles) subPage = null
+        for ((group, items) in groups.entries.sortedBy {
+            when (it.key.second) {
+                "空降助手 · SponsorBlock", "倍速与长按", "字幕工具" -> 0
+                theme.string(R.string.category_comment), "诊断日志" -> 2
+                else -> 1
+            }
+        }) addSection(group.first, group.second, items)
 
         lastStructure = flattenPreferences()
         emptyView.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         updateRows()
     }
 
-    private fun addSection(title: CharSequence?, preferences: List<Preference>) {
+    private fun addSection(pageName: String, title: String, preferences: List<Preference>) {
         val headerView: View? = if (!title.isNullOrEmpty()) {
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -640,7 +814,7 @@ class MaterialSettingsDialog private constructor(
             sectionRows.add(row)
         }
         contentColumn.addView(card)
-        sections.add(SectionBinding(headerView, listOf(card), sectionRows))
+        sections.add(SectionBinding(pageName, title, headerView, listOf(card), sectionRows))
         rows.addAll(sectionRows)
     }
 
@@ -669,15 +843,13 @@ class MaterialSettingsDialog private constructor(
             text = preference.title
             setTextColor(titleColor)
             M3.style(this, M3.BODY_LARGE, weight = 500)
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
+            setSingleLine(false)
         }
         val badgeView = badgeTypeFor(preference.key)?.let { createBadgeView(it) }
         val summaryView = TextView(context).apply {
             setTextColor(summaryColor)
             M3.style(this, M3.BODY_MEDIUM, weight = 400, letterSpacing = 0.2f)
-            maxLines = 3
-            ellipsize = TextUtils.TruncateAt.END
+            setSingleLine(false)
             setPadding(0, theme.dp(2), 0, 0)
         }
         textColumn.addView(titleView)
@@ -773,6 +945,7 @@ class MaterialSettingsDialog private constructor(
         }
         try {
             when {
+                key == "sponsor_server" && preference is EditTextPreference -> showSponsorServer(preference)
                 actions.handle(preference) -> logClick(key, type, "material-action", true)
                 preference is ListPreference -> showListPreferenceDialog(preference)
                 preference is MultiSelectListPreference -> showMultiSelectDialog(preference)
@@ -870,6 +1043,142 @@ class MaterialSettingsDialog private constructor(
     }
 
     /** EditTextPreference：Material 输入框 + 确定/取消。 */
+    private fun showSponsorServer(pref: EditTextPreference) {
+        val default = SponsorSegments.DEFAULT
+        val current = pref.text.orEmpty().ifBlank { default }
+        val shell = dialogFactory.createScaffold("空降服务器")
+        val ctx = shell.dialog.context
+        val list = dialogFactory.createListContainer(ctx, shell.t)
+        fun item(label: String): TextView {
+            val row = dialogFactory.createRow(ctx, shell.t)
+            list.addView(row)
+            return dialogFactory.createLabel(ctx, shell.t, label).also { row.addView(it) }
+        }
+        fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        fun save(url: String) {
+            pref.text = url
+            persistPreference(pref)
+            shell.dialog.dismiss()
+            refresh()
+            toast("已保存，重新打开视频生效")
+        }
+        (item("自定义 HTTPS 地址").parent as View).setOnClickListener {
+            dialogFactory.input("服务器地址（不含 /api）", current,
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { raw ->
+                val url = SponsorSegments.normalize(raw)
+                if (url == null || url.endsWith("/api", true))
+                    toast("请填写 HTTPS 基础地址，不含账号、参数或 /api")
+                else save(url)
+            }
+        }
+        val label = item("查询官方节点列表")
+        val query = label.parent as LinearLayout
+        val spinner = android.widget.ProgressBar(ctx).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        query.addView(spinner, LinearLayout.LayoutParams(theme.dp(22), theme.dp(22)))
+        val speed = item("测试默认与官方节点 · 延迟和成功率")
+        val speedRow = speed.parent as LinearLayout
+        val progress = android.widget.ProgressBar(ctx).apply { visibility = View.GONE }
+        speedRow.addView(progress, LinearLayout.LayoutParams(theme.dp(22), theme.dp(22)))
+        var known = emptyList<String>()
+        fun lookup(test: Boolean) {
+            query.isEnabled = false
+            speedRow.isEnabled = false
+            val indicator = if (test) progress else spinner
+            val status = if (test) speed else label
+            val original = status.text
+            status.text = "正在查询官方节点…"
+            indicator.visibility = View.VISIBLE
+            val ui = android.os.Handler(android.os.Looper.getMainLooper())
+            kotlin.concurrent.thread(name = "BR-nodes", isDaemon = true) {
+                val nodes = runCatching { SponsorSegments.officialNodes() }.getOrNull().orEmpty()
+                ui.post {
+                    if (!shell.dialog.isShowing || hostActivity.isFinishing || hostActivity.isDestroyed) return@post
+                    query.isEnabled = true
+                    speedRow.isEnabled = true
+                    indicator.visibility = View.GONE
+                    status.text = original
+                    if (nodes.isNotEmpty()) known = nodes
+                    if (test) {
+                        if (nodes.isEmpty()) toast(if (known.isEmpty()) "列表不可用，仅测默认节点" else "使用上次查询的列表")
+                        if (shell.dialog.window?.decorView?.hasWindowFocus() == true)
+                            showNodeTest((listOf(default) + known).distinct(), current, ::save)
+                        return@post
+                    }
+                    label.text = if (nodes.isEmpty()) "查询失败，点击重试" else "查询官方节点列表"
+                    if (nodes.isNotEmpty() && shell.dialog.window?.decorView?.hasWindowFocus() == true)
+                        dialogFactory.singleChoice("选择官方节点", nodes, nodes.indexOf(current)) { index ->
+                            nodes.getOrNull(index)?.let { save(it) }
+                        }
+                }
+            }
+        }
+        query.setOnClickListener { lookup(false) }
+        speedRow.setOnClickListener { lookup(true) }
+        (item("恢复默认：$default").parent as View).setOnClickListener { save(default) }
+        shell.addListContent(list)
+        shell.addButtons("取消", { shell.dialog.dismiss() })
+        shell.show()
+    }
+
+    private fun showNodeTest(nodes: List<String>, current: String, save: (String) -> Unit) {
+        val shell = dialogFactory.createScaffold("空降节点测速")
+        val ctx = shell.dialog.context
+        val list = dialogFactory.createListContainer(ctx, shell.t)
+        val ui = android.os.Handler(android.os.Looper.getMainLooper())
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+        val count = SponsorSegments.SAMPLES
+        var completed = 0
+        val note = dialogFactory.createLabel(ctx, shell.t, "").apply {
+            textSize = 13f
+            setPadding(theme.dp(20), theme.dp(12), theme.dp(20), theme.dp(8))
+        }
+        list.addView(note, LinearLayout.LayoutParams(-1, -2))
+        fun update() {
+            val state = if (completed == nodes.size) "已完成" else "测速中"
+            note.text = "$state $completed/${nodes.size} · 每站 $count 次 HTTPS 请求\n延迟取成功请求的中位数。点击可用节点可切换服务器。"
+        }
+        update()
+        val jobs = nodes.map { server ->
+            val row = dialogFactory.createRow(ctx, shell.t)
+            val tag = listOfNotNull(if (server == SponsorSegments.DEFAULT) "默认" else null,
+                if (server == current) "当前" else null).joinToString(" · ")
+            val name = server.removePrefix("https://") + if (tag.isEmpty()) "" else "（$tag）"
+            val text = dialogFactory.createLabel(ctx, shell.t, "$name\n等待测速…").apply { textSize = 15f }
+            row.addView(text)
+            list.addView(row)
+            row.isEnabled = false
+            row.setOnClickListener {
+                dialogFactory.singleChoice("使用该空降服务器？", listOf(server), -1) {
+                    shell.dialog.dismiss()
+                    save(server)
+                }
+            }
+            Runnable {
+                val samples = mutableListOf<Long?>()
+                repeat(count) { i ->
+                    if (pool.isShutdown) return@Runnable
+                    ui.post { if (!pool.isShutdown) text.text = "$name\n正在测试 ${i + 1}/$count …" }
+                    samples.add(SponsorSegments.probe(server))
+                }
+                ui.post {
+                    if (pool.isShutdown || !shell.dialog.isShowing) return@post
+                    text.text = "$name\n${SponsorSegments.stats(samples)}"
+                    row.isEnabled = samples.any { it != null }
+                    completed++
+                    update()
+                }
+            }
+        }
+        shell.addListContent(list)
+        shell.addButtons("返回", { shell.dialog.dismiss() })
+        shell.dialog.setOnDismissListener { pool.shutdownNow() }
+        shell.show()
+        jobs.forEach { pool.execute(it) }
+    }
+
     private fun showEditTextDialog(preference: EditTextPreference) {
         val key = preference.key.orEmpty()
         val type = preference.javaClass.simpleName
@@ -1162,6 +1471,10 @@ class MaterialSettingsDialog private constructor(
     }
 
     private fun displaySummary(preference: Preference): String {
+        when (preference.key) {
+            "home_filter" -> return "热门顶部入口、话题、推荐关注、关键词及关联视频过滤"
+            "customize_dynamic" -> return "类型与关键词、同城与校园、默认视频标签及过滤范围"
+        }
         val base = summaryText(preference)
         val note = noteRes(preference.key)?.let { theme.string(it) }
         return when {
@@ -1222,6 +1535,7 @@ class MaterialSettingsDialog private constructor(
                 ?.let { theme.string(R.string.material_settings_selected_count, it.size) }
 
             is EditTextPreference -> preference.text?.takeIf { it.isNotEmpty() }
+                ?.let { if (preference.key == "sponsor_server") it.removePrefix("https://") else it }
                 ?.let { theme.string(R.string.material_settings_current_value, it) }
 
             else -> null
@@ -1249,9 +1563,28 @@ class MaterialSettingsDialog private constructor(
     }
 
     private fun applyFilter(rawQuery: String) {
+        if (!::menu.isInitialized) return
         val query = rawQuery.trim()
-        var anyVisible = false
+        if (query != lastQuery) scrollView.scrollTo(0, 0)
+        lastQuery = query
+        val home = query.isEmpty() && page == null
+        navigateUp.visibility = if (home) View.GONE else View.VISIBLE
+        menu.visibility = if (home) View.VISIBLE else View.GONE
+        pageTitle.text = if (query.isNotEmpty()) "搜索全部设置" else subPage ?: page ?: theme.string(R.string.material_settings_title)
+        var anyVisible = home
+        subTiles.forEach { (group, tile) ->
+            val visible = query.isEmpty() && page == group.first && subPage == null
+            tile.visibility = if (visible) View.VISIBLE else View.GONE
+            if (visible) anyVisible = true
+        }
         sections.forEach { section ->
+            val nested = (section.pageName to section.title) in subTiles
+            val inScope = page == section.pageName && (if (nested) subPage == section.title else subPage == null)
+            if (query.isEmpty() && !inScope) {
+                section.headerView?.visibility = View.GONE
+                section.cardViews.forEach { it.visibility = View.GONE }
+                return@forEach
+            }
             var sectionVisible = false
             var previousVisible = false
             section.rows.forEach { row ->
@@ -1259,9 +1592,16 @@ class MaterialSettingsDialog private constructor(
                     badgeTypeFor(row.preference.key)?.let { theme.string(it.labelRes) } ?: ""
                 val searchText =
                     "${row.preference.title?.toString().orEmpty()} $badgeText " +
-                            displaySummary(row.preference)
-                val matched = query.isEmpty() || searchText.contains(query, ignoreCase = true) ||
-                        row.preference.key?.contains(query, ignoreCase = true) == true
+                            displaySummary(row.preference) + " " + mergedTerms[row.preference.key].orEmpty()
+                val aliases = when (row.preference.key) {
+                    "sponsor_server" -> "空降助手 BiliFlashDrop SponsorBlock bsb 节点 测速 延迟 丢包率 失败率 成功率"
+                    "sponsor_block" -> "空降助手 BiliFlashDrop SponsorBlock 赞助 广告跳过 bsb 节点"
+                    "export_video" -> "缓存导出 MP4 合并"
+                    "long_press_speed" -> "长按加速 倍速 300%"
+                    else -> ""
+                }
+                val matched = query.isEmpty() ||
+                    "$searchText ${row.preference.key} ${section.title} ${section.pageName} $aliases".contains(query, true)
                 row.content.visibility = if (matched) View.VISIBLE else View.GONE
                 row.dividerView?.visibility =
                     if (matched && previousVisible) View.VISIBLE else View.GONE
@@ -1270,7 +1610,7 @@ class MaterialSettingsDialog private constructor(
                     previousVisible = true
                 }
             }
-            section.headerView?.visibility = if (sectionVisible) View.VISIBLE else View.GONE
+            section.headerView?.visibility = if (sectionVisible && (query.isNotEmpty() || subPage == null)) View.VISIBLE else View.GONE
             section.cardViews.forEach {
                 it.visibility = if (sectionVisible) View.VISIBLE else View.GONE
             }
@@ -1332,6 +1672,8 @@ class MaterialSettingsDialog private constructor(
     }
 
     private class SectionBinding(
+        val pageName: String,
+        val title: String,
         val headerView: View?,
         val cardViews: List<LinearLayout>,
         val rows: List<RowBinding>,

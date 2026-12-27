@@ -76,7 +76,7 @@
     <string name="custom_server_title">设置解析服务器</string>
     <string name="custom_server_summary">使用设置的服务器解析区域限制番剧的播放地址；如不知如何设置，请查看帮助文档</string>
     <string name="drawer_title">移动我的页面到侧边栏</string>
-    <string name="drawer_summary">移动后，可以点击首页的头像或者在空白地方左划打开侧边栏\n关闭时，需要重启两次客户端才能复原。如果无法还原，请重启手机。</string>
+    <string name="drawer_summary">点首页头像或在空白处左滑。关闭后重启客户端两次，未恢复再重启手机。</string>
     <string name="full_splash_title">强制满屏启动图</string>
     <string name="full_splash_summary">去两头留中间形式满屏，无论是否自定启动图</string>
     <!--    <string name="get_cover_title">长按保存封面</string>-->
@@ -118,7 +118,7 @@
     <string name="comment_copy_summary">禁用长按评论/动态/视频简介复制到剪切板（减少误触）</string>
     <string name="comment_copy_title">去除长按复制</string>
     <string name="comment_copy_enhance_title">长按自由复制</string>
-    <string name="comment_copy_enhance_summary">长按私信/评论/动态/视频简介时弹出自由选择对话框，需要开启“去除长按复制”（9.23 评论优先读取原文，未匹配时保留原生菜单）</string>
+    <string name="comment_copy_enhance_summary">先启用「去除长按复制」。长按私信、评论、动态或简介选字。</string>
     <string name="copy_comment_title">评论自由复制</string>
     <string name="copy_comment_summary">评论复制按钮可以自由复制</string>
     <string name="block_video_ad_title">屏蔽视频下方推荐</string>
@@ -320,7 +320,7 @@
     <string name="skip_reward_ad_summary">有了这个，终于能过第二关了😋（需重启两次哔哩哔哩）</string>
     <string name="purify_story_video_ad_title">净化竖屏模式广告/推广</string>
     <string name="purify_story_video_ad_summary">有了这个，连第一关都看不到了😭</string>
-    <string name="long_press_speed_summary">32 位客户端最高 300%。64 位粉版 9.23 的部分 IJK 播放器最高可设 1000%。高帧率视频或其他播放器仍可能限速。</string>
+    <string name="long_press_speed_summary">32 位上限 3 倍。9.23 粉版 64 位部分 IJK 支持 10 倍，高帧率可能限速。</string>
     <string name="long_press_speed">长按播放速度设置</string>
 
     <!-- Material Design 3 设置界面 -->
@@ -346,7 +346,7 @@
     <string name="material_badge_known_issue">已知问题</string>
     <string name="material_badge_deprecated">已废弃</string>
     <string name="material_note_dynamic_copy">动态正文长按复制，部分页面可能失效</string>
-    <string name="material_note_live_quality">清晰度会按设置生效，客户端界面可能显示为「自动」</string>
+    <string name="material_note_live_quality">生效后仍可能显示「自动」。</string>
     <string name="material_note_vip_section">部分客户端版本可能无效果</string>
     <string name="material_note_bottom_tab">长按底部「我的」标签打开本设置页；不同客户端版本可能失效</string>
     <string name="material_note_hidden_gate">开启后实验/隐藏功能才会生效</string>
@@ -400,9 +400,9 @@
     <string name="half_screen_quality_cell_title">半屏清晰度（流量）</string>
     <string name="half_screen_quality_cell_summary">移动网络下半屏播放时使用的清晰度</string>
     <string name="live_quality_wifi_title">直播清晰度（WiFi）</string>
-    <string name="live_quality_wifi_summary">WiFi 下进入直播间时使用的清晰度（生效后界面可能显示为「自动」）</string>
+    <string name="live_quality_wifi_summary">Wi-Fi 进房画质</string>
     <string name="live_quality_cell_title">直播清晰度（流量）</string>
-    <string name="live_quality_cell_summary">移动网络下进入直播间时使用的清晰度（生效后界面可能显示为「自动」）</string>
+    <string name="live_quality_cell_summary">流量进房画质</string>
 
     <!-- AI 字幕翻译 -->
     <string name="ai_category_title">AI 功能</string>
@@ -446,7 +446,7 @@
     <string name="ext_mini_subtitle_title">小窗显示字幕</string>
     <string name="ext_mini_subtitle_summary">显示已选字幕，重新进入小窗后生效</string>
     <string name="ext_subtitle_import_save_title">导入及保存字幕</string>
-    <string name="ext_subtitle_import_save_summary">字幕面板或长按播放器进度时间：导入 SRT、ASS、VTT、BCC，导出 SRT 或 BCC。可选记住最近一个视频的字幕，仅存本机</string>
+    <string name="ext_subtitle_import_save_summary">点播放器「字幕」或「标记」导入 SRT、ASS、VTT、BCC，导出 SRT、BCC。</string>
     <string name="ext_auto_select_ai_subtitle_title">自动选择AI中文字幕</string>
     <string name="ext_auto_select_ai_subtitle_summary">当视频没有CC中文字幕时，自动选择可用的AI中文字幕</string>
     <string name="ext_mini_danmaku_title">小窗显示弹幕</string>
@@ -478,7 +478,7 @@
     <string name="ext_release_audio_focus_title">释放音频焦点</string>
     <string name="ext_release_audio_focus_summary">视频暂停或播放完成时释放音频焦点</string>
     <string name="ext_trial_vip_quality_title">无限试用会员画质</string>
-    <string name="ext_trial_vip_quality_summary">只解决试用次数问题，能否试用取决于官方接口，如不生效，尝试将播放器版本切换为旧版。</string>
+    <string name="ext_trial_vip_quality_summary">试用资格由官方决定。若无效，可尝试旧版播放器。</string>
     <string name="ext_force_tablet_mode_title">强制启用平板模式</string>
     <string name="ext_force_tablet_mode_summary">使用平板首页，分栏布局由客户端根据窗口大小决定。切换后需重启；关闭后恢复客户端默认布局。</string>
     <string name="ext_prefer_bottom_tab_title">首选底栏</string>
@@ -527,8 +527,8 @@
     <string name="ext_block_activity_tab_summary">隐藏“一起聊”等活动标签</string>
     <string name="ext_block_activity_label_title">隐藏标题旁的标签</string>
     <string name="ext_block_activity_label_summary">例如活动、热门等</string>
-    <string name="sponsor_block_title">SponsorBlock 自动跳过赞助片段</string>
-    <string name="sponsor_block_summary">粉版 9.23.0 普通视频。启用后向 bsb.prts.cc 查询社区标记，发送 BV 号的 SHA-256 前四位。每段仅跳过一次，可拖回重看。</string>
+    <string name="sponsor_block_title">自动跳过赞助片段</string>
+    <string name="sponsor_block_summary">9.23 普通视频每段跳一次。仅发送 BV 号的 SHA-256 前四位查询。</string>
     <string name="ext_time_airborne_title">时间点空降</string>
     <string name="ext_time_airborne_summary">在视频评论的自由复制弹窗中点击时间，跳到当前视频的对应进度</string>
     <string name="ext_block_comment_rating_title">隐藏评论区顶部评分卡片</string>
@@ -563,7 +563,7 @@
     <string name="ext_delay_download_modules_title">按需下载组件库</string>
     <string name="ext_delay_download_modules_summary">用到相应功能时才下载对应组件，节省存储空间</string>
     <string name="ext_number_format_title">数量精确展示</string>
-    <string name="ext_number_format_summary">我的页面及旧版个人空间页的动态、关注、粉丝、获赞数等展示精确数量，不支持 9.22.0 起的新版 H5 个人空间页</string>
+    <string name="ext_number_format_summary">显示直播人气、观看人数及个人空间粉丝数。仅在取得原始数值时替换，缺失时保留原文。</string>
     <string name="ext_auto_receive_coupon_title">自动领取卡券及经验</string>
     <string name="ext_auto_receive_coupon_summary">大会员自动领取每月B币券、装扮体验卡、每日观看及分享视频经验等</string>
     <string name="ext_enable_doc_provider_title">允许三方APP访问私有存储</string>
@@ -585,7 +585,7 @@
     <string name="ext_custom_update_title">检查模块预发布版</string>
     <string name="ext_custom_update_summary">在漫游设置中检查本项目的预发布版，不改变哔哩哔哩客户端的更新设置</string>
     <string name="ext_disable_hot_patch_title">禁止热更新</string>
-    <string name="ext_disable_hot_patch_summary">禁止APP热更新，防止模块功能失效，但在没有更新APP的情况下可能错过官方严重BUG的修复。</string>
+    <string name="ext_disable_hot_patch_summary">阻止热更新以减少模块失效，但可能错过重要修复。</string>
     <string name="ext_prefs_clear_app_icon_title">干净的APP图标</string>
     <string name="ext_prefs_clear_app_icon_summary">始终替换APP图标为不带推广内容的干净图标</string>
     <string name="ext_prefs_themed_icon_title">带主题的应用图标</string>
@@ -598,7 +598,7 @@
     <string name="ext_ai_subtitle_translation_prompt_title">编辑翻译要求</string>
     <string name="ext_ai_subtitle_translation_prompt_summary">使用 AI 翻译时，会将视频标题和完整字幕正文发送到你配置的第三方 AI 服务</string>
     <string name="ext_ai_video_filter_enabled_title">启用视频 AI 过滤</string>
-    <string name="ext_ai_video_filter_enabled_summary">将推荐标题和规则发送至所配置的 AI 接口，默认每批尽量保留 6 张卡片。超时或失败时保留本地过滤后的列表</string>
+    <string name="ext_ai_video_filter_enabled_summary">向 AI 发送推荐标题和规则。每批尽量留 6 条，失败时用本地结果。</string>
     <string name="ai_video_filter_strict_title">严格执行 AI 过滤</string>
     <string name="ai_video_filter_strict_summary">移除 AI 判定的全部视频，可能导致首页内容过少或刷新后没有新视频</string>
     <string name="ext_ai_video_filter_prompt_title">编辑过滤规则</string>
@@ -652,7 +652,7 @@
     <string name="block_comment_feedback_title">隐藏评论区反馈入口</string>
     <string name="block_comment_feedback_summary">隐藏评论区活动与反馈提示模块</string>
 
-    <string name="material_note_unimplemented">当前版本只保存设置，暂未实现对应功能。</string>
+    <string name="material_note_unimplemented">仅保存设置，暂未生效。</string>
     <string name="material_badge_unimplemented">未实现</string>
     <string name="ext_reuse_home_filter_summary">打开首页过滤设置，复用其类型/关键词规则</string>
 
@@ -663,7 +663,7 @@
     <string name="purify_video_bgm_bar_title">移除歌曲/剧集栏</string>
     <string name="purify_video_mention_title">移除视频提及卡片</string>
     <string name="long_press_save_cover_title">长按保存封面</string>
-    <string name="long_press_save_cover_summary">在首页推荐视频的长按菜单中添加「保存封面」</string>
+    <string name="long_press_save_cover_summary">首页推荐视频长按保存封面；粉版 9.23 另支持直播频道反馈菜单和个人空间投稿封面。</string>
     <string name="vip_section_pull_up_title">我的服务整体上提</string>
     <string name="vip_section_pull_up_summary">移除大会员横幅后收起占位，让下方服务列表上移</string>
 </resources>
