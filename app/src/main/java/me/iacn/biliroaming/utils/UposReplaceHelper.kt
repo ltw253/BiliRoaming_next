@@ -9,7 +9,6 @@ import me.iacn.biliroaming.R
 import me.iacn.biliroaming.UGCPlayViewReply
 import me.iacn.biliroaming.XposedInit
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 
 object UposReplaceHelper {
     private val aliHost = string(R.string.ali_host)
@@ -19,32 +18,30 @@ object UposReplaceHelper {
     private val hwovHost = string(R.string.hwov_host)
     private val hkBcacheHost = string(R.string.hk_bcache_host)
 
-    val isLocatedCn by lazy {
-        (runCatchingOrNull { XposedInit.country.get(5L, TimeUnit.SECONDS) } ?: "cn") == "cn"
-    }
+    // setBackupUrls runs on the UI thread. Never wait or cache a provisional region.
+    val isLocatedCn: Boolean
+        get() = (runCatchingOrNull { XposedInit.country.getNow("cn") } ?: "cn") == "cn"
 
     val forceUpos = sPrefs.getBoolean("force_upos", false)
     val enablePcdnBlock = sPrefs.getBoolean("block_pcdn", false)
     val enableLivePcdnBlock = sPrefs.getBoolean("block_pcdn_live", false)
 
-    private lateinit var videoUposList: CompletableFuture<List<String>>
-    private val mainVideoUpos =
-        sPrefs.getString("upos_host", null) ?: if (isLocatedCn) hwHost else aliovHost
+    @Volatile private var videoUposList: CompletableFuture<List<String>>? = null
+    private val configuredHost = sPrefs.getString("upos_host", null)
+    private val mainVideoUpos: String
+        get() = configuredHost ?: if (isLocatedCn) hwHost else aliovHost
     private val serverList = XposedInit.moduleRes.getStringArray(R.array.upos_values)
-    private val extraVideoUposList = when (serverList.indexOf(mainVideoUpos)) {
+    private val extraVideoUposList: List<String> get() = when (serverList.indexOf(mainVideoUpos)) {
         in 1..3 -> listOf(hwHost, cosHost)
         in 5..7 -> listOf(hwHost, aliHost)
         in 8..15 -> listOf(aliHost, cosHost)
         else -> listOf(aliHost, hkBcacheHost)
     }
-    private val videoUposBase by lazy {
-        runCatchingOrNull { videoUposList.get(500L, TimeUnit.MILLISECONDS) }?.get(0)
-            ?: mainVideoUpos
-    }
-    val videoUposBackups by lazy {
-        runCatchingOrNull { videoUposList.get(500L, TimeUnit.MILLISECONDS) }?.subList(1, 3)
-            ?: extraVideoUposList
-    }
+    private fun readyHosts() = runCatchingOrNull { videoUposList?.getNow(emptyList()) }
+    private val videoUposBase: String get() = mainVideoUpos
+    val videoUposBackups: List<String>
+        get() = readyHosts()?.takeIf { it.size >= 3 && it.first() == mainVideoUpos }
+            ?.subList(1, 3) ?: extraVideoUposList
     const val liveUpos = "c1--cn-gotcha01.bilivideo.com"
 
     val enableUposReplace = (mainVideoUpos != "\$1")

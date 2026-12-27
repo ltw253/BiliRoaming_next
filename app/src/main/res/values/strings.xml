@@ -527,6 +527,8 @@
     <string name="ext_block_activity_tab_summary">隐藏“一起聊”等活动标签</string>
     <string name="ext_block_activity_label_title">隐藏标题旁的标签</string>
     <string name="ext_block_activity_label_summary">例如活动、热门等</string>
+    <string name="sponsor_block_title">SponsorBlock 自动跳过赞助片段</string>
+    <string name="sponsor_block_summary">粉版 9.23.0 普通视频。启用后向 bsb.prts.cc 查询社区标记，发送 BV 号的 SHA-256 前四位。每段仅跳过一次，可拖回重看。</string>
     <string name="ext_time_airborne_title">时间点空降</string>
     <string name="ext_time_airborne_summary">在视频评论的自由复制弹窗中点击时间，跳到当前视频的对应进度</string>
     <string name="ext_block_comment_rating_title">隐藏评论区顶部评分卡片</string>

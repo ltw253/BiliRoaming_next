@@ -85,11 +85,12 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 Int::class.javaPrimitiveType,
                 ViewGroup.LayoutParams::class.java
             ).hookAfterMethod { param ->
+                if (param.hasThrowable() || Looper.myLooper() != Looper.getMainLooper()) return@hookAfterMethod
                 val child = param.args[0] as? View ?: return@hookAfterMethod
                 if (child.id != chargeId && child.id != rootLayoutId &&
                     child.javaClass.name != COMPOSE_VIEW_CLASS
                 ) return@hookAfterMethod
-                applyRules(child)
+                runCatching { applyRules(child) }.onFailure { Log.e(it) }
             }
         }.onFailure { Log.e("VideoPurify: addView hook 安装失败 $it") }
     }
@@ -101,7 +102,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 .hookBeforeMethod { param ->
                     val visibility = param.args[0] as? Int ?: return@hookBeforeMethod
                     if (visibility == View.GONE) return@hookBeforeMethod
-                    if (handled.isEmpty()) return@hookBeforeMethod
+                    if (Looper.myLooper() != Looper.getMainLooper() || handled.isEmpty()) return@hookBeforeMethod
                     val view = param.thisObject as? View ?: return@hookBeforeMethod
                     if (view in handled) {
                         param.args[0] = View.GONE
@@ -116,7 +117,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
      * `VideoDetailsActivity`，两个都尝试挂，挂不上也不影响 addView 那条路。
      */
     private fun hookVideoDetailActivity() {
-        var installed = false
+        val installed = mutableSetOf<java.lang.reflect.Method>()
         VIDEO_DETAIL_ACTIVITIES.forEach { name ->
             val cls = name.findClassOrNull(mClassLoader) ?: return@forEach
             // 9.23 的 Activity 不重写 onResume，直接 exact hook 会 NoSuchMethodError；
@@ -124,19 +125,20 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val resume = cls.methods.firstOrNull {
                 it.name == "onResume" && it.parameterTypes.isEmpty()
             } ?: Activity::class.java.getDeclaredMethod("onResume")
+            if (!installed.add(resume)) return@forEach
             resume.hookAfterMethod { param ->
                 val activity = param.thisObject as? Activity ?: return@hookAfterMethod
                 if (activity.javaClass.name !in VIDEO_DETAIL_ACTIVITIES) return@hookAfterMethod
                 // 首帧之后再扫：此时 adapter 已经把 item 挂上来了
                 handler.postDelayed({
+                    if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) return@postDelayed
                     runCatching {
                         sweep(activity.window?.decorView ?: return@runCatching)
                     }.onFailure { Log.e("VideoPurify: 扫描失败 $it") }
                 }, 300L)
             }
-            installed = true
         }
-        if (!installed) {
+        if (installed.isEmpty()) {
             Log.d("VideoPurify: 未找到视频详情页类，仅依赖 addView 拦截")
         }
     }
@@ -163,8 +165,6 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         if (view.visibility != View.GONE) view.visibility = View.GONE
         // 信息行是横排 LinearLayout，GONE 的 child 在测量阶段就会被跳过，
         // 「已关注」自然左移，不用再动 layoutParams。
-        view.requestLayout()
-        (view.parent as? View)?.requestLayout()
     }
 
     /** 点赞栏下面那条 `root_layout`（歌曲 / 剧集推荐）。 */
@@ -229,8 +229,6 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         if (view.minimumHeight != 0) view.minimumHeight = 0
 
-        view.requestLayout()
-        (view.parent as? View)?.requestLayout()
     }
 
     private fun sweep(view: View) {

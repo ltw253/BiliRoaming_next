@@ -55,7 +55,8 @@ class PlayerToolsHook(loader: ClassLoader) : BaseHook(loader) {
     override fun startHook() {
         val files = sPrefs.getBoolean("subtitle_import_save", false)
         val tools = files || AiSubtitleTranslator.enabled()
-        if (!tools && !sPrefs.getBoolean("time_airborne", false)) return
+        val sponsor = sPrefs.getBoolean("sponsor_block", false)
+        if (!tools && !sponsor && !sPrefs.getBoolean("time_airborne", false)) return
         val activity = mClassLoader.loadClass(DETAIL)
         val source = mClassLoader.loadClass("com.bilibili.app.gemini.player.feature.snapshot.f")
         check(source.getDeclaredField("o").type.name == "tv.danmaku.biliplayerv2.service.IPlayerCoreService")
@@ -71,6 +72,7 @@ class PlayerToolsHook(loader: ClassLoader) : BaseHook(loader) {
                 session.owner = WeakReference(owner)
                 Log.d("PlayerTools: 绑定详情播放器")
                 if (tools) session.bindControl()
+                if (sponsor) session.bindSponsor()
             }
         }
         source.hookBeforeAllMethods("onStop") { p ->
@@ -133,6 +135,62 @@ class PlayerToolsHook(loader: ClassLoader) : BaseHook(loader) {
         private var lastVideo: String? = null
         private val core get() = owner.get()?.getObjectFieldOrNull("o")
         private val layer get() = owner.get()?.getObjectFieldOrNull("p")
+
+        private var sponsorJob: Job? = null
+        private var sponsorPart: SponsorSegments.Part? = null
+        private val skipped = mutableSetOf<SponsorSegments.Span>()
+        private fun currentPart(): SponsorSegments.Part? {
+            val params = owner.get()?.getObjectFieldOrNull("s")
+                ?.callMethodOrNull("getCurrentPlayableParams") ?: return null
+            val report = params.callMethodOrNull("getReportCommonParams") ?: return null
+            if (((report.callMethodOrNull("getSeasonId") as? Long) ?: 0L) > 0) return null
+            val cid = report.callMethodOrNull("getCid") as? Long ?: return null
+            val aid = report.callMethodOrNull("getAvid") as? Long ?: return null
+            if (cid <= 0 || aid !in 1L until (1L shl 51)) return null
+            return SponsorSegments.Part(av2bv(aid), cid)
+        }
+
+        fun bindSponsor() {
+            sponsorJob?.cancel()
+            sponsorJob = scope.launch {
+                var loaded: SponsorSegments.Part? = null
+                var ranges = emptyList<SponsorSegments.Span>()
+                var previous = -1
+                while (isActive && owner.get() != null) {
+                    delay(if (ranges.isEmpty()) 1000L else 300L)
+                    if (screen.get()?.hasWindowFocus() != true) continue
+                    val length = duration()
+                    if (length <= 0) continue
+                    val part = currentPart() ?: continue
+                    if (part != loaded) {
+                        previous = -1
+                        if (part != sponsorPart) {
+                            sponsorPart = part
+                            skipped.clear()
+                        }
+                        ranges = withContext(Dispatchers.IO) {
+                            runCatching { SponsorSegments.load(part, length) }.getOrElse {
+                                Log.d("SponsorBlock: unavailable ${it.javaClass.simpleName}")
+                                emptyList()
+                            }
+                        }
+                        loaded = part
+                        Log.d("SponsorBlock: segments=${ranges.size}")
+                        continue
+                    }
+                    if (ranges.isEmpty()) continue
+                    val pos = core?.callMethodOrNull("getCurrentPosition") as? Int ?: continue
+                    val advancing = previous >= 0 && pos > previous
+                    previous = pos
+                    if (!advancing) continue
+                    val span = ranges.firstOrNull { pos >= it.start && pos < it.end - 250 } ?: continue
+                    if (span in skipped || span.end >= length || currentPart() != part) continue
+                    val id = key() ?: continue
+                    skipped += span
+                    seek(id, span.end)
+                }
+            }
+        }
 
         fun key() = owner.get()?.getObjectFieldOrNull("s")?.callMethodOrNull("getCurrentPlayableParams")
             ?.callMethodOrNull("id")?.toString()?.takeIf { it.isNotBlank() }
@@ -415,6 +473,7 @@ class PlayerToolsHook(loader: ClassLoader) : BaseHook(loader) {
             trackKey = null
         }
         fun detach() {
+            sponsorJob?.cancel()
             owner.clear()
             binding?.cancel()
             restore?.cancel()

@@ -283,6 +283,20 @@ private fun startHook(hookerCreater: () -> BaseHook) {
         logFile.createNewFile()
         Log.fileLoggingEnabled = true
         Log.startPeriodicFlush()
+        if (Build.VERSION.SDK_INT >= 30) {
+            kotlin.concurrent.thread(name = "BR-exit", isDaemon = true) {
+                runCatching {
+                    val manager = currentContext.getSystemService(android.app.ActivityManager::class.java)
+                    manager.getHistoricalProcessExitReasons(null, 0, 16)
+                        .filter { it.processName == currentContext.packageName ||
+                            it.processName == currentContext.packageName + ":ijkservice" }
+                        .distinctBy { it.processName }.forEach {
+                            val role = if (it.processName.endsWith(":ijkservice")) "player" else "main"
+                            Log.d("PreviousExit: $role time=${it.timestamp} reason=${it.reason} status=${it.status} pssKB=${it.pss}")
+                        }
+                }.onFailure { Log.d("PreviousExit: unavailable") }
+            }
+        }
         XposedBridge.log("BiliRoaming log file: ${logFile.absolutePath}")
     } catch (e: Throwable) {
         Log.e(e)

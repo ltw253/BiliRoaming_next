@@ -86,7 +86,6 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val removeVideoPopups = sPrefs.getBoolean("remove_video_popups", false)
     private val hideMentions = blockActivityTab ||
         (removeVideoPopups && (!isPink923 || !sPrefs.contains("purify_video_mention")))
-    private val checkComment = sPrefs.getBoolean("check_comment", false)
     private val blockCommentRating = sPrefs.getBoolean("block_comment_rating", false)
     private val blockCommentFeedback = sPrefs.getBoolean("block_comment_feedback", false)
     private val removeElecButton = videoOption("purify_video_charge", "remove_elec_button")
@@ -536,8 +535,16 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         fun Any.isFanGuide() = blockFanGuide && (
                 hasModule("hasAttentionRecommend") || hasModule("hasFollowLayer"))
         fun Any.isDmFeedback() = blockDmFeedback && hasModule("hasLikeComment")
-        fun Any.isActivityLabel() = blockActivityLabel && (
-                hasModule("hasSpecialTag") || hasModule("hasHeadLine"))
+        fun Any.isActivityLabel(): Boolean {
+            if (!blockActivityLabel) return false
+            // HeadLine 同时承载标题内容和标签。只能清理已存在的标签，不能删除整个模块。
+            if (hasModule("hasHeadLine")) {
+                val headline = callMethodOrNull("getHeadLine")
+                if (headline?.callMethodOrNull("hasLabel") == true) headline.callMethodOrNull("clearLabel")
+                return false
+            }
+            return hasModule("hasSpecialTag")
+        }
         fun Any.isVideoMentions() = hideMentions && hasModule("hasVideoMentions")
         fun Any.isPopup() = removeVideoPopups && (
                 hasModule("hasDeliveryData") || hasModule("hasBanner") ||
@@ -598,7 +605,8 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             viewReply.callMethod("getTab")?.run {
                 callMethod("ensureTabModuleIsMutable")
                 val tabModuleList = callMethodAs<MutableList<Any>>("getTabModuleList")
-                if (blockVideoComment || checkComment) {
+                // 评论审查报告与评论页签的可见性无关。
+                if (blockVideoComment) {
                     tabModuleList.removeAll {
                         it.callMethodAs("hasReply")
                     }

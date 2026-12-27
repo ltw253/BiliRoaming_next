@@ -108,6 +108,27 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
         // 记录当前 Activity，供需要窗口 token 的对话框使用（不再记录 URL / 界面类名，避免隐私外泄）
         CurrentActivity.install()
+        val nativeHeadline = packageName == "tv.danmaku.bili" && getVersionCode(packageName) >= 9230000
+        if (nativeHeadline) runCatching {
+            val helper = "com.bilibili.ship.theseus.ugc.intro.ugcheadline.UgcHeadlineService\$b"
+                .findClassOrNull(mClassLoader) ?: return@runCatching
+            val callback = helper.getDeclaredMethod("c", String::class.java, Boolean::class.javaPrimitiveType)
+            if (callback.returnType != Void.TYPE) return@runCatching
+            callback.hookBeforeMethod { p ->
+                // 同一回调也用于点击简介里的链接，不接管普通点击。
+                val text = p.args[0] as? String ?: return@hookBeforeMethod
+                if (text.isBlank() || Throwable().stackTrace.none {
+                        it.methodName == "onLongClick" || it.methodName == "performLongClick"
+                    }) return@hookBeforeMethod
+                if (enhanceLongClickCopy) {
+                    val a = CurrentActivity.activity ?: return@hookBeforeMethod
+                    if (a.isFinishing || a.isDestroyed) return@hookBeforeMethod
+                    showLongPressCopyDialog(a, text)
+                }
+                commentGestureHandled = true
+                p.result = null
+            }
+        }.onFailure { Log.e(it) }
         installComposeTextCapture()
         installPageIdCapture()
         instance.descCopyView().zip(instance.descCopy()).forEach { p ->
@@ -153,6 +174,8 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         }
                     }
                     fun installDescLongClick(view: View) {
+                        // 新版由外层负责点击展开，不能使子 View 消费 ACTION_DOWN。
+                        if (nativeHeadline) return
                         if (view.javaClass.name.endsWith("ExpandableTextView") &&
                             descLongClickViews.add(view)
                         ) {
@@ -244,6 +267,7 @@ class CopyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         Log.d("desc performLongClick fired: textLen=${text?.length ?: -1}")
                         if (text.isNullOrEmpty()) return@hooker
                         showLongPressCopyDialog(view.context, text)
+                        commentGestureHandled = true
                         param.result = true
                     }
                     clazz.hookBeforeMethod("performLongClick", hooker = longClickHooker)
