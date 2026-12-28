@@ -116,6 +116,7 @@ message BusinessInfo {
   optional EpisodeInfo episode_info = 0x12;
   optional EpisodeAdvertisementInfo episode_advertisement_info = 0x13;
   optional UserStatus user_status = 0x14;
+  optional int64 watch_time_length = 0x16;
 }
 
 message PlayAbilityConf {
@@ -338,6 +339,8 @@ message PlayArc {
   optional Dimension dimension = 0x7;
   optional int64 duration = 0x8;
   optional bool is_preview = 0x9;
+  optional int64 watch_time_length = 0xa;
+  optional int64 duration_ms = 0xb;
 }
 enum BizType {
   BIZ_TYPE_UNKNOWN = 0x0;

@@ -41,6 +41,10 @@ import java.lang.reflect.Array as RArray
 class BangumiSeasonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     companion object {
         val lastSeasonInfo: MutableMap<String, String?> = HashMap()
+        @Volatile var pageSeasonId: String? = null
+        @Volatile var pageAid: Long = 0L
+        @Volatile var pageAt: Long = 0L
+        @Volatile var pageEpId: String? = null
 
         private val jsonNonStrict = lazy {
             instance.kotlinJsonClass?.getStaticObjectField("Companion")?.callMethod("getNonstrict")
@@ -394,6 +398,23 @@ class BangumiSeasonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             val supplement =
                 supplementAny?.callMethod("getValue")?.callMethodAs<ByteArray>("toByteArray")
                     ?.let { ViewPgcAny.parseFrom(it) } ?: viewPgcAny {}
+
+            runCatching {
+                val ogv = supplement.ogvData
+                val viewSeason = ogv.seasonId.takeIf { it > 0L }?.toString() ?: return@runCatching
+                if (pageSeasonId != viewSeason) pageEpId = null
+                pageSeasonId = viewSeason
+                pageAid = ogv.aid
+                pageAt = System.currentTimeMillis()
+                val req = ViewUniteReq.parseFrom(
+                    param.args[0].callMethodAs<ByteArray>("toByteArray")
+                )
+                val reqSeason = req.extraContentMap["season_id"]
+                val reqEp = req.extraContentMap["ep_id"]
+                if (reqSeason.isNullOrEmpty() || reqSeason == viewSeason) {
+                    pageEpId = reqEp?.takeIf { it.isNotEmpty() && it != "0" }
+                }
+            }.onFailure { Log.e(it) }
 
             fixViewProto(response, supplement)
         }

@@ -5,6 +5,8 @@ import android.app.AndroidAppHelper
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,7 +23,9 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
@@ -102,7 +106,7 @@ object BiliRoamingApi {
             fixRight(it)
             JSONObject().put("code", 0).put("result", it)
         } ?: run {
-            val thUrl = sPrefs.getString("th_server", null)
+            val thUrl = normalizeServerHost(sPrefs.getString("th_server", null))
             val mobiApp = sPrefs.getString("th_server_platform", platform)!!
             if (thUrl != null) {
                 val builder = Uri.Builder()
@@ -131,6 +135,114 @@ object BiliRoamingApi {
                 cacheTuple?.second?.set(it)
             cacheTuple?.third?.countDown()
         }
+    }
+
+    @JvmStatic
+    fun getAreaSeason(area: String, seasonId: String): JSONObject? {
+        val host = normalizeServerHost(sPrefs.getString("${area}_server", null)) ?: return null
+        val accessKey = instance.getCustomizeAccessKey("${area}_server") ?: ""
+        val mobiApp = sPrefs.getString("${area}_server_platform", platform) ?: platform
+        val uri = Uri.Builder().scheme("https").encodedAuthority(host)
+            .encodedPath("/pgc/view/v2/app/season")
+            .encodedQuery(
+                signQuery(
+                    mapOf("season_id" to seasonId, "ep_id" to "0"),
+                    mapOf("area" to area, "access_key" to accessKey)
+                )
+            )
+            .toString()
+        val content = getContent(uri, mobiApp) ?: return null
+        val json = runCatching { JSONObject(content) }.getOrNull() ?: return null
+        if (json.optInt("code", -1) != 0) {
+            Log.w("getAreaSeason failed area=$area season=$seasonId msg=${json.optString("message")}")
+            return null
+        }
+        return json.optJSONObject("result") ?: json.optJSONObject("data")
+    }
+
+    private fun collectSeasonEpisodes(season: JSONObject): List<JSONObject> {
+        val result = LinkedHashMap<Long, JSONObject>()
+        fun add(arr: JSONArray?) {
+            arr ?: return
+            for (i in 0 until arr.length()) {
+                val ep = arr.optJSONObject(i) ?: continue
+                val id = ep.optLong("id").takeIf { it > 0 } ?: ep.optLong("ep_id")
+                if (id > 0) result.putIfAbsent(id, ep)
+            }
+        }
+        add(season.optJSONArray("episodes"))
+        val sections = season.optJSONArray("section")
+        if (sections != null) {
+            for (i in 0 until sections.length()) add(sections.optJSONObject(i)?.optJSONArray("episodes"))
+        }
+        val modules = season.optJSONArray("modules")
+        if (modules != null) {
+            for (i in 0 until modules.length()) {
+                val data = modules.optJSONObject(i)?.optJSONObject("data") ?: continue
+                add(data.optJSONArray("episodes"))
+                val seasons = data.optJSONArray("seasons") ?: continue
+                for (j in 0 until seasons.length()) add(seasons.optJSONObject(j)?.optJSONArray("episodes"))
+            }
+        }
+        return result.values.toList()
+    }
+
+    @JvmStatic
+    fun getAreaSeasonByEpId(area: String, epId: String): JSONObject? {
+        val host = normalizeServerHost(sPrefs.getString("${area}_server", null)) ?: return null
+        val accessKey = instance.getCustomizeAccessKey("${area}_server") ?: ""
+        val mobiApp = sPrefs.getString("${area}_server_platform", platform) ?: platform
+        val uri = Uri.Builder().scheme("https").encodedAuthority(host)
+            .encodedPath("/pgc/view/web/season")
+            .encodedQuery(
+                signQuery(
+                    mapOf("ep_id" to epId),
+                    mapOf("area" to area, "access_key" to accessKey)
+                )
+            )
+            .toString()
+        val content = getContent(uri, mobiApp) ?: return null
+        val json = runCatching { JSONObject(content) }.getOrNull() ?: return null
+        if (json.optInt("code", -1) != 0) {
+            Log.w("getAreaSeasonByEpId failed area=$area ep=$epId msg=${json.optString("message")}")
+            return null
+        }
+        return json.optJSONObject("result") ?: json.optJSONObject("data")
+    }
+
+    @JvmStatic
+    fun getSeasonEpisodesByEpId(
+        epId: Long,
+        preferredArea: String? = null
+    ): Pair<JSONObject, List<JSONObject>>? {
+        val areas = ArrayList<String>()
+        preferredArea?.takeIf { it.isNotBlank() }?.let { areas.add(it) }
+        areas.addAll(listOf("hk", "tw", "cn"))
+        for (area in areas.distinct()) {
+            val season = getAreaSeasonByEpId(area, epId.toString()) ?: continue
+            val episodes = collectSeasonEpisodes(season)
+            if (episodes.isNotEmpty()) return season to episodes
+        }
+        return null
+    }
+
+    @JvmStatic
+    fun getSeasonEpisodes(
+        seasonId: String,
+        preferredArea: String? = null
+    ): Pair<JSONObject, List<JSONObject>>? {
+        val areas = ArrayList<String>()
+        preferredArea?.takeIf { it.isNotBlank() }?.let { areas.add(it) }
+        areas.addAll(listOf("hk", "tw", "cn"))
+        for (area in areas.distinct()) {
+            val season = getAreaSeason(area, seasonId) ?: continue
+            val episodes = collectSeasonEpisodes(season)
+            if (episodes.isNotEmpty()) return season to episodes
+        }
+        val direct = getSeason(mapOf("season_id" to seasonId, "ep_id" to "0"), null)
+            ?.toJSONObject()?.optJSONObject("result") ?: return null
+        val episodes = collectSeasonEpisodes(direct)
+        return if (episodes.isNotEmpty()) direct to episodes else null
     }
 
     @JvmStatic
@@ -179,7 +291,7 @@ object BiliRoamingApi {
     fun getThailandSubtitles(epId: String?): String? {
         Log.d("Getting subtitle $epId form thailand")
         epId ?: return null
-        val thUrl = sPrefs.getString("th_server", null) ?: return null
+        val thUrl = normalizeServerHost(sPrefs.getString("th_server", null)) ?: return null
         val uri = Uri.Builder()
             .scheme("https")
             .encodedAuthority(thUrl)
@@ -194,7 +306,7 @@ object BiliRoamingApi {
         if (area == "th") {
             return getThailandSearchBangumi(query, type)
         }
-        val hostUrl = sPrefs.getString(area + "_server", null) ?: return null
+        val hostUrl = normalizeServerHost(sPrefs.getString(area + "_server", null)) ?: return null
         val uri = Uri.Builder()
             .scheme("https")
             .encodedAuthority(hostUrl)
@@ -214,7 +326,7 @@ object BiliRoamingApi {
 
     @JvmStatic
     fun getThailandSearchBangumi(query: Map<String, String>, type: String): String? {
-        val thUrl = sPrefs.getString("th_server", null) ?: return null
+        val thUrl = normalizeServerHost(sPrefs.getString("th_server", null)) ?: return null
         val uri = Uri.Builder()
             .scheme("https")
             .encodedAuthority(thUrl)
@@ -319,10 +431,10 @@ object BiliRoamingApi {
     @JvmStatic
     fun getPlayUrl(queryString: String?, priorityArea: Array<String>? = null): String? {
         queryString ?: return null
-        val twUrl = sPrefs.getString("tw_server", null)
-        val hkUrl = sPrefs.getString("hk_server", null)
-        val cnUrl = sPrefs.getString("cn_server", null)
-        val thUrl = sPrefs.getString("th_server", null)
+        val twUrl = normalizeServerHost(sPrefs.getString("tw_server", null))
+        val hkUrl = normalizeServerHost(sPrefs.getString("hk_server", null))
+        val cnUrl = normalizeServerHost(sPrefs.getString("cn_server", null))
+        val thUrl = normalizeServerHost(sPrefs.getString("th_server", null))
 
         val hostList = LinkedHashMap<String, String>(4, 1f, true)
 
@@ -356,6 +468,12 @@ object BiliRoamingApi {
         }
 
         if (hostList.isEmpty()) return null
+
+        Log.d(
+            "getPlayUrl areas=${hostList.keys.joinToString(",")} ep=${queryParam(queryString, "ep_id")} " +
+                "cid=${queryParam(queryString, "cid")} qn=${queryParam(queryString, "qn")} " +
+                "fnval=${queryParam(queryString, "fnval")}"
+        )
 
         val seasonId = lastSeasonInfo["season_id"] ?: if (epId.isEmpty()) null else "ep$epId"
 
@@ -391,9 +509,11 @@ object BiliRoamingApi {
                 .encodedPath(path)
                 .encodedQuery(signQuery(queryString, extraMap))
                 .toString()
-            getContent(uri, mobiApp)?.let {
+            val result = getContentResult(uri, mobiApp)
+            val body = result.body
+            if (body != null) {
                 Log.d("use server $area $host for playurl")
-                if (it.contains("\"code\":0")) {
+                if (body.contains("\"code\":0")) {
                     lastSeasonInfo["area"] = area
                     lastSeasonInfo["epid"] = epId
                     if (seasonId != null && !sCaches.contains(seasonId) || sCaches.getString(
@@ -408,13 +528,41 @@ object BiliRoamingApi {
                             apply()
                         }
                     }
-                    return if (area == "th") fixThailandPlayurl(it) else it
+                    return if (area == "th") fixThailandPlayurl(body) else body
                 }
-                errors.put(area, JSONObject(it).optString("message"))
-            } ?: errors.putIfAbsent(area, "服务器不可用")
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val code = json?.optInt("code", Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }
+                val message = json?.optString("message").orEmpty()
+                Log.w("playurl $area failed code=${code ?: "-"} msg=$message")
+                errors.put(
+                    area,
+                    when {
+                        message.isNotEmpty() -> message
+                        code != null -> "code=$code"
+                        else -> "响应格式错误"
+                    }
+                )
+            } else {
+                Log.w("playurl $area request failed: ${result.error}")
+                errors.putIfAbsent(area, "服务器不可用(${result.error ?: "unknown"})")
+            }
         }
         throw CustomServerException(errors)
     }
+
+    private fun normalizeServerHost(raw: String?): String? =
+        raw?.trim()
+            ?.replace(Regex("^https?://"), "")
+            ?.trim()
+            ?.trimEnd('/')
+            ?.takeIf { it.isNotEmpty() }
+
+    private fun queryParam(query: String?, key: String): String =
+        query?.split('&')
+            ?.firstOrNull { it.startsWith("$key=") }
+            ?.substringAfter('=')
+            ?.takeIf { it.length <= 32 }
+            ?: "-"
 
     /**
      * 获取 UPOS / CDN 测速用的播放地址。
@@ -703,8 +851,55 @@ object BiliRoamingApi {
         return getContent(builder.toString())
     }
 
+    data class HttpResult(val body: String?, val error: String?)
+
+    private const val MAIN_THREAD_WAIT_MS = 4000L
+    private const val MAIN_THREAD_SKIP_MS = 5000L
+    @Volatile
+    private var lastMainThreadTimeoutAt = 0L
+
+    private val networkExecutor by lazy {
+        Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "BiliRoaming-net").apply { isDaemon = true }
+        }
+    }
+
+    fun getContent(urlString: String, mobiApp: String = platform): String? =
+        getContentResult(urlString, mobiApp).body
+
+    /** 主线程调用时把网络 I/O 放到后台线程，避免 NetworkOnMainThreadException。 */
+    fun getContentResult(urlString: String, mobiApp: String = platform): HttpResult {
+        val android7WebView = Build.VERSION.SDK_INT == Build.VERSION_CODES.N &&
+            urlString.startsWith("https") &&
+            !urlString.contains("bilibili.com")
+        if (!android7WebView && Looper.myLooper() == Looper.getMainLooper()) {
+            val now = SystemClock.elapsedRealtime()
+            if (lastMainThreadTimeoutAt != 0L && now - lastMainThreadTimeoutAt < MAIN_THREAD_SKIP_MS) {
+                return HttpResult(null, "上一个请求超时，跳过")
+            }
+            val future = networkExecutor.submit<HttpResult> {
+                getContentResultBlocking(urlString, mobiApp)
+            }
+            return try {
+                future.get(MAIN_THREAD_WAIT_MS, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(true)
+                lastMainThreadTimeoutAt = SystemClock.elapsedRealtime()
+                val host = runCatching { URL(urlString).host }.getOrDefault("-")
+                Log.e("getContent error: 主线程等待超时 host=$host")
+                HttpResult(null, "主线程等待超时")
+            } catch (e: Throwable) {
+                val cause = e.cause ?: e
+                val detail = "${cause.javaClass.simpleName}${cause.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""}".take(160)
+                Log.e("getContent error: $detail")
+                HttpResult(null, detail)
+            }
+        }
+        return getContentResultBlocking(urlString, mobiApp)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    fun getContent(urlString: String, mobiApp: String = platform): String? {
+    private fun getContentResultBlocking(urlString: String, mobiApp: String = platform): HttpResult {
         val timeout = 10000
         return try {
             // Work around for android 7
@@ -745,12 +940,12 @@ object BiliRoamingApi {
                 try {
                     if (!listener.latch.await((timeout * 2).toLong(), TimeUnit.MILLISECONDS)) {
                         Log.toast("连接超时，请重试")
-                        throw IOException("Timeout connection to server")
+                        return HttpResult(null, "连接超时")
                     }
                 } catch (e: InterruptedException) {
-                    throw IOException("Connection to server was interrupted")
+                    return HttpResult(null, "连接中断")
                 }
-                return listener.result
+                return HttpResult(listener.result, null)
             } else {
                 val url = URL(urlString)
                 val connection = url.openConnection() as HttpURLConnection
@@ -765,22 +960,54 @@ object BiliRoamingApi {
                 )
                 connection.setRequestProperty("platform-from-biliroaming", mobiApp)
                 connection.connect()
-                if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                    val inputStream = connection.inputStream
-                    getStreamContent(
-                        when (connection.contentEncoding?.lowercase()) {
-                            "gzip" -> GZIPInputStream(inputStream)
-                            "br" -> instance.brotliInputStreamClass!!.new(inputStream) as InputStream
-                            "deflate" -> InflaterInputStream(inputStream)
-                            else -> inputStream
-                        }
-                    )
-                } else null
-            }
 
+                val code = connection.responseCode
+                val enc = connection.contentEncoding?.lowercase()
+                val contentLength = connection.contentLengthLong
+                val transferEncoding = connection.getHeaderField("Transfer-Encoding")
+                if (code != HttpURLConnection.HTTP_OK) {
+                    val errText = runCatching {
+                        connection.errorStream?.use { String(it.readBytes(), Charsets.UTF_8) }
+                    }.getOrNull().orEmpty().replace(Regex("\\s+"), " ").take(160)
+                    Log.e(
+                        "getContent HTTP $code host=${url.host} path=${url.path} " +
+                            "enc=${enc ?: "-"} len=$contentLength te=${transferEncoding ?: "-"} " +
+                            "body=${errText.take(120)}"
+                    )
+                    return HttpResult(null, "HTTP $code" + if (errText.isNotBlank()) ": $errText" else "")
+                }
+
+                val inputStream = connection.inputStream
+                val decoded = when (enc) {
+                    "gzip" -> GZIPInputStream(inputStream)
+                    "br" -> {
+                        val cls = instance.brotliInputStreamClass
+                        if (cls == null) {
+                            inputStream.close()
+                            return HttpResult(null, "Content-Encoding=br 但 BrotliInputStream 不可用")
+                        }
+                        cls.new(inputStream) as InputStream
+                    }
+                    "deflate" -> InflaterInputStream(inputStream)
+                    null, "", "identity" -> inputStream
+                    else -> {
+                        inputStream.close()
+                        Log.e("getContent unsupported enc=$enc host=${url.host} path=${url.path}")
+                        return HttpResult(null, "不支持的 Content-Encoding: $enc")
+                    }
+                }
+                val bytes = decoded.use { it.readBytes() }
+                val text = String(bytes, Charsets.UTF_8)
+                Log.d(
+                    "getContent host=${url.host} path=${url.path} code=$code enc=${enc ?: "-"} " +
+                        "len=$contentLength te=${transferEncoding ?: "-"} bytes=${bytes.size}"
+                )
+                HttpResult(text, null)
+            }
         } catch (e: Throwable) {
-            Log.e("getContent error: ${e.javaClass.simpleName}")
-            null
+            val detail = "${e.javaClass.simpleName}${e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""}".take(160)
+            Log.e("getContent error: $detail")
+            HttpResult(null, detail)
         }
     }
 
