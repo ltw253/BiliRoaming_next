@@ -77,7 +77,9 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             // 全屏底栏为 live_bottom_fans_club_action；隐藏后送礼按钮由 goneMarginEnd 贴回右侧
             "followHeart" to PurifyRule(
                 ids = listOf("live_bottom_follow_slot", "live_bottom_fans_club_action")
-            )
+            ),
+            // 右下：未关注主播时全屏底栏的「关注」按钮（live_bottom_follow_action）
+            "followAction" to PurifyRule(ids = listOf("live_bottom_follow_action"))
         )
     }
 
