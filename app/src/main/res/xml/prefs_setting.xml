@@ -57,7 +57,8 @@
         <SwitchPreference android:defaultValue="false" android:key="clear_audio" android:summary="@string/ext_clear_audio_summary" android:title="@string/ext_clear_audio_title" />
         <SwitchPreference android:defaultValue="false" android:key="prefer_lossless" android:summary="@string/ext_prefer_lossless_summary" android:title="@string/ext_prefer_lossless_title" />
         <SwitchPreference android:defaultValue="false" android:key="release_audio_focus" android:summary="@string/ext_release_audio_focus_summary" android:title="@string/ext_release_audio_focus_title" />
-        <SwitchPreference android:defaultValue="false" android:key="trial_vip_quality" android:summary="@string/ext_trial_vip_quality_summary" android:title="@string/ext_trial_vip_quality_title" />
+        <ListPreference android:defaultValue="off" android:entries="@array/trial_unified_mode_entries" android:entryValues="@array/trial_unified_mode_values" android:key="trial_unified_mode" android:summary="@string/ext_trial_unified_mode_summary" android:title="@string/ext_trial_unified_mode_title" />
+        <SwitchPreference android:defaultValue="false" android:key="trial_legacy_cache" android:summary="@string/ext_trial_legacy_cache_summary" android:title="@string/ext_trial_legacy_cache_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/beautify_category">
         <ListPreference android:defaultValue="1.0" android:entries="@array/display_size_entries" android:entryValues="@array/display_size_values" android:key="display_size" android:summary="@string/display_size_summary" android:title="@string/display_size_title" />

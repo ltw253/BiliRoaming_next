@@ -477,8 +477,10 @@
     <string name="ext_custom_access_key_summary">自定义视频播放取流访问密钥，仅支持新版播放器</string>
     <string name="ext_release_audio_focus_title">释放音频焦点</string>
     <string name="ext_release_audio_focus_summary">视频暂停或播放完成时释放音频焦点</string>
-    <string name="ext_trial_vip_quality_title">无限试用会员画质</string>
-    <string name="ext_trial_vip_quality_summary">试用资格由官方决定。若无效，可尝试旧版播放器。</string>
+    <string name="ext_trial_unified_mode_title">会员画质模式</string>
+    <string name="ext_trial_unified_mode_summary">试用通道（推荐）：所有视频统一请求官方试用流并清理试看限制。旧接口（实验）：尝试旧版 UGC 接口取真实流，失败不影响原版播放，可能有少量延迟。修改后需重启客户端。</string>
+    <string name="ext_trial_legacy_cache_title">缓存使用旧接口</string>
+    <string name="ext_trial_legacy_cache_summary">下载会员清晰度缓存时改用旧版 UGC 取流接口补全完整流，解决 4K 缓存降成 1080P。开启后需重启客户端。</string>
     <string name="ext_force_tablet_mode_title">强制启用平板模式</string>
     <string name="ext_force_tablet_mode_summary">使用平板首页，分栏布局由客户端根据窗口大小决定。切换后需重启；关闭后恢复客户端默认布局。</string>
     <string name="ext_prefer_bottom_tab_title">首选底栏</string>

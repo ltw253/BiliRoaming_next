@@ -440,4 +440,14 @@
         <item>1.10</item>
         <item>1.20</item>
     </string-array>
+    <string-array name="trial_unified_mode_entries">
+        <item>关闭</item>
+        <item>试用通道（推荐）</item>
+        <item>旧接口（实验）</item>
+    </string-array>
+    <string-array name="trial_unified_mode_values">
+        <item>off</item>
+        <item>trial</item>
+        <item>legacy</item>
+    </string-array>
 </resources>

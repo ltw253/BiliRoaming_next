@@ -58,6 +58,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     Log.d("Bilibili version: ${getPackageVersion(lpparam.packageName)} (${if (is64) "64" else "32"}bit)")
                     Log.d("SDK: ${Build.VERSION.RELEASE}(${Build.VERSION.SDK_INT}); Phone: ${Build.BRAND} ${Build.MODEL}")
                     // 在主进程读取清晰度、初始化设置界面之前迁移，不依赖主功能是否启用。
+                    // 门禁播种必须在任何设置写入之前。
+                    HiddenGate.seed(sPrefs)
                     SettingsBackup.migrateLiveQuality()
                     // 「启用隐藏功能」已合并进主开关：模块生效即启用隐藏功能（不再单独显示开关）
                     if (!sPrefs.getBoolean("hidden", false)) {
@@ -94,6 +96,8 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                         startHook { LegacyHomeCompatHook(lpparam.classLoader) }
                     }
                     BiliBiliPackage(lpparam.classLoader, param.args[0] as Context)
+                    // 实验功能：会员画质模式 / 缓存使用旧接口。
+                    startHook { TrialVipQualityHook(lpparam.classLoader) }
                     
                     // 按用户开关裁剪 hook：关闭的功能不安装，减少启动与运行期开销
                     val mainEnabled = sPrefs.getBoolean("main_func", false)
@@ -214,6 +218,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 lpparam.processName.endsWith(":download") -> {
                     BiliBiliPackage(lpparam.classLoader, param.args[0] as Context)
                     startHook { BangumiPlayUrlHook(lpparam.classLoader) }
+                    startHook { TrialVipQualityHook(lpparam.classLoader, downloadProcess = true) }
                 }
             }
         }

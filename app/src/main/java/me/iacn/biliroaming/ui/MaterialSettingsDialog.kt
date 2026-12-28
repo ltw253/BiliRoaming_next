@@ -523,7 +523,9 @@ class MaterialSettingsDialog private constructor(
                 )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 gravity = Gravity.CENTER
+                minimumHeight = theme.dp(40)
                 setPadding(0, theme.dp(6), 0, 0)
+                setOnClickListener { preferenceFragment.handleVersionTap() }
             }
         )
         return footer
@@ -1389,6 +1391,7 @@ class MaterialSettingsDialog private constructor(
         // 播放器增强（参考包移植，尚待逐项验证）
         "auto_select_ai_subtitle", "remember_playback_speed",
         "disable_segmented_section", "clear_audio", "remove_video_screenshot_watermark",
+        "trial_unified_mode", "trial_legacy_cache",
         "subtitle_import_save", "time_airborne", "sponsor_block",
         // 视频详情页
         "block_fan_guide", "block_activity_label", "block_dm_feedback",
@@ -1426,7 +1429,6 @@ class MaterialSettingsDialog private constructor(
     private val unimplementedKeys = setOf(
         "old_fav",
         "subtitle_translate_server",
-        "trial_vip_quality",
         "force_old_comments", "live_no_block",
         "dynamic_force_old_tab", "add_article_tab", "ignore_blacklist",
         "block_tips", "add_thai_animation", "add_thai_movie",
