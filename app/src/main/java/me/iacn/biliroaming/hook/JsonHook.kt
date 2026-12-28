@@ -12,6 +12,7 @@ import me.iacn.biliroaming.utils.*
 import java.lang.ref.WeakReference
 import java.lang.reflect.Type
 import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.WeakHashMap
 
 class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
@@ -94,10 +95,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             .onFailure { Log.e(it) }
         val unlockPlayLimit = sPrefs.getBoolean("play_arc_conf", false)
 
-        val tabResponseClass =
-            "tv.danmaku.bili.ui.main2.resource.MainResourceManager\$TabResponse".findClassOrNull(
-                mClassLoader
-            )
         val accountMineClass =
             "tv.danmaku.bili.ui.main2.api.AccountMine".findClassOrNull(mClassLoader)
         val garbEntranceClass =
@@ -105,10 +102,6 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val splashClass = "tv.danmaku.bili.ui.splash.SplashData".findClassOrNull(mClassLoader)
             ?: "tv.danmaku.bili.ui.splash.ad.model.SplashData".findClassOrNull(mClassLoader)
         val splashShowClass = "tv.danmaku.bili.ui.splash.ad.model.SplashShowData".findClassOrNull(mClassLoader)
-        val tabClass =
-            "tv.danmaku.bili.ui.main2.resource.MainResourceManager\$Tab".findClassOrNull(
-                mClassLoader
-            )
         val defaultWordClass =
             "tv.danmaku.bili.ui.main2.api.SearchDefaultWord".findClassOrNull(mClassLoader)
                 ?: "tv.danmaku.bili.khomeapi.frame.SearchDefaultWord".findClassOrNull(mClassLoader)
@@ -154,50 +147,18 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val channelItemClass = "com.bilibili.lib.sharewrapper.online.api.ShareChannels\$ChannelItem"
             .from(mClassLoader)
 
-        instance.fastJsonClass?.hookAfterMethod(
-            instance.fastJsonParse(),
-            String::class.java,
-            Type::class.java,
-            Int::class.javaPrimitiveType,
-            "com.alibaba.fastjson.parser.Feature[]"
-        ) { param ->
-            var result = param.result ?: return@hookAfterMethod
+        val fastJsonClass = instance.fastJsonClass
+            ?: "com.alibaba.fastjson.JSON".findClassOrNull(mClassLoader)
+        val fastJsonParse = instance.fastJsonParse() ?: "parseObject"
+
+        fun handleParsedResult(rawResult: Any?) {
+            var result = rawResult ?: return
             if (result.javaClass == instance.generalResponseClass) {
-                result = result.getObjectField("data") ?: return@hookAfterMethod
+                result = result.getObjectField("data") ?: return
             }
 
             when (result.javaClass) {
-                tabResponseClass -> {
-                    val data = result.getObjectField("tabData")
-
-                    bottomItems.clear()
-                    val hides = sPrefs.getStringSet("hided_bottom_items", mutableSetOf())!!
-                    data?.getObjectFieldAs<MutableList<*>?>("bottom")?.removeAll {
-                        val uri = it?.getObjectFieldAs<String>("uri")
-                        val id = it?.getObjectFieldAs<String>("tabId")
-                        val showing = id !in hides
-                        bottomItems.add(
-                            BottomItem(
-                                it?.getObjectFieldAs("name"),
-                                uri, id, showing
-                            )
-                        )
-                        showing.not()
-                    }
-
-                    configTab(data, tabClass)
-
-                    if (sPrefs.getBoolean("purify_game", false) &&
-                        sPrefs.getBoolean("hidden", false)
-                    ) {
-                        val top = data?.getObjectFieldAs<MutableList<*>?>("top")
-                        top?.removeAll {
-                            val uri = it?.getObjectFieldAs<String?>("uri")
-                            uri?.startsWith("bilibili://game_center/home") ?: false
-                        }
-                    }
-
-                }
+                tabResponseClass -> purifyTabResponse(result)
                 accountMineClass -> {
                     drawerItems.clear()
                     val hides = sPrefs.getStringSet("hided_drawer_items", mutableSetOf())!!
@@ -393,7 +354,7 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
                 shareChannelsClass -> if (unlockPlayLimit) runCatchingOrNull {
                     val belowChannels = result.getObjectFieldAs<ArrayList<Any>?>("belowChannels")
-                        .takeUnless { it.isNullOrEmpty() } ?: return@hookAfterMethod
+                        .takeUnless { it.isNullOrEmpty() } ?: return
                     var alreadyHas = false
                     var toInsertIdx = -1
                     belowChannels.forEachIndexed { idx, item ->
@@ -404,17 +365,70 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             alreadyHas = true
                     }
                     if (alreadyHas || toInsertIdx == -1)
-                        return@hookAfterMethod
+                        return
                     val listenChannel = channelItemClass?.new()
                         ?.setObjectField("name", "听视频")
                         ?.setObjectField("shareChannel", "LISTEN")
                         ?.setObjectField(
                             "picture",
                             "https://i0.hdslb.com/bfs/share/f88d8c420a59ff1ca5975b38722408056e7337b7.png"
-                        ) ?: return@hookAfterMethod
+                        ) ?: return
                     belowChannels.add(toInsertIdx, listenChannel)
                 }
             }
+        }
+
+        // 4 参终结重载：BiliCall 的 w7f0 转换器解析网络响应走这条。
+        runCatching {
+            fastJsonClass?.hookAfterMethod(
+                fastJsonParse,
+                String::class.java,
+                Type::class.java,
+                Int::class.javaPrimitiveType,
+                "com.alibaba.fastjson.parser.Feature[]"
+            ) { param ->
+                if (param.hasThrowable()) return@hookAfterMethod
+                handleParsedResult(param.result)
+            }
+        }.onFailure { Log.e(it) }
+
+        // 6 参终结重载：parseObject(String, Class)、parseObject(String, Class, Feature[])、
+        // parseObject(String, Type, Feature[]) 等重载都会汇合到这里，不经过上面的 4 参重载。
+        // 9.23.0 首页 Tab 磁盘缓存（CachedResourceResolver 读 home_tab_v2.data，走 parseObject(String, Class)）
+        // 以及 RxJava 适配器都走这条，只挂 4 参重载会漏掉缓存里的 TabResponse（顶栏/底栏/游戏中心都不净化）。
+        runCatching {
+            fastJsonClass?.hookAfterMethod(
+                fastJsonParse,
+                String::class.java,
+                Type::class.java,
+                "com.alibaba.fastjson.parser.ParserConfig",
+                "com.alibaba.fastjson.parser.deserializer.ParseProcess",
+                Int::class.javaPrimitiveType,
+                "com.alibaba.fastjson.parser.Feature[]"
+            ) { param ->
+                if (param.hasThrowable()) return@hookAfterMethod
+                handleParsedResult(param.result)
+            }
+        }.onFailure { Log.e(it) }
+
+        // 9.23.0 首页 Tab 先用磁盘缓存渲染、再请求网络刷新；缓存对象可能在本模块装好 hook 之前
+        // 就被 Gripper 预加载（SetupPreLoad → CachedResourceResolver.preload）解析并放进内存，
+        // 也可能本身就是未过滤的数据。在 CachedResourceResolver.a() 把缓存对象交给界面前再过滤一次，
+        // 这样即使网络刷新失败/304，首屏的顶栏、底栏、游戏中心也是净化后的。
+        if (packageName == "tv.danmaku.bili" && getVersionCode(packageName) >= 9230000) {
+            runCatching {
+                val resource = "tv.danmaku.bili.ui.main2.resource"
+                val resolverClass = "$resource.CachedResourceResolver".findClassOrNull(mClassLoader)
+                    ?: return@runCatching
+                val getter = resolverClass.declaredMethods.firstOrNull {
+                    it.parameterTypes.isEmpty() &&
+                        it.returnType.name == "$resource.MainResourceManager\$TabResponse"
+                } ?: return@runCatching
+                getter.hookAfterMethod { param ->
+                    if (param.hasThrowable()) return@hookAfterMethod
+                    purifyTabResponse(param.result)
+                }
+            }.onFailure { Log.d("JsonHook: 首页 Tab 缓存兜底过滤挂载失败 $it") }
         }
 
         val searchRankClass = "com.bilibili.search.api.SearchRank".findClassOrNull(mClassLoader)
@@ -423,42 +437,115 @@ class JsonHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         val searchRankV2Class = "com.bilibili.search2.api.SearchRank".findClassOrNull(mClassLoader)
         val searchGuessV2Class = "com.bilibili.search2.api.SearchReferral\$Guess".findClassOrNull(mClassLoader)
 
-        instance.fastJsonClass?.hookAfterMethod(
-            "parseArray",
-            String::class.java,
-            Class::class.java
-        ) { param ->
-            @Suppress("UNCHECKED_CAST")
-            val result = param.result as? MutableList<Any>
-            when (param.args[1] as Class<*>) {
-                searchRankClass, searchGuessClass, searchRankV2Class, searchGuessV2Class ->
-                    if (sPrefs.getBoolean("purify_search", false) && sPrefs.getBoolean(
-                            "hidden",
-                            false
-                        )
-                    ) {
-                        result?.clear()
+        runCatching {
+            fastJsonClass?.hookAfterMethod(
+                "parseArray",
+                String::class.java,
+                Class::class.java
+            ) { param ->
+                @Suppress("UNCHECKED_CAST")
+                val result = param.result as? MutableList<Any>
+                when (param.args[1] as Class<*>) {
+                    searchRankClass, searchGuessClass, searchRankV2Class, searchGuessV2Class ->
+                        if (sPrefs.getBoolean("purify_search", false) && sPrefs.getBoolean(
+                                "hidden",
+                                false
+                            )
+                        ) {
+                            result?.clear()
+                        }
+                }
+            }
+        }.onFailure { Log.e(it) }
+
+        runCatching {
+            fastJsonClass?.hookAfterMethod(
+                fastJsonParse,
+                String::class.java,
+                Type::class.java,
+                "com.alibaba.fastjson.parser.Feature[]"
+            ) { param ->
+                var result = param.result ?: return@hookAfterMethod
+                if (result.javaClass == instance.generalResponseClass)
+                    result = result.getObjectField("data") ?: return@hookAfterMethod
+
+                when (result.javaClass) {
+                    // 浮窗净化改成按视图 id / contentDescription 匹配后，这里只剩「隐藏直播模糊遮罩」
+                    // （那条要清接口字段 areaMaskInfo，没有对应的视图规则）
+                    biliLiveRoomInfoClass -> {
+                        if ("liveMask" in purifyLivePopups)
+                            result.setObjectField("areaMaskInfo", null)
                     }
+                }
+            }
+        }.onFailure { Log.e(it) }
+    }
+
+    private val tabResponseClass by lazy {
+        "tv.danmaku.bili.ui.main2.resource.MainResourceManager\$TabResponse"
+            .findClassOrNull(mClassLoader)
+    }
+
+    private val tabClass by lazy {
+        "tv.danmaku.bili.ui.main2.resource.MainResourceManager\$Tab"
+            .findClassOrNull(mClassLoader)
+    }
+
+    /**
+     * 已处理过的 TabResponse（按对象身份去重）：同一个对象可能同时经过 6 参 parseObject、
+     * CachedResourceResolver.a() 以及后续刷新回调，不能重复重建 bottomItems，否则已隐藏的
+     * 底栏项会从设置列表里丢失。
+     */
+    private val processedTabResponses: MutableSet<Any> =
+        Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap<Any, Boolean>()))
+
+    /**
+     * 首页 Tab（顶栏、底栏、游戏中心入口）净化。网络解析与磁盘缓存解析都会调用这里。
+     */
+    private fun purifyTabResponse(result: Any?) {
+        if (result == null || result.javaClass != tabResponseClass) return
+        if (!processedTabResponses.add(result)) return
+
+        val data = result.getObjectField("tabData")
+        val hides = sPrefs.getStringSet("hided_bottom_items", mutableSetOf())!!
+
+        val bottom = data?.getObjectFieldAs<MutableList<*>?>("bottom")
+        if (bottom != null) {
+            // 缓存里保存的可能是上一次已经过滤过的底栏：只有拿到完整列表（含被隐藏项）时才清空重建，
+            // 否则只补齐/更新条目，避免把已隐藏项从「自定义底栏」设置列表里丢掉。
+            val completeList = hides.isEmpty() || bottom.any { item ->
+                val id = item?.getObjectFieldAs<String?>("tabId")
+                id != null && hides.contains(id)
+            }
+            if (completeList) bottomItems.clear()
+            bottom.removeAll { item ->
+                val uri = item?.getObjectFieldAs<String>("uri")
+                val id = item?.getObjectFieldAs<String>("tabId")
+                val showing = id !in hides
+                val existing = bottomItems.firstOrNull { it.id == id }
+                if (existing != null) {
+                    existing.showing = showing
+                } else {
+                    bottomItems.add(
+                        BottomItem(
+                            item?.getObjectFieldAs("name"),
+                            uri, id, showing
+                        )
+                    )
+                }
+                showing.not()
             }
         }
 
-        instance.fastJsonClass?.hookAfterMethod(
-            instance.fastJsonParse(),
-            String::class.java,
-            Type::class.java,
-            "com.alibaba.fastjson.parser.Feature[]"
-        ) { param ->
-            var result = param.result ?: return@hookAfterMethod
-            if (result.javaClass == instance.generalResponseClass)
-                result = result.getObjectField("data") ?: return@hookAfterMethod
+        configTab(data, tabClass)
 
-            when (result.javaClass) {
-                // 浮窗净化改成按视图 id / contentDescription 匹配后，这里只剩「隐藏直播模糊遮罩」
-                // （那条要清接口字段 areaMaskInfo，没有对应的视图规则）
-                biliLiveRoomInfoClass -> {
-                    if ("liveMask" in purifyLivePopups)
-                        result.setObjectField("areaMaskInfo", null)
-                }
+        if (sPrefs.getBoolean("purify_game", false) &&
+            sPrefs.getBoolean("hidden", false)
+        ) {
+            val top = data?.getObjectFieldAs<MutableList<*>?>("top")
+            top?.removeAll {
+                val uri = it?.getObjectFieldAs<String?>("uri")
+                uri?.startsWith("bilibili://game_center/home") ?: false
             }
         }
     }
