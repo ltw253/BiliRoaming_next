@@ -185,7 +185,7 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             showArm32Notice(activity)
         }
 
-        // 图片取色：监听宿主 Activity 的 onActivityResult 拿到用户选择的图片
+        // 设置页：监听宿主 Activity 的 onActivityResult 拿到图片取色 / 导入导出配置文件的结果
         instance.mainActivityClass?.hookAfterMethod(
             "onActivityResult",
             Int::class.javaPrimitiveType,
@@ -193,14 +193,19 @@ class SettingHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             android.content.Intent::class.java
         ) { param ->
             val requestCode = param.args[0] as? Int ?: return@hookAfterMethod
-            if (requestCode != MaterialSettingsActions.IMAGE_PICK_REQUEST) {
-                return@hookAfterMethod
-            }
-            val resultCode = param.args[1] as? Int ?: return@hookAfterMethod
             val activity = param.thisObject as? Activity ?: return@hookAfterMethod
-            if (resultCode == Activity.RESULT_OK) {
-                val data = param.args[2] as? android.content.Intent
-                MaterialSettingsActions.handleImageResult(activity, data?.data)
+            val resultCode = param.args[1] as? Int ?: return@hookAfterMethod
+            val data = param.args[2] as? android.content.Intent
+            when (requestCode) {
+                MaterialSettingsActions.IMAGE_PICK_REQUEST -> {
+                    if (resultCode == Activity.RESULT_OK) {
+                        MaterialSettingsActions.handleImageResult(activity, data?.data)
+                    }
+                }
+                MaterialSettingsActions.PREF_EXPORT_REQUEST,
+                MaterialSettingsActions.PREF_IMPORT_REQUEST -> {
+                    MaterialSettingsActions.handleConfigResult(activity, requestCode, resultCode, data?.data)
+                }
             }
         }
 

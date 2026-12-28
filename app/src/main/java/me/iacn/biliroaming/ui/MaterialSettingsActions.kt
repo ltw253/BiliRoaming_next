@@ -767,6 +767,28 @@ internal class MaterialSettingsActions(
 
     companion object {
         const val IMAGE_PICK_REQUEST = 0x5B11
+        const val PREF_EXPORT_REQUEST = 0x5B12
+        const val PREF_IMPORT_REQUEST = 0x5B13
+
+        /** 处理导入/导出配置时系统文件选择器返回的结果。 */
+        fun handleConfigResult(activity: Activity, requestCode: Int, resultCode: Int, uri: Uri?) {
+            if (resultCode != Activity.RESULT_OK || uri == null) return
+            when (requestCode) {
+                PREF_EXPORT_REQUEST -> runCatching {
+                    requireNotNull(activity.contentResolver.openOutputStream(uri, "wt"))
+                        .buffered().use(SettingsBackup::exportTo)
+                    Log.toast("已导出配置，不含密钥", true)
+                }.onFailure { Log.toast("配置写入失败，请检查文件权限", true) }
+
+                PREF_IMPORT_REQUEST -> runCatching {
+                    requireNotNull(activity.contentResolver.openInputStream(uri))
+                        .buffered().use(SettingsBackup::restoreFrom)
+                    Log.toast("已导入配置，重启客户端后生效", true)
+                    // Preference 对象会缓存旧值，重建后重新读取已提交的设置。
+                    MaterialSettingsDialog.reopen(activity)
+                }.onFailure { Log.toast("配置读取失败，请检查文件格式和权限", true) }
+            }
+        }
 
         fun handleImageResult(activity: android.app.Activity, uri: android.net.Uri?) {
             if (uri == null) return
@@ -848,40 +870,35 @@ internal class MaterialSettingsActions(
         android.widget.Toast.makeText(activity, "访问密钥已复制", android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    private fun backupDir(): java.io.File =
-        java.io.File(hostActivity.getExternalFilesDir(null), "biliroaming_backup").apply { mkdirs() }
-
     private fun backupPrefs() {
-        runCatching {
-            val name = "biliroaming-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss-SSS", java.util.Locale.US).format(java.util.Date())}.xml"
-            val dst = java.io.File(backupDir(), name)
-            val tmp = java.io.File(dst.parentFile, "$name.tmp")
-            tmp.outputStream().buffered().use(SettingsBackup::exportTo)
-            check(tmp.renameTo(dst)) { "备份写入失败" }
-            android.widget.Toast.makeText(
-                hostActivity,
-                "已备份到 ${dst.absolutePath}",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
-        }.onFailure {
-            android.widget.Toast.makeText(hostActivity, "备份失败：${it.message}", android.widget.Toast.LENGTH_LONG).show()
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            type = "text/xml"
+            putExtra(Intent.EXTRA_TITLE, "biliroaming.xml")
+            addCategory(Intent.CATEGORY_OPENABLE)
         }
+        launchDocumentPicker(intent, PREF_EXPORT_REQUEST)
     }
 
     private fun restorePrefs() {
-        runCatching {
-            val latest = backupDir().listFiles()?.filter { it.isFile && it.name.startsWith("biliroaming-") && it.extension == "xml" }?.maxByOrNull { it.lastModified() }
-                ?: error("没有找到备份文件")
-            latest.inputStream().buffered().use(SettingsBackup::restoreFrom)
-            // Preference 对象会缓存旧值，重建后重新读取已提交的设置。
-            MaterialSettingsDialog.reopen(hostActivity)
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/xml", "application/xml", "text/plain"))
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        launchDocumentPicker(intent, PREF_IMPORT_REQUEST)
+    }
+
+    private fun launchDocumentPicker(intent: Intent, requestCode: Int) {
+        try {
+            hostActivity.startActivityForResult(intent, requestCode)
+        } catch (e: android.content.ActivityNotFoundException) {
             android.widget.Toast.makeText(
-                hostActivity,
-                "已恢复 ${latest.name}，重启客户端后生效",
-                android.widget.Toast.LENGTH_LONG
+                hostActivity, "请安装文件管理器", android.widget.Toast.LENGTH_SHORT
             ).show()
-        }.onFailure {
-            android.widget.Toast.makeText(hostActivity, "恢复失败，请检查配置文件格式和权限", android.widget.Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(
+                hostActivity, "无法打开文件选择器", android.widget.Toast.LENGTH_SHORT
+            ).show()
         }
     }
 }
