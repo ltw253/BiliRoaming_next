@@ -79,6 +79,7 @@ internal object SettingIcons {
         "info_bottom_tab_entry" -> R.drawable.ic_setting_info_bottom_tab_entry
         "live_quality_cell" -> R.drawable.ic_setting_live_quality_cell
         "live_quality_wifi" -> R.drawable.ic_setting_live_quality_wifi
+        "live_stats" -> R.drawable.ic_setting_live_stats
         "long_press_speed" -> R.drawable.ic_setting_long_press_speed
         "main_func" -> R.drawable.ic_setting_main_func
         "mini_program" -> R.drawable.ic_setting_mini_program

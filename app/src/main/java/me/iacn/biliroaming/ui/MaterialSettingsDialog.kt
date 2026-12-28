@@ -1400,6 +1400,8 @@ class MaterialSettingsDialog private constructor(
         "block_follow_button",
         // 直播（PR #14 新净化规则；9.23 部分场景已验证）
         "purify_live_popups", "disable_slide_left", "hide_live_banner", "not_suicide",
+        // 直播间「更多选项 → 统计信息」实时统计面板
+        "live_stats",
         // 首页与动态
         "force_tablet_mode", "prefer_video_tab",
         "purify_city", "purify_campus", "filter_apply_to_video",

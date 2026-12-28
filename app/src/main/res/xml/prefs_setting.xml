@@ -162,6 +162,7 @@
         <SwitchPreference android:defaultValue="false" android:key="disable_auto_float" android:summary="@string/ext_disable_auto_float_summary" android:title="@string/ext_disable_auto_float_title" />
         <SwitchPreference android:defaultValue="false" android:key="live_no_block" android:title="@string/ext_live_no_block_title" />
         <SwitchPreference android:key="block_pcdn_live" android:summary="@string/block_pcdn_live_summary" android:title="@string/block_pcdn_live_title" />
+        <SwitchPreference android:defaultValue="true" android:key="live_stats" android:summary="@string/live_stats_summary" android:title="@string/live_stats_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_search_space">
         <SwitchPreference android:key="purify_search" android:summary="@string/purify_search_summary" android:title="@string/purify_search_title" />

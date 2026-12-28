@@ -228,6 +228,9 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 startHook { CommentMenuFreeCopyHook(lpparam.classLoader) }
             }
             startHook { LiveRoomHook(lpparam.classLoader) }
+            if (sPrefs.getBoolean("live_stats", true)) {
+                startHook { LiveStatsHook(lpparam.classLoader) }
+            }
             startHook { QualityHook(lpparam.classLoader) }
             startHook { DynamicHook(lpparam.classLoader) }
             startHook { ProtoBufHook(lpparam.classLoader) }
