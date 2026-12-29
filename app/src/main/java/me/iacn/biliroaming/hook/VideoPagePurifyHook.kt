@@ -27,6 +27,10 @@ import java.util.WeakHashMap
  *     用这一点区分，不会误伤；
  *  3. 「视频提及」卡片：简介页里唯一一个没有 id 的 `ComposeView`（充电按钮、弹幕输入框
  *     的 ComposeView 都带 id），里面是游戏卡片（ivGameIcon / tvGameTitle / 下载按钮）。
+ *     注意「唯一」只对普通 UGC 页成立：番剧详情页同属一个详情 Activity、共用简介列表，
+ *     播放数据行 / 选集 / PV 预告都是无 id 的 ComposeView（#29 实测 3 个），
+ *     只看结构会把它们全误折。所以提及卡片不立即折叠，延迟一拍数同列表的候选数，
+ *     恰好 1 个才折；多于 1 个说明不是 UGC 页的提及卡片，全部放行（宁可漏删不误伤）。
  *
  * 实现要点：
  *  - 三个目标都在列表里动态绑定、还会被复用，类名混淆后不可靠，所以统一在
@@ -50,6 +54,18 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     /** 已处理过的 View（弱引用），用于拦住后续被重新置 VISIBLE 的情况。 */
     private val handled: MutableSet<View> =
+        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+
+    /** 已排队等待唯一性判定的提及卡片候选，避免 addView / sweep 重复排队。 */
+    private val pendingMention: MutableSet<View> =
+        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+
+    /**
+     * 已判定为非 UGC 页的简介列表（候选多于 1 个）。滚动回收后番剧模块可能
+     * 暂时只剩 1 个候选在绑定中，不记下来会被二次判定误折；记下后该列表
+     * 永久放行，代价是同一列表复用到 UGC 页时提及卡片漏删（可接受）。
+     */
+    private val mentionExemptLists: MutableSet<View> =
         Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     private val chargeId by lazy { getId("charge_container") }
@@ -154,8 +170,8 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             collapseListItem(view, "点赞下方的歌曲/剧集栏")
             return
         }
-        if (removeMention && isMentionCard(view)) {
-            collapseListItem(view, "视频提及卡片")
+        if (removeMention && isMentionCandidate(view)) {
+            scheduleMentionCheck(view)
         }
     }
 
@@ -177,12 +193,44 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         return view.findViewById<View>(recyclerId) != null
     }
 
-    /** 「视频提及」卡片：简介页里唯一一个没有 id 的 ComposeView。 */
-    private fun isMentionCard(view: View): Boolean {
+    /** 「视频提及」卡片候选：简介列表里没有 id 的 ComposeView（结构条件）。 */
+    private fun isMentionCandidate(view: View): Boolean {
         if (view !is ViewGroup) return false
         if (view.javaClass.name != COMPOSE_VIEW_CLASS) return false
         if (view.id != View.NO_ID) return false
         return isIntroListItem(view)
+    }
+
+    /**
+     * 提及卡片延迟判定：结构条件在番剧页也成立（播放数据 / 选集 / PV 都是
+     * 无 id ComposeView，#29），区别只在数量——UGC 页恰好 1 个，番剧页多个。
+     * addView 时同批 item 可能还没挂全，立即数会把番剧页第一个模块误折，
+     * 所以等一拍（与 onResume 扫描相同的 300ms）再数同列表的候选：
+     * 恰好 1 个才折叠，多于 1 个全部放行。代价是 UGC 页若以后再多出一个
+     * 无 id ComposeView 模块，提及卡片会漏删——漏删可接受，误伤选集不行。
+     */
+    private fun scheduleMentionCheck(view: View) {
+        val parent = view.parent as? View
+        if (view in handled || (parent != null && parent in mentionExemptLists)) return
+        if (!pendingMention.add(view)) return
+        handler.postDelayed({
+            pendingMention.remove(view)
+            runCatching {
+                if (view in handled || !isMentionCandidate(view)) return@runCatching
+                val list = view.parent as? ViewGroup ?: return@runCatching
+                if (list in mentionExemptLists) return@runCatching
+                var candidates = 0
+                for (index in 0 until list.childCount) {
+                    if (isMentionCandidate(list.getChildAt(index))) candidates++
+                }
+                if (candidates == 1) {
+                    collapseListItem(view, "视频提及卡片")
+                } else {
+                    mentionExemptLists.add(list)
+                    Log.d("VideoPurify: 简介列表有 $candidates 个无 id ComposeView，非 UGC 提及卡片，放行")
+                }
+            }.onFailure { Log.e(it) }
+        }, MENTION_CHECK_DELAY_MS)
     }
 
     /**
@@ -241,6 +289,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     }
 
     companion object {
+        private const val MENTION_CHECK_DELAY_MS = 300L
         private const val COMPOSE_VIEW_CLASS = "androidx.compose.ui.platform.ComposeView"
         private const val RECYCLER_CLASS_SUFFIX = "RecyclerView"
 
