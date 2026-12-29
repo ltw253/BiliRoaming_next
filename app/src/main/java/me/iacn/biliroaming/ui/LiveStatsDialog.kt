@@ -23,13 +23,15 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 直播间实时统计面板（类似网页版直播间右键「视频统计信息」）。
+ * 播放器实时统计面板（直播 / 视频共用，类似网页版右键「视频统计信息」）。
  *
  * 每 500ms 读取一次 [LiveStatsSnapshot]，刷新编码模式、分辨率、码率、
  * 音频码率、CDN 服务器等字段；关闭对话框即停止刷新。
  */
 internal class LiveStatsDialog(
     private val activity: Activity,
+    private val title: String = "直播统计信息",
+    private val emptyStatus: String = "正在获取直播播放器信息…",
     private val provider: () -> LiveStatsSnapshot,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -69,7 +71,7 @@ internal class LiveStatsDialog(
             // 横屏（全屏直播）可用高度较矮，放宽卡片高度上限并改用多列排布。
             maxHeightFraction = if (landscape) 0.97f else 0.9f,
         )
-        shell = factory.createScaffold(TITLE)
+        shell = factory.createScaffold(title)
         t = shell.t
         val context = shell.dialog.context
 
@@ -211,7 +213,7 @@ internal class LiveStatsDialog(
             val kernel = snapshot.playerName?.takeIf { it.isNotBlank() } ?: "IJK"
             "$kernel · 实时刷新中（${REFRESH_INTERVAL_MS / 1000.0} 秒/次）· $time"
         } else {
-            "正在获取直播播放器信息… · $time"
+            "$emptyStatus · $time"
         }
         rows.forEach { row ->
             val value = rowText(row.key, snapshot)
@@ -328,18 +330,17 @@ internal class LiveStatsDialog(
 
     private fun copyStats() {
         val text = buildString {
-            appendLine(TITLE)
+            appendLine(title)
             rows.forEach { appendLine("${it.label}: ${it.valueView.text}") }
         }
         runCatching {
             val manager = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            manager.setPrimaryClip(ClipData.newPlainText(TITLE, text.trimEnd()))
+            manager.setPrimaryClip(ClipData.newPlainText(title, text.trimEnd()))
             Toast.makeText(activity, "已复制统计信息", Toast.LENGTH_SHORT).show()
         }
     }
 
     companion object {
-        private const val TITLE = "直播统计信息"
         private const val REFRESH_INTERVAL_MS = 500L
         private const val LANDSCAPE_COLUMNS = 3
         private val ROW_SPECS = listOf(

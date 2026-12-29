@@ -231,6 +231,9 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
             if (sPrefs.getBoolean("live_stats", true)) {
                 startHook { LiveStatsHook(lpparam.classLoader) }
             }
+            if (sPrefs.getBoolean("video_stats", true)) {
+                startHook { VideoStatsHook(lpparam.classLoader) }
+            }
             startHook { QualityHook(lpparam.classLoader) }
             startHook { DynamicHook(lpparam.classLoader) }
             startHook { ProtoBufHook(lpparam.classLoader) }

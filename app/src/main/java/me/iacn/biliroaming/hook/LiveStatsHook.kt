@@ -260,25 +260,42 @@ internal data class LiveStatsSnapshot(
     val netSpeedBps: Long = 0L,
 )
 
+/** 流元数据（直播选流 / 视频 MediaResource 共用）。 */
+internal data class StatsStreamMeta(
+    val url: String?,
+    val masterUrl: String?,
+    val codec: Int?,
+    val qn: Int?,
+    val qnDesc: String?,
+    val format: String?,
+    val bandwidth: Int?,
+    val width: Int? = null,
+    val height: Int? = null,
+    val audioBandwidth: Int? = null,
+)
+
+/** 统计面板收集器的统一输入，直播与视频分别解析各自的播放器/流信息后交给 [PlayerStatsCollector]。 */
+internal data class PlayerStatsInput(
+    val hasPlayer: Boolean,
+    val ijk: Any? = null,
+    val mediaInfo: Any? = null,
+    val mediaInfoHolder: Any? = null,
+    val urlCandidates: List<String?> = emptyList(),
+    val streamMeta: StatsStreamMeta? = null,
+    val qn: Int = 0,
+    val qnDesc: String? = null,
+    val codec: Int? = null,
+    val fpsFallback: Float = 0f,
+    val netSpeedBpsFallback: Long = 0L,
+)
+
 /** 直播流元数据与播放器上下文仓库（跨线程访问，全部加锁/弱引用）。 */
 internal object LiveStatsStore {
-    data class StreamMeta(
-        val url: String?,
-        val masterUrl: String?,
-        val codec: Int?,
-        val qn: Int?,
-        val qnDesc: String?,
-        val format: String?,
-        val bandwidth: Int?,
-        val width: Int?,
-        val height: Int?,
-    )
-
     private val lock = Any()
-    private val byKey = LinkedHashMap<String, StreamMeta>()
+    private val byKey = LinkedHashMap<String, StatsStreamMeta>()
     private val contexts = ArrayList<WeakReference<Any>>()
     @Volatile
-    private var latest: StreamMeta? = null
+    private var latest: StatsStreamMeta? = null
     @Volatile
     private var classLoader: ClassLoader? = null
 
@@ -302,7 +319,7 @@ internal object LiveStatsStore {
         val codec = (obj.callMethodOrNull("getCodec") as? Number)?.toInt()
         val qnInfo = obj.callMethodOrNull("getQnInfo")
         store(
-            StreamMeta(
+            StatsStreamMeta(
                 url = url,
                 masterUrl = master,
                 codec = codec,
@@ -310,8 +327,6 @@ internal object LiveStatsStore {
                 qnDesc = (qnInfo?.callMethodOrNull("getDesc") as? String)?.takeIf { it.isNotBlank() },
                 format = obj.callMethodOrNull("getFormat") as? String,
                 bandwidth = obj.callMethodOrNull("getBw").intOrZero(),
-                width = null,
-                height = null,
             )
         )
     }
@@ -322,7 +337,7 @@ internal object LiveStatsStore {
         if (url.isNullOrBlank() && master.isNullOrBlank()) return
         val info = obj.callMethodOrNull("parseMediaInfo")
         store(
-            StreamMeta(
+            StatsStreamMeta(
                 url = url,
                 masterUrl = master,
                 codec = (obj.callMethodOrNull("getCodecType") as? Number)?.toInt(),
@@ -336,7 +351,7 @@ internal object LiveStatsStore {
         )
     }
 
-    private fun store(meta: StreamMeta) {
+    private fun store(meta: StatsStreamMeta) {
         latest = meta
         synchronized(lock) {
             listOfNotNull(urlKey(meta.url), urlKey(meta.masterUrl)).distinct().forEach { key ->
@@ -350,9 +365,9 @@ internal object LiveStatsStore {
         }
     }
 
-    fun latestMeta(): StreamMeta? = latest
+    fun latestMeta(): StatsStreamMeta? = latest
 
-    fun findMeta(url: String?): StreamMeta? {
+    fun findMeta(url: String?): StatsStreamMeta? {
         val key = urlKey(url)
         if (key != null) {
             synchronized(lock) { byKey[key] }?.let { return it }
@@ -433,110 +448,284 @@ internal object LiveStatsCollector {
         val mediaInfo = ijk?.callMethodOrNull("getMediaInfo")
             ?: mpc?.callMethodOrNull("getMediaInfo")
             ?: mediaInfoHolder?.getObjectFieldOrNull("mMediaInfo")
+
+        return PlayerStatsCollector.collect(
+            PlayerStatsInput(
+                hasPlayer = ctx != null && (ijk != null || adapter != null),
+                ijk = ijk,
+                mediaInfo = mediaInfo,
+                mediaInfoHolder = mpc,
+                urlCandidates = listOf(playUrl, streamMeta?.url, streamMeta?.masterUrl),
+                streamMeta = streamMeta,
+                qn = streamMeta?.qn?.takeIf { it > 0 }
+                    ?: liveItemData?.callMethodOrNull("getCurrentQN").intOrZero(),
+                qnDesc = streamMeta?.qnDesc,
+                codec = streamMeta?.codec
+                    ?: (liveItemData?.callMethodOrNull("getCodec") as? Number)?.toInt(),
+            )
+        )
+    }
+}
+
+/** 从 IJK 播放器与 MediaInfo 中提取通用统计字段，直播/视频共用。 */
+internal object PlayerStatsCollector {
+
+    // IjkMediaPlayer 原生属性键（FFP_PROP_*）。
+    private const val PROP_VIDEO_DECODER = 0x4e23
+    private const val PROP_VIDEO_CACHE_MS = 0x4e25
+    private const val PROP_AUDIO_CACHE_MS = 0x4e26
+    private const val PROP_AUDIO_CONSUME_BYTES = 0x4f28
+    private const val PROP_VIDEO_CONSUME_BYTES = 0x4f29
+    private const val PROP_CUR_BUF_CACHE_MS = 0x4f2a
+    private const val PROP_CUR_PLAYABLE_CACHE_MS = 0x4f37
+    private const val PROP_CACHE_VIDEO_BITRATE = 0x4f3a
+    private const val PROP_CACHE_AUDIO_BITRATE = 0x4f3b
+    private const val PROP_TRAFFIC_BYTES = 0x4eec
+    private const val PROP_DASH_AUDIO_BYTES = 0x4f0b
+    private const val PROP_DASH_VIDEO_BYTES = 0x4f0c
+    private const val PROP_TCP_SPEED = 0x4ee8
+    private const val PROP_CACHE_CUR_BITRATE = 0x4efa
+    private const val PROP_CACHE_CUR_TCP_SPEED = 0x4efc
+    private const val PROP_DROP_FRAME_RATE = 0x2717
+
+    private val PROP_KEYS = intArrayOf(
+        PROP_VIDEO_DECODER, PROP_VIDEO_CACHE_MS, PROP_AUDIO_CACHE_MS,
+        PROP_AUDIO_CONSUME_BYTES, PROP_VIDEO_CONSUME_BYTES,
+        PROP_CUR_BUF_CACHE_MS, PROP_CUR_PLAYABLE_CACHE_MS,
+        PROP_CACHE_VIDEO_BITRATE, PROP_CACHE_AUDIO_BITRATE,
+        PROP_TRAFFIC_BYTES, PROP_DASH_AUDIO_BYTES, PROP_DASH_VIDEO_BYTES,
+        PROP_TCP_SPEED, PROP_CACHE_CUR_BITRATE, PROP_CACHE_CUR_TCP_SPEED,
+        PROP_DROP_FRAME_RATE,
+    )
+
+    fun collect(input: PlayerStatsInput): LiveStatsSnapshot {
+        val ijk = input.ijk
+        val item = ijk?.getObjectFieldOrNull("mItem")
+        // IjkMediaPlayerTracker 在进程内缓存了编码器/码率/已消耗字节等元数据，属性接口取不到时可兜底。
+        val tracker = ijk?.getObjectFieldOrNull("mIjkMediaPlayerTracker")
+        // IjkStatus 由播放器内部定期刷新，可兜底 MediaInfo / 原生属性取不到时的流信息与实时指标。
+        val status = runCatchingOrNull {
+            ijk?.javaClass?.callStaticMethodOrNull("getIjkStatus")
+                ?: ijk?.javaClass?.getStaticObjectFieldOrNull("mIjkStatus")
+        }
+        val playbackInfo = status?.getObjectFieldOrNull("playbackInfo")
+        val streamInfo = status?.getObjectFieldOrNull("streamInfo")
+
+        val mediaInfo = input.mediaInfo
+            ?: ijk?.callMethodOrNull("getMediaInfo")
+            ?: input.mediaInfoHolder?.callMethodOrNull("getMediaInfo")
         val meta = mediaInfo?.getObjectFieldOrNull("mMeta")
         val videoStream = meta?.getObjectFieldOrNull("mVideoStream")
         val audioStream = meta?.getObjectFieldOrNull("mAudioStream")
+
+        // 一次性读取原生属性，后续各字段共用，避免重复跨进程调用。
+        val props = readProps(ijk, item)
 
         val playerName = (mediaInfo?.getObjectFieldOrNull("mMediaPlayerName") as? String)
             ?.takeIf { it.isNotBlank() }
             ?: if (ijk != null) "ijkplayer" else null
 
-        val decoder = (mediaInfo?.getObjectFieldOrNull("mVideoDecoder") as? String).orEmpty()
-        val decoderImpl = (mediaInfo?.getObjectFieldOrNull("mVideoDecoderImpl") as? String).orEmpty()
+        // IjkStatus.streamInfo.videoDecoder 形如 "MediaCodec,c2.mtk.avc.decoder"；
+        // Tracker.mVdecoder 形如 "MediaCodec:c2.mtk.avc.decoder"。
+        val statusDecoder = parseDecoderPair(streamInfo?.getObjectFieldOrNull("videoDecoder") as? String)
+        val trackerDecoder = parseDecoderPair(tracker?.getObjectFieldOrNull("mVdecoder") as? String)
+        val decoder = firstNotBlank(
+            mediaInfo?.getObjectFieldOrNull("mVideoDecoder") as? String,
+            statusDecoder?.first,
+            trackerDecoder?.first,
+            decoderTypeName(bundleLong(props, PROP_VIDEO_DECODER).toInt()),
+        ).orEmpty()
+        val decoderImpl = firstNotBlank(
+            mediaInfo?.getObjectFieldOrNull("mVideoDecoderImpl") as? String,
+            statusDecoder?.second,
+            trackerDecoder?.second,
+        )
         val decodeMode = when {
             decoder.contains("mediacodec", true) ||
-                    decoderImpl.startsWith("c2.", true) ||
-                    decoderImpl.startsWith("omx.", true) -> "硬解"
+                    decoderImpl?.startsWith("c2.", true) == true ||
+                    decoderImpl?.startsWith("omx.", true) == true -> "硬解"
             decoder.contains("avcodec", true) || decoder.contains("ffmpeg", true) -> "软解"
             else -> null
         }
 
-        val codecName = streamMeta?.codec?.let { codecLabel(it) }
-            ?: liveItemData?.callMethodOrNull("getCodec")
-                ?.let { (it as? Number)?.toInt() }
-                ?.let { codecLabel(it) }
+        val codecName = input.codec?.let { codecLabel(it) }
             ?: (videoStream?.getObjectFieldOrNull("mCodecName") as? String)?.let { codecLabel(it) }
+            ?: (streamInfo?.getObjectFieldOrNull("videoCodec") as? String)?.let { codecLabel(it) }
+            ?: (tracker?.getObjectFieldOrNull("mVcodec") as? String)?.let { codecLabel(it) }
 
         fun pickSize(w: Any?, h: Any?): Pair<Int, Int>? {
             val width = w.intOrZero()
             val height = h.intOrZero()
             return if (width > 0 && height > 0) width to height else null
         }
+        val statusResolution = streamInfo?.getObjectFieldOrNull("videoResolution") as? IntArray
         val size = pickSize(
             ijk?.callMethodOrNull("getVideoWidth"), ijk?.callMethodOrNull("getVideoHeight")
         ) ?: pickSize(
-            mpc?.callMethodOrNull("getVideoWidth"), mpc?.callMethodOrNull("getVideoHeight")
+            input.mediaInfoHolder?.callMethodOrNull("getVideoWidth"),
+            input.mediaInfoHolder?.callMethodOrNull("getVideoHeight")
         ) ?: pickSize(
-            mediaInfoHolder?.getObjectFieldOrNull("mVideoWidth"),
-            mediaInfoHolder?.getObjectFieldOrNull("mVideoHeight")
+            input.mediaInfoHolder?.getObjectFieldOrNull("mVideoWidth"),
+            input.mediaInfoHolder?.getObjectFieldOrNull("mVideoHeight")
         ) ?: pickSize(
             videoStream?.getObjectFieldOrNull("mWidth"), videoStream?.getObjectFieldOrNull("mHeight")
-        ) ?: pickSize(streamMeta?.width, streamMeta?.height)
+        ) ?: pickSize(tracker?.getObjectFieldOrNull("mWidth"), tracker?.getObjectFieldOrNull("mHeight"))
+        ?: pickSize(input.streamMeta?.width, input.streamMeta?.height)
+        ?: pickSize(statusResolution?.getOrNull(0), statusResolution?.getOrNull(1))
         val width = size?.first ?: 0
         val height = size?.second ?: 0
 
         val fps = sequenceOf(
             ijk?.callMethodOrNull("getVideoFps"),
             videoStream?.callMethodOrNull("getFps"),
+            streamInfo?.getObjectFieldOrNull("videoFps"),
+            parseFrameRate(tracker?.getObjectFieldOrNull("mVfps") as? String),
             ijk?.callMethodOrNull("getVideoDecodeFramesPerSecond"),
+            input.fpsFallback,
         ).map { it.floatOrZero() }.firstOrNull { it > 0f } ?: 0f
 
-        // 0x4f3a/0x4f3b 为 IJK 缓存视频/音频码率。
-        val props = ijk?.runCatchingOrNull {
-            callMethodOrNull("getPropertiesBundle", intArrayOf(0x4f3a, 0x4f3b)) as? android.os.Bundle
-        }
-        val totalBps = ijk?.callMethodOrNull("getCacheCurBitrate").longOrZero() * 8L
-        val netSpeedBps = ijk?.callMethodOrNull("getCacheCurTcpSpeed").longOrZero() * 8L
+        // 实时总码率：优先原生 cur_bitrate，其次 IjkStatus，再其次字节计数差值估算。
+        val totalBps = sequenceOf(
+            ijk?.callMethodOrNull("getCacheCurBitrate").longOrZero() * 8L,
+            playbackInfo?.getLongFieldOrNull("curBitrate") ?: 0L,
+            bundleLong(props, PROP_CACHE_CUR_BITRATE) * 8L,
+        ).firstOrNull { it > 0L } ?: 0L
 
-        var videoBps = bundleLong(props, 0x4f3a)
-        var audioBps = bundleLong(props, 0x4f3b)
-        if (videoBps <= 0L && audioBps <= 0L) {
-            videoBps = ijk?.callMethodOrNull("getTrackerBitrate", false).longOrZero()
-            audioBps = ijk?.callMethodOrNull("getTrackerBitrate", true).longOrZero()
+        val netSpeedBps = sequenceOf(
+            ijk?.callMethodOrNull("getCacheCurTcpSpeed").longOrZero() * 8L,
+            playbackInfo?.getLongFieldOrNull("curNetSpeed") ?: 0L,
+            bundleLong(props, PROP_CACHE_CUR_TCP_SPEED) * 8L,
+            ijk?.callMethodOrNull("getTcpSpeed").longOrZero() * 8L,
+            item?.callMethodOrNull("getTcpSpeed").longOrZero() * 8L,
+            bundleLong(props, PROP_TCP_SPEED) * 8L,
+            input.netSpeedBpsFallback,
+        ).firstOrNull { it > 0L } ?: 0L
+
+        // 已消耗/已下载字节计数，用于估算实时视频/音频码率（原生码率属性为空时兜底）。
+        val trackerVideoRead = tracker?.getObjectFieldOrNull("mVideoReadBytes").longOrZero()
+        val trackerAudioRead = tracker?.getObjectFieldOrNull("mAudioReadBytes").longOrZero()
+        val consumedVideoBytes = firstPositive(
+            bundleLong(props, PROP_VIDEO_CONSUME_BYTES),
+            bundleLong(props, PROP_DASH_VIDEO_BYTES),
+            tracker?.getObjectFieldOrNull("mVideoConsumeBytes").longOrZero(),
+            trackerVideoRead,
+        )
+        val consumedAudioBytes = firstPositive(
+            bundleLong(props, PROP_AUDIO_CONSUME_BYTES),
+            bundleLong(props, PROP_DASH_AUDIO_BYTES),
+            tracker?.getObjectFieldOrNull("mAudioConsumeBytes").longOrZero(),
+            trackerAudioRead,
+        )
+        val consumedTotalBytes = firstPositive(
+            consumedVideoBytes + consumedAudioBytes,
+            bundleLong(props, PROP_TRAFFIC_BYTES),
+            trackerVideoRead + trackerAudioRead,
+        )
+        val meter = RealtimeBitrateMeter.sample(
+            ijk, consumedVideoBytes, consumedAudioBytes, consumedTotalBytes
+        )
+
+        // 0x4f3a/0x4f3b 为 IJK 缓存视频/音频码率（直播场景才会填充），单位可能是 bps/bytes/s/kbps。
+        val nativeVideoBps = firstPositive(
+            bundleLong(props, PROP_CACHE_VIDEO_BITRATE),
+            ijk?.callMethodOrNull("getTrackerBitrate", false).longOrZero(),
+        )
+        val nativeAudioBps = firstPositive(
+            bundleLong(props, PROP_CACHE_AUDIO_BITRATE),
+            ijk?.callMethodOrNull("getTrackerBitrate", true).longOrZero(),
+        )
+        var videoBps = 0L
+        var audioBps = 0L
+        if (nativeVideoBps > 0L || nativeAudioBps > 0L) {
+            val reference = totalBps.takeIf { it > 0L }
+                ?: ((input.streamMeta?.bandwidth ?: 0).toLong() + (input.streamMeta?.audioBandwidth ?: 0).toLong())
+                    .takeIf { it > 0L }
+                ?: 0L
+            val scale = bitrateScale(nativeVideoBps, nativeAudioBps, reference)
+            videoBps = nativeVideoBps * scale
+            audioBps = nativeAudioBps * scale
         }
+        if (videoBps <= 0L) videoBps = meter?.videoBps ?: 0L
         if (videoBps <= 0L) videoBps = videoStream?.getLongFieldOrNull("mBitrate") ?: 0L
-        if (audioBps <= 0L) audioBps = audioStream?.getLongFieldOrNull("mBitrate") ?: 0L
+        if (videoBps <= 0L) videoBps = tracker?.getObjectFieldOrNull("mVideoBitrate").longOrZero()
         if (videoBps <= 0L) {
-            val bandwidth = streamMeta?.bandwidth ?: 0
+            val bandwidth = input.streamMeta?.bandwidth ?: 0
             if (bandwidth > 50) videoBps = bandwidth.toLong()
         }
-        val scale = bitrateScale(videoBps, audioBps, totalBps)
-        videoBps *= scale
-        audioBps *= scale
+        // 音频码率优先使用实时字节计数估算值，其次流元数据。
+        if (audioBps <= 0L) audioBps = meter?.audioBps ?: 0L
+        if (audioBps <= 0L) audioBps = audioStream?.getLongFieldOrNull("mBitrate") ?: 0L
+        if (audioBps <= 0L) audioBps = tracker?.getObjectFieldOrNull("mAudioBitrate").longOrZero()
+        if (audioBps <= 0L) audioBps = input.streamMeta?.audioBandwidth?.toLong() ?: 0L
+
         var total = totalBps
+        if (total <= 0L) total = meter?.totalBps ?: 0L
         if (total <= 0L) total = videoBps + audioBps
 
-        // 只展示一个缓存时长：优先视频，取不到时回退音频。
-        val cacheMs = ijk?.callMethodOrNull("getVideoCachedDuration").longOrZero()
-            .takeIf { it > 0L }
-            ?: ijk?.callMethodOrNull("getAudioCachedDuration").longOrZero()
-        val dropRate = ijk?.callMethodOrNull("getDropFrameRate").floatOrZero()
+        // 只展示一个缓存时长：优先视频，取不到时依次回退音频/IjkStatus/其他原生缓存属性。
+        val cacheMs = sequenceOf(
+            ijk?.callMethodOrNull("getVideoCachedDuration").longOrZero(),
+            playbackInfo?.getLongFieldOrNull("videoCache") ?: 0L,
+            ijk?.callMethodOrNull("getAudioCachedDuration").longOrZero(),
+            playbackInfo?.getLongFieldOrNull("audioCache") ?: 0L,
+            item?.callMethodOrNull("getPlayableDuration").longOrZero(),
+            input.mediaInfoHolder?.callMethodOrNull("getBufferedPosition").longOrZero(),
+            bundleLong(props, PROP_VIDEO_CACHE_MS),
+            bundleLong(props, PROP_AUDIO_CACHE_MS),
+            bundleLong(props, PROP_CUR_PLAYABLE_CACHE_MS),
+            bundleLong(props, PROP_CUR_BUF_CACHE_MS),
+        ).firstOrNull { it > 0L } ?: 0L
+        val dropRate = sequenceOf(
+            ijk?.callMethodOrNull("getDropFrameRate").floatOrZero(),
+            item?.callMethodOrNull("getDropFrameRate").floatOrZero(),
+            playbackInfo?.getObjectFieldOrNull("videoDropRate").floatOrZero(),
+            tracker?.getObjectFieldOrNull("mVdropRate").floatOrZero(),
+            bundleFloat(props, PROP_DROP_FRAME_RATE),
+        ).firstOrNull { it > 0f } ?: 0f
 
-        val audioCodec = (audioStream?.getObjectFieldOrNull("mCodecName") as? String)
-            ?.takeIf { it.isNotBlank() }
-            ?: (mediaInfo?.getObjectFieldOrNull("mAudioDecoder") as? String)?.takeIf { it.isNotBlank() }
-        val sampleRate = audioStream?.getObjectFieldOrNull("mSampleRate").intOrZero()
-        val channelLayout = (audioStream?.getObjectFieldOrNull("mChannelLayout") as? String)
-            ?.takeIf { it.isNotBlank() }
+        val audioCodec = firstNotBlank(
+            audioStream?.getObjectFieldOrNull("mCodecName") as? String,
+            mediaInfo?.getObjectFieldOrNull("mAudioDecoder") as? String,
+            streamInfo?.getObjectFieldOrNull("audioCodec") as? String,
+            tracker?.getObjectFieldOrNull("mAcodec") as? String,
+            mediaInfo?.getObjectFieldOrNull("mAudioDecoderImpl") as? String,
+        )
+        val sampleRate = sequenceOf(
+            audioStream?.getObjectFieldOrNull("mSampleRate").intOrZero(),
+            streamInfo?.getObjectFieldOrNull("sampleRate").intOrZero(),
+        ).firstOrNull { it > 0 } ?: 0
+        val channelLayout = firstNotBlank(
+            audioStream?.getObjectFieldOrNull("mChannelLayout") as? String,
+            streamInfo?.getObjectFieldOrNull("channelLayout") as? String,
+            tracker?.getObjectFieldOrNull("mAudioLayout") as? String,
+        )
 
-        val format = streamMeta?.format?.takeIf { it.isNotBlank() } ?: when {
-            playUrl?.contains(".flv", true) == true -> "flv"
-            playUrl?.contains(".m3u8", true) == true -> "hls"
-            else -> null
-        }
+        val playUrl = firstRemoteHttpUrl(*input.urlCandidates.toTypedArray())
+        val statusVideoUrl = streamInfo?.getObjectFieldOrNull("videoUrl") as? String
+        val statusAudioUrl = streamInfo?.getObjectFieldOrNull("audioUrl") as? String
+        val format = firstNotBlank(
+            input.streamMeta?.format,
+            when {
+                playUrl?.contains(".flv", true) == true -> "flv"
+                playUrl?.contains(".m3u8", true) == true -> "hls"
+                else -> null
+            },
+            streamInfo?.getObjectFieldOrNull("muxer") as? String,
+        )
         val cdnHost = hostOf(playUrl)
-            ?: hostOf(streamMeta?.url)
-            ?: hostOf(streamMeta?.masterUrl)
+            ?: hostOf(input.streamMeta?.url)
+            ?: hostOf(input.streamMeta?.masterUrl)
+            ?: hostOf(statusVideoUrl)
+            ?: hostOf(statusAudioUrl)
 
         return LiveStatsSnapshot(
-            hasPlayer = ctx != null && (ijk != null || adapter != null),
+            hasPlayer = input.hasPlayer || ijk != null,
             playerName = playerName,
-            qn = streamMeta?.qn?.takeIf { it > 0 }
-                ?: liveItemData?.callMethodOrNull("getCurrentQN").intOrZero(),
-            qnDesc = streamMeta?.qnDesc,
+            qn = input.qn,
+            qnDesc = input.qnDesc,
             codecName = codecName,
             decodeMode = decodeMode,
-            decoderImpl = decoderImpl.takeIf { it.isNotBlank() },
+            decoderImpl = decoderImpl ?: decoder.takeIf { it.isNotBlank() },
             width = width,
             height = height,
             fps = fps,
@@ -553,22 +742,65 @@ internal object LiveStatsCollector {
         )
     }
 
+    private fun readProps(ijk: Any?, item: Any?): android.os.Bundle? {
+        val types = arrayOf<Class<*>>(IntArray::class.java)
+        return (ijk?.callMethodOrNull("getPropertiesBundle", types, PROP_KEYS) as? android.os.Bundle)
+            ?: (item?.callMethodOrNull("getPropertiesBundle", types, PROP_KEYS) as? android.os.Bundle)
+    }
+
     private fun bundleLong(bundle: android.os.Bundle?, key: Int): Long =
-        runCatchingOrNull { bundle?.getString(key.toString())?.toLong() } ?: 0L
+        runCatchingOrNull { bundle?.getString(key.toString())?.toLongOrNull() } ?: 0L
+
+    private fun bundleFloat(bundle: android.os.Bundle?, key: Int): Float =
+        runCatchingOrNull { bundle?.getString(key.toString())?.toFloatOrNull() } ?: 0f
+
+    private fun firstPositive(vararg values: Long): Long =
+        values.firstOrNull { it > 0L } ?: 0L
+
+    private fun firstNotBlank(vararg values: String?): String? =
+        values.firstOrNull { !it.isNullOrBlank() && !isPlaceholder(it) }?.trim()
+
+    private fun isPlaceholder(raw: String): Boolean {
+        val text = raw.trim()
+        return text.equals("null", true) || text.equals("n/a", true) ||
+                text.equals("unknown", true) || text == "-"
+    }
+
+    private fun parseDecoderPair(raw: String?): Pair<String, String>? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        val separator = when {
+            ',' in text -> ','
+            ':' in text -> ':'
+            else -> return text.takeIf { !isPlaceholder(it) }?.let { it to "" }
+        }
+        val parts = text.split(separator, limit = 2)
+        val decoder = parts.getOrNull(0)?.trim()?.takeIf { it.isNotBlank() && !isPlaceholder(it) }
+            ?: return null
+        val impl = parts.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() && !isPlaceholder(it) }
+        return decoder to (impl ?: "")
+    }
+
+    private fun decoderTypeName(type: Int): String? = when (type) {
+        1 -> "avcodec"
+        2 -> "MediaCodec"
+        3 -> "VideoToolbox"
+        else -> null
+    }
 
     /**
      * 0x4f3a/0x4f3b 在不同版本内核里可能是 bps、kbps 或 bytes/s，
-     * 用已知单位的总码率做一次量级校准。
+     * 用已知单位的总码率做一次量级校准；无参考值时按数值大小粗判。
      */
-    private fun bitrateScale(video: Long, audio: Long, total: Long): Long {
+    private fun bitrateScale(video: Long, audio: Long, reference: Long): Long {
         val sum = video + audio
         if (sum <= 0L) return 1L
-        if (total > 0L) {
+        if (reference > 0L) {
             val sumD = sum.toDouble()
-            val totalD = total.toDouble()
+            val refD = reference.toDouble()
             for (scale in longArrayOf(1L, 1000L, 8L, 8000L)) {
                 val scaled = sumD * scale
-                if (scaled >= totalD * 0.5 && scaled <= totalD * 2.0) return scale
+                if (scaled >= refD * 0.5 && scaled <= refD * 2.0) return scale
             }
         }
         return if (sum < 100_000L) 1000L else 1L
@@ -592,16 +824,96 @@ internal object LiveStatsCollector {
             else -> raw.uppercase(Locale.ROOT)
         }
     }
-
 }
 
-private fun normalizeUrl(raw: String): String = when {
+/**
+ * 用 IJK 的已消耗/已下载字节计数差值估算实时码率。
+ * 当播放器原生 cur_bitrate 属性取不到或返回固定值时，保证码率仍随实际数据变化。
+ */
+internal object RealtimeBitrateMeter {
+    private class State(
+        var time: Long,
+        var videoBytes: Long,
+        var audioBytes: Long,
+        var totalBytes: Long,
+    ) {
+        var lastVideoBps: Long = 0L
+        var lastAudioBps: Long = 0L
+        var lastTotalBps: Long = 0L
+    }
+
+    class Result(val videoBps: Long, val audioBps: Long, val totalBps: Long)
+
+    private const val MAX_ENTRIES = 4
+    private const val MIN_INTERVAL_MS = 200L
+    private val lock = Any()
+    private val states = ArrayList<Pair<Any, State>>()
+
+    fun sample(key: Any?, videoBytes: Long, audioBytes: Long, totalBytes: Long): Result? {
+        if (key == null) return null
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            val existing = states.firstOrNull { it.first === key }
+            if (existing == null) {
+                if (videoBytes <= 0L && audioBytes <= 0L && totalBytes <= 0L) return null
+                if (states.size >= MAX_ENTRIES) states.removeAt(0)
+                states.add(key to State(now, videoBytes, audioBytes, totalBytes))
+                return null
+            }
+            val state = existing.second
+            val elapsed = now - state.time
+            if (elapsed < MIN_INTERVAL_MS) {
+                return Result(state.lastVideoBps, state.lastAudioBps, state.lastTotalBps)
+            }
+            val dv = videoBytes - state.videoBytes
+            val da = audioBytes - state.audioBytes
+            val dt = totalBytes - state.totalBytes
+            if (dv < 0L || da < 0L || dt < 0L) {
+                // 切换清晰度 / seek 时计数会回退，重置基准避免出现负值或突变。
+                state.time = now
+                state.videoBytes = videoBytes
+                state.audioBytes = audioBytes
+                state.totalBytes = totalBytes
+                state.lastVideoBps = 0L
+                state.lastAudioBps = 0L
+                state.lastTotalBps = 0L
+                return null
+            }
+            val vBps = if (dv > 0L) dv * 8000L / elapsed else 0L
+            val aBps = if (da > 0L) da * 8000L / elapsed else 0L
+            val tBps = if (dt > 0L) dt * 8000L / elapsed else 0L
+            state.time = now
+            state.videoBytes = videoBytes
+            state.audioBytes = audioBytes
+            state.totalBytes = totalBytes
+            if (vBps > 0L) state.lastVideoBps = vBps
+            if (aBps > 0L) state.lastAudioBps = aBps
+            if (tBps > 0L) state.lastTotalBps = tBps
+            return Result(state.lastVideoBps, state.lastAudioBps, state.lastTotalBps)
+        }
+    }
+}
+
+/** 解析 "30000/1001" 或 "60" 形式的帧率。 */
+internal fun parseFrameRate(raw: String?): Float {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return 0f
+    val parts = text.split('/')
+    if (parts.size == 2) {
+        val num = parts[0].trim().toFloatOrNull() ?: return 0f
+        val den = parts[1].trim().toFloatOrNull() ?: return 0f
+        if (num > 0f && den > 0f) return num / den
+    }
+    return text.toFloatOrNull() ?: 0f
+}
+
+internal fun normalizeUrl(raw: String): String = when {
     raw.startsWith("//") -> "https:$raw"
     "://" !in raw -> "http://$raw"
     else -> raw
 }
 
-private fun firstRemoteHttpUrl(vararg values: String?): String? {
+internal fun firstRemoteHttpUrl(vararg values: String?): String? {
     val remote = values.firstOrNull { value ->
         val url = value?.trim().orEmpty()
         (url.startsWith("http://", true) || url.startsWith("https://", true) || url.startsWith("//")) &&
@@ -610,27 +922,27 @@ private fun firstRemoteHttpUrl(vararg values: String?): String? {
     return normalizeUrl(remote)
 }
 
-private fun hostOf(url: String?): String? {
+internal fun hostOf(url: String?): String? {
     val raw = url?.trim().orEmpty()
     if (raw.isEmpty()) return null
     val host = runCatching { Uri.parse(normalizeUrl(raw)).host?.takeIf { it.isNotBlank() } }.getOrNull()
     return host?.takeIf { !isLocalHost(it) }
 }
 
-private fun isLocalUrl(url: String?): Boolean {
+internal fun isLocalUrl(url: String?): Boolean {
     val raw = url?.trim().orEmpty()
     if (raw.isEmpty()) return false
     val host = runCatching { Uri.parse(normalizeUrl(raw)).host }.getOrNull() ?: return false
     return isLocalHost(host)
 }
 
-private fun isLocalHost(host: String): Boolean {
+internal fun isLocalHost(host: String): Boolean {
     val h = host.trim().lowercase(Locale.ROOT).trimEnd('.')
     return h == "localhost" || h == "::1" || h == "[::1]" || h == "0.0.0.0" ||
             h.startsWith("127.") || h.endsWith(".localhost")
 }
 
-private fun urlKey(url: String?): String? {
+internal fun urlKey(url: String?): String? {
     val raw = url?.trim().orEmpty()
     if (raw.isEmpty()) return null
     val parsed = runCatching { Uri.parse(normalizeUrl(raw)) }.getOrNull()
@@ -638,6 +950,6 @@ private fun urlKey(url: String?): String? {
         ?: parsed?.host?.takeIf { it.isNotBlank() }
 }
 
-private fun Any?.intOrZero(): Int = (this as? Number)?.toInt() ?: 0
-private fun Any?.longOrZero(): Long = (this as? Number)?.toLong() ?: 0L
-private fun Any?.floatOrZero(): Float = (this as? Number)?.toFloat() ?: 0f
+internal fun Any?.intOrZero(): Int = (this as? Number)?.toInt() ?: 0
+internal fun Any?.longOrZero(): Long = (this as? Number)?.toLong() ?: 0L
+internal fun Any?.floatOrZero(): Float = (this as? Number)?.toFloat() ?: 0f

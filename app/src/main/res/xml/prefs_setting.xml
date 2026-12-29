@@ -143,6 +143,7 @@
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_video_detail">
         <Preference android:key="purify_video_page" android:summary="@string/purify_video_page_summary" android:title="@string/purify_video_page_title" />
+        <SwitchPreference android:defaultValue="false" android:key="video_stats" android:summary="@string/video_stats_summary" android:title="@string/video_stats_title" />
         <SwitchPreference android:defaultValue="false" android:key="check_comment" android:summary="@string/ext_check_comment_summary" android:title="@string/ext_check_comment_title" />
         <SwitchPreference android:defaultValue="false" android:key="sponsor_block" android:summary="@string/sponsor_block_summary" android:title="@string/sponsor_block_title" />
         <SwitchPreference android:defaultValue="false" android:key="sponsor_submit" android:title="手动标记与提交广告片段" android:summary="9.23 点播放器「标记」记录起止，确认后才提交。" />

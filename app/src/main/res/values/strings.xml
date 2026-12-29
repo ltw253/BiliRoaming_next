@@ -272,6 +272,8 @@
     <string name="live_quality_summary">设置进入直播间的默认清晰度，若不存在指定清晰度，则会取最接近的清晰度</string>
     <string name="live_stats_title">直播间统计信息</string>
     <string name="live_stats_summary">在直播间「更多选项」中添加「统计信息」入口，实时查看当前直播流的编码模式、分辨率、码率、音频码率、CDN 服务器等参数（需重启 B 站生效）</string>
+    <string name="video_stats_title">视频统计信息</string>
+    <string name="video_stats_summary">在视频页「更多选项」的「不感兴趣」前（全屏为「听视频」前）添加「统计信息」入口，实时查看当前视频流的编码模式、分辨率、码率、音频码率、CDN 服务器等参数（需重启 B 站生效）</string>
     <string name="block_comment_guide_title">屏蔽评论引导</string>
     <string name="block_comment_guide_summary">屏蔽视频详情页及评论页的评论引导提示</string>
     <string name="remove_splash_ad_title">去除开屏广告</string>
