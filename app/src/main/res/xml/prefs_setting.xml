@@ -170,6 +170,7 @@
         <Preference android:key="filter_story_by_type" android:summary="@string/ext_reuse_home_filter_summary" android:title="@string/ext_filter_story_by_type_title" />
         <Preference android:key="filter_story_by_keyword" android:summary="@string/ext_filter_story_by_keyword_summary" android:title="@string/ext_filter_story_by_keyword_title" />
         <MultiSelectListPreference android:entries="@array/space_entries" android:entryValues="@array/space_values" android:key="customize_space" android:summary="@string/customize_space_summary" android:title="@string/customize_space_title" />
+        <SwitchPreference android:defaultValue="false" android:key="space_limited_fallback" android:summary="@string/space_limited_fallback_summary" android:title="@string/space_limited_fallback_title" />
         <SwitchPreference android:defaultValue="false" android:key="add_article_tab" android:summary="@string/ext_add_article_tab_summary" android:title="@string/ext_add_article_tab_title" />
         <SwitchPreference android:defaultValue="false" android:key="ignore_blacklist" android:title="@string/ext_ignore_blacklist_title" />
         <SwitchPreference android:defaultValue="false" android:key="uid_copy_no_prefix" android:title="@string/ext_uid_copy_no_prefix_title" />

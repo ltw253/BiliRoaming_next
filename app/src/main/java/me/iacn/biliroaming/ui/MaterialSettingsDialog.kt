@@ -1414,6 +1414,8 @@ class MaterialSettingsDialog private constructor(
         "disable_hot_patch",
         // PR #14 WebView 空间净化：9.23 Hilo 预取与旧版 H5 响应分别处理
         "customize_space",
+        // 出差账号空间页修复
+        "space_limited_fallback",
         // PR #14 视频页净化二级菜单（9.23 需实测）
         "purify_video_page", "purify_video_charge", "purify_video_bgm_bar", "purify_video_mention",
         // 本次接线后待实机确认的项

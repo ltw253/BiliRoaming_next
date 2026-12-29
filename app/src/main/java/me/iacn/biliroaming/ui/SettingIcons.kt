@@ -114,6 +114,7 @@ internal object SettingIcons {
         "share_log" -> R.drawable.ic_setting_share_log
         "show_info" -> R.drawable.ic_setting_show_info
         "skip_reward_ad" -> R.drawable.ic_setting_skip_reward_ad
+        "space_limited_fallback" -> R.drawable.ic_setting_customize_space
         "support" -> R.drawable.ic_setting_support
         "teenagers_mode_dialog" -> R.drawable.ic_setting_teenagers_mode_dialog
         "test_upos" -> R.drawable.ic_setting_test_upos

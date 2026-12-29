@@ -25,6 +25,13 @@ import org.json.JSONObject
  */
 
 private const val SPACE_API_PATH = "/x/v2/space"
+private const val LIMITED_SPACE_MID = 11783021L
+private const val SPACE_CARD_URL = "https://api.bilibili.com/x/web-interface/card?mid="
+private const val FALLBACK_CACHE_TTL_MS = 10 * 60 * 1000L
+private const val FALLBACK_FAIL_CACHE_TTL_MS = 30 * 1000L
+private const val MAIN_THREAD_WAIT_MS = 1200L
+private const val SPACE_CARD_TIMEOUT_MS = 3000
+private const val PREF_SPACE_LIMITED_FALLBACK = "space_limited_fallback"
 
 /** 分页项 key 后缀（space_tab_<x>）-> tab2[].param，同时也是 data.tab{} 的布尔字段名。 */
 private val SPACE_TABS = listOf("dynamic", "favorite", "bangumi", "shop", "cheese")
@@ -110,6 +117,204 @@ private fun looksLikeSpaceJson(text: String): Boolean =
             text.contains("\"default_tab\"") ||
             (text.contains("\"card\"") && (text.contains("\"fans_dress\"") ||
                     text.contains("\"my_game\"") || text.contains("\"coin_archive\"")))
+
+// 国区访问受限账号（哔哩哔哩番剧出差）空间页时的本地兜底数据。
+// 头像 payload 来自普通账号 card.avatar 的前两层：圆形背景 + 头像图片。
+private const val AVATAR_BG_LAYER = """{"visible":true,"general_spec":{"pos_spec":{"coordinate_pos":2,"axis_x":0.75,"axis_y":0.75},"size_spec":{"width":0.8370000000000001,"height":0.8370000000000001},"render_spec":{"opacity":1}},"layer_config":{"tags":{"AVATAR_LAYER":{}},"is_critical":true},"resource":{"res_type":5,"res_native_draw":{"draw_src":{"src_type":3,"draw":{"draw_type":1,"fill_mode":1,"color_config":{"is_dark_mode_aware":true,"day":{"argb":"#FFFFFFFF"},"night":{"argb":"#FF17181A"}}}}}}}"""
+
+private const val AVATAR_IMAGE_LAYER = """{"visible":true,"general_spec":{"pos_spec":{"coordinate_pos":2,"axis_x":0.75,"axis_y":0.75},"size_spec":{"width":0.787,"height":0.787},"render_spec":{"opacity":1}},"layer_config":{"tags":{"AVATAR_LAYER":{}},"is_critical":true,"layer_mask":{"general_spec":{"pos_spec":{"coordinate_pos":2,"axis_x":0.75,"axis_y":0.75},"size_spec":{"width":0.787,"height":0.787},"render_spec":{"opacity":1}},"mask_src":{"src_type":3,"draw":{"draw_type":1,"fill_mode":1,"color_config":{"day":{"argb":"#FF000000"}}}}}},"resource":{"res_type":3,"res_image":{"image_src":{"src_type":1,"placeholder":6,"remote":{"url":"","bfs_style":"widget-layer-avatar"}}}}}"""
+
+private val limitedSpaceMid = ThreadLocal<Long>()
+private val fallbackCacheLock = Any()
+private var fallbackCacheMid = 0L
+private var fallbackCacheAt = 0L
+private var fallbackCacheJson: String? = null
+private var fallbackFailAt = 0L
+private var fallbackLoading: java.util.concurrent.CompletableFuture<String?>? = null
+private var fallbackLoadingMid = 0L
+private val spaceCardExecutor by lazy {
+    java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "BiliRoaming-space-card").apply { isDaemon = true }
+    }
+}
+
+private fun fallbackSpaceJson(mid: Long): String? {
+    if (mid != LIMITED_SPACE_MID) return null
+    val future: java.util.concurrent.CompletableFuture<String?>
+    synchronized(fallbackCacheLock) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val cached = fallbackCacheJson
+        if (cached != null && fallbackCacheMid == mid &&
+            now - fallbackCacheAt < FALLBACK_CACHE_TTL_MS
+        ) {
+            return cached
+        }
+        if (fallbackFailAt != 0L && now - fallbackFailAt < FALLBACK_FAIL_CACHE_TTL_MS) {
+            return null
+        }
+        val loading = fallbackLoading
+        if (loading != null && fallbackLoadingMid == mid) {
+            future = loading
+        } else {
+            val created = java.util.concurrent.CompletableFuture<String?>()
+            fallbackLoading = created
+            fallbackLoadingMid = mid
+            try {
+                spaceCardExecutor.execute {
+                    val result = runCatching {
+                        val card = fetchSpaceCardBlocking(mid) ?: return@runCatching null
+                        buildFallbackSpaceJson(mid, card)
+                    }.getOrNull()
+                    synchronized(fallbackCacheLock) {
+                        if (result != null) {
+                            fallbackCacheMid = mid
+                            fallbackCacheAt = android.os.SystemClock.elapsedRealtime()
+                            fallbackCacheJson = result
+                            fallbackFailAt = 0L
+                        } else {
+                            fallbackFailAt = android.os.SystemClock.elapsedRealtime()
+                        }
+                        if (fallbackLoading === created) {
+                            fallbackLoading = null
+                            fallbackLoadingMid = 0L
+                        }
+                    }
+                    created.complete(result)
+                }
+            } catch (t: Throwable) {
+                fallbackLoading = null
+                fallbackLoadingMid = 0L
+                fallbackFailAt = android.os.SystemClock.elapsedRealtime()
+                created.complete(null)
+            }
+            future = created
+        }
+    }
+    return try {
+        future.get(MAIN_THREAD_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    } catch (e: java.util.concurrent.TimeoutException) {
+        synchronized(fallbackCacheLock) {
+            if (fallbackCacheJson == null || fallbackCacheMid != mid ||
+                android.os.SystemClock.elapsedRealtime() - fallbackCacheAt >= FALLBACK_CACHE_TTL_MS
+            ) {
+                fallbackFailAt = android.os.SystemClock.elapsedRealtime()
+            }
+        }
+        null
+    } catch (t: Throwable) {
+        null
+    }
+}
+
+private fun fetchSpaceCardBlocking(mid: Long): JSONObject? = runCatching {
+    val conn = (java.net.URL(SPACE_CARD_URL + mid).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = SPACE_CARD_TIMEOUT_MS
+        readTimeout = SPACE_CARD_TIMEOUT_MS
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+        setRequestProperty("Referer", "https://space.bilibili.com/$mid")
+    }
+    try {
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        val root = JSONObject(text)
+        if (root.optInt("code") != 0) return@runCatching null
+        root.optJSONObject("data")?.optJSONObject("card")
+    } finally {
+        conn.disconnect()
+    }
+}.getOrNull()
+
+
+private fun buildFallbackAvatar(face: String, mid: Long): JSONObject {
+    val layer = JSONObject(AVATAR_IMAGE_LAYER)
+    layer.optJSONObject("resource")
+        ?.optJSONObject("res_image")
+        ?.optJSONObject("image_src")
+        ?.optJSONObject("remote")
+        ?.put("url", face)
+    val layers = JSONArray()
+        .put(JSONObject(AVATAR_BG_LAYER))
+        .put(layer)
+    return JSONObject()
+        .put("container_size", JSONObject().put("width", 1.5).put("height", 1.5))
+        .put("mid", mid.toString())
+        .put("fallback_layers", JSONObject().put("is_critical_group", true).put("layers", layers))
+}
+
+private fun buildFallbackSpaceJson(mid: Long, card: JSONObject): String? = runCatching {
+    val face = card.optString("face").replaceFirst("http://", "https://")
+    if (face.isEmpty()) return@runCatching null
+    card.put("face", face)
+    card.put("mid", card.optString("mid", mid.toString()))
+    card.put("handle", "")
+    card.put("is_deleted", 0)
+    card.put("avatar", buildFallbackAvatar(face, mid))
+    card.put("attentions", card.optJSONArray("attentions") ?: JSONArray())
+    card.put("space_tag", JSONArray())
+    card.put("live_fans_wearing", JSONObject())
+    card.put("fans_effect", JSONObject())
+    card.optJSONObject("level_info")?.apply {
+        put("identity", optInt("identity", 0))
+        put("senior_inquiry", optJSONObject("senior_inquiry")
+            ?: JSONObject().put("inquiry_text", "").put("inquiry_url", ""))
+    }
+    card.optJSONObject("official_verify")?.apply {
+        put("role", optInt("role", 0))
+        put("title", optString("title", optString("desc", "")))
+        put("icon", optString("icon", ""))
+    }
+    card.optJSONObject("vip")?.let { vip ->
+        card.put("vip", JSONObject().apply {
+            put("vipType", vip.optInt("type"))
+            put("vipDueDate", vip.optLong("due_date"))
+            put("vipStatus", vip.optInt("status"))
+            put("vipStatusWarn", "")
+            put("dueRemark", "")
+            put("accessStatus", 0)
+            put("themeType", vip.optInt("theme_type"))
+            put("label", vip.optJSONObject("label") ?: JSONObject())
+        })
+    }
+
+    val data = JSONObject()
+    data.put("relation", -999)
+    data.put("guest_relation", -999)
+    data.put("medal", 0)
+    data.put("default_tab", "video")
+    data.put("is_params", true)
+    data.put("setting", JSONObject("""{"channel":1,"fav_video":0,"coins_video":0,"likes_video":0,"bangumi":0,"played_game":1,"my_game_public":1,"groups":0,"comic":1,"bbq":1,"dress_up":0,"disable_following":0,"live_playback":0,"close_space_medal":0,"only_show_wearing":0,"disable_show_school":0,"disable_show_nft":0,"disable_show_fans":0,"charge_video":1,"lesson_video":1}"""))
+    data.put("tab", JSONObject("""{"archive":true,"article":false,"clip":false,"album":false,"favorite":false,"bangumi":false,"coin":false,"like":false,"community":false,"dynamic":false,"audios":false,"shop":false,"mall":false,"ugc_season":false,"comic":false,"sub_comic":false,"nft":false,"game":false}"""))
+    data.put("card", card)
+    data.put("images", JSONObject("""{"imgUrl":"","night_imgurl":"","purchase_button":{},"entrance_button":{},"has_garb":false,"show_reset":false,"goods_available":false}"""))
+    data.put("tab2", JSONArray()
+        .put(JSONObject().put("title", "主页").put("param", "home").put("icon", ""))
+        .put(JSONObject().put("title", "投稿").put("param", "contribute")
+            .put("items", JSONArray().put(JSONObject().put("title", "视频").put("param", "video").put("icon", "")))
+            .put("icon", ""))
+    )
+    val emptySection = { stub("count" to 0, "item" to JSONArray()) }
+    for (name in listOf(
+        "archive", "article", "audios", "coin_archive", "like_archive", "season",
+        "favourite2", "comic", "ugc_season", "cheese", "sub_comic", "series",
+        "fans_dress", "play_game"
+    )) data.put(name, emptySection())
+    data.put("live", stub("liveStatus" to 0, "roomStatus" to 0))
+    data.put("elec", stub("show" to false, "total" to 0, "count" to 0, "state" to 0, "upower_state" to 0))
+    data.put("space_button_list", JSONArray())
+    data.put("entry", JSONArray())
+    data.put("ad_source_content_v2", stub("ad_content" to JSONObject()))
+    data.put("ad_container_path", "")
+    data.put("nft_face_button", JSONObject.NULL)
+    data.put("digital_button", JSONObject.NULL)
+    data.put("history_exp", 0)
+    data.put("reservation_card_list", JSONArray())
+
+    JSONObject()
+        .put("code", 0)
+        .put("message", "0")
+        .put("ttl", 1)
+        .put("data", data)
+        .toString()
+}.getOrNull()
 
 /** 批量覆盖已存在的键，返回是否有任何改动。 */
 private fun JSONObject.fill(vararg pairs: Pair<String, Any?>): Boolean {
@@ -349,12 +554,36 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
 
+        val purifySpace = !sPrefs.getStringSet("customize_space", emptySet()).isNullOrEmpty()
+        val limitedFallback = sPrefs.getBoolean(PREF_SPACE_LIMITED_FALLBACK, false)
+        if (!purifySpace && !limitedFallback) return
+        val purify923 = packageName == "tv.danmaku.bili" && getVersionCode(packageName) >= 9230000
+        val onResponse = if (limitedFallback) {
+            "z3l2".findClassOrNull(mClassLoader)?.declaredMethods
+                ?.firstOrNull { it.name == "onResponse" && it.parameterCount == 2 }
+        } else null
+
+        onResponse?.let { method ->
+            method.hookBeforeMethod { param ->
+                val url = param.args.getOrNull(0)
+                    ?.callMethodOrNull("request")
+                    ?.callMethodOrNull("url")?.toString().orEmpty()
+                val mid = Regex("[?&]vmid=(\\d+)").find(url)
+                    ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                limitedSpaceMid.set(mid)
+            }
+            method.hookAfterMethod { limitedSpaceMid.remove() }
+        }
+
         // 9.23 空间页预取成功时，SpaceMainRequest 会把缓存字节包装成 e$b。
-        if (sPrefs.getStringSet("customize_space", emptySet()).isNullOrEmpty()) return
-        val success = if (packageName != "tv.danmaku.bili" || getVersionCode(packageName) < 9230000) null
-        else "com.bilibili.common.hilowebview.http.e\$b".findClassOrNull(mClassLoader)
+        val success = if (onResponse != null || (purifySpace && purify923)) {
+            "com.bilibili.common.hilowebview.http.e\$b".findClassOrNull(mClassLoader)
+        } else null
         success?.hookBeforeAllConstructors { param ->
             val input = param.args.getOrNull(3) as? java.io.InputStream ?: return@hookBeforeAllConstructors
+            val mid = limitedSpaceMid.get() ?: 0L
+            val fallback = onResponse != null && mid == LIMITED_SPACE_MID
+            if (!purifySpace && !fallback) return@hookBeforeAllConstructors
             // 只读取 SpaceApi.loadSpaceData 回调产生的流，避免消费其他页面的资源。
             if (input is ByteArrayInputStream || Throwable().stackTrace.none {
                     it.className == "z3l2" && it.methodName == "onResponse"
@@ -377,15 +606,22 @@ class WebViewHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 stream.reset()
             }
             val body = bytes.toString(Charsets.UTF_8)
-            val purified = runCatching { purifySpaceJson(body, prefetch = true) }.getOrNull()
-                ?: return@hookBeforeAllConstructors
-            val updated = purified.toByteArray(Charsets.UTF_8)
+            var updated: String? = null
+            if (fallback && runCatching { JSONObject(body).optInt("code") }.getOrNull() == -404) {
+                updated = runCatching { fallbackSpaceJson(mid) }.getOrNull()
+            }
+            if (purifySpace) {
+                updated = runCatching { purifySpaceJson(updated ?: body, prefetch = true) }.getOrNull() ?: updated
+            }
+            if (updated == null) return@hookBeforeAllConstructors
+            val updatedBytes = updated.toByteArray(Charsets.UTF_8)
             val headers = param.args[2] as? Map<*, *> ?: return@hookBeforeAllConstructors
             param.args[2] = headers.filterKeys { !it.toString().equals("Content-Length", true) }
-            param.args[3] = ByteArrayInputStream(updated)
+            param.args[3] = ByteArrayInputStream(updatedBytes)
             runCatching { stream.close() }
-            Log.d("purifySpace: SpaceMainRequest ${bytes.size} -> ${updated.size}")
+            if (purifySpace) Log.d("purifySpace: SpaceMainRequest ${bytes.size} -> ${updatedBytes.size}")
         }
+        if (!purifySpace) return
         for (name in listOf("l\$a")) {
             val response = "com.bilibili.common.hilowebview.http.$name".findClassOrNull(mClassLoader)
                 ?: continue
