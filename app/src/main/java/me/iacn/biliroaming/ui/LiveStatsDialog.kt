@@ -67,7 +67,7 @@ internal class LiveStatsDialog(
             MaterialThemeHelper(activity, activity),
             maxCardWidthDp = if (landscape) 760 else 400,
             // 横屏（全屏直播）可用高度较矮，放宽卡片高度上限并改用多列排布。
-            maxHeightFraction = if (landscape) 0.94f else 0.7f,
+            maxHeightFraction = if (landscape) 0.97f else 0.9f,
         )
         shell = factory.createScaffold(TITLE)
         t = shell.t
@@ -151,8 +151,9 @@ internal class LiveStatsDialog(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             val horizontal = if (compact) 12 else 24
-            setPadding(t.dp(horizontal), t.dp(5), t.dp(horizontal), t.dp(5))
-            minimumHeight = t.dp(32)
+            val vertical = if (compact) 5 else 6
+            setPadding(t.dp(horizontal), t.dp(vertical), t.dp(horizontal), t.dp(vertical))
+            minimumHeight = t.dp(if (compact) 32 else 36)
         }
         val labelView = TextView(context).apply {
             text = label

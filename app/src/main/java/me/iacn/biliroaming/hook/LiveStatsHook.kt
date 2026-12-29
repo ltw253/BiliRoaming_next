@@ -350,6 +350,8 @@ internal object LiveStatsStore {
         }
     }
 
+    fun latestMeta(): StreamMeta? = latest
+
     fun findMeta(url: String?): StreamMeta? {
         val key = urlKey(url)
         if (key != null) {
@@ -405,7 +407,8 @@ internal object LiveStatsCollector {
         val ijk = rawPlayer?.takeIf { it.javaClass.name == "tv.danmaku.ijk.media.player.IjkMediaPlayer" }
 
         val liveItem = ctx?.callMethodOrNull("getCurrentLivePlayerItem")
-        var playUrl = firstHttpUrl(
+        val liveItemData = liveItem?.callMethodOrNull("getPlayerItemData")
+        val urlCandidates = listOf(
             mpc?.callMethodOrNull("getCurrentPlayUrl", false) as? String,
             mpc?.callMethodOrNull("getCurrentPlayUrl", true) as? String,
             ijk?.callMethodOrNull("getDataSource") as? String,
@@ -414,10 +417,16 @@ internal object LiveStatsCollector {
             liveItem?.callMethodOrNull("getPlayerUrl") as? String,
             liveItem?.callMethodOrNull("getProxyPlayUrl") as? String,
             liveItem?.callMethodOrNull("getMasterUrl") as? String,
+            liveItemData?.callMethodOrNull("getPlayUrl") as? String,
+            liveItemData?.callMethodOrNull("getProxyPlayUrl") as? String,
+            liveItemData?.callMethodOrNull("getMasterUrl") as? String,
         )
-        val streamMeta = LiveStatsStore.findMeta(playUrl)
+        // PCDN 开启时播放器数据源会被改写为 127.0.0.1 本地代理，过滤掉它，
+        // 优先使用真实 CDN 地址；地址无法匹配时回退到最近一次选流缓存的元数据。
+        var playUrl = firstRemoteHttpUrl(*urlCandidates.toTypedArray())
+        val streamMeta = LiveStatsStore.findMeta(playUrl) ?: LiveStatsStore.latestMeta()
         if (playUrl == null) {
-            playUrl = firstHttpUrl(streamMeta?.url, streamMeta?.masterUrl)
+            playUrl = firstRemoteHttpUrl(streamMeta?.url, streamMeta?.masterUrl)
         }
 
         val mediaInfoHolder = ctx?.callMethodOrNull("getMediaInfo")
@@ -443,6 +452,9 @@ internal object LiveStatsCollector {
         }
 
         val codecName = streamMeta?.codec?.let { codecLabel(it) }
+            ?: liveItemData?.callMethodOrNull("getCodec")
+                ?.let { (it as? Number)?.toInt() }
+                ?.let { codecLabel(it) }
             ?: (videoStream?.getObjectFieldOrNull("mCodecName") as? String)?.let { codecLabel(it) }
 
         fun pickSize(w: Any?, h: Any?): Pair<Int, Int>? {
@@ -519,7 +531,8 @@ internal object LiveStatsCollector {
         return LiveStatsSnapshot(
             hasPlayer = ctx != null && (ijk != null || adapter != null),
             playerName = playerName,
-            qn = streamMeta?.qn ?: 0,
+            qn = streamMeta?.qn?.takeIf { it > 0 }
+                ?: liveItemData?.callMethodOrNull("getCurrentQN").intOrZero(),
             qnDesc = streamMeta?.qnDesc,
             codecName = codecName,
             decodeMode = decodeMode,
@@ -588,18 +601,33 @@ private fun normalizeUrl(raw: String): String = when {
     else -> raw
 }
 
-private fun firstHttpUrl(vararg values: String?): String? {
-    val value = values.firstOrNull {
-        val url = it?.trim().orEmpty()
-        url.startsWith("http://", true) || url.startsWith("https://", true) || url.startsWith("//")
+private fun firstRemoteHttpUrl(vararg values: String?): String? {
+    val remote = values.firstOrNull { value ->
+        val url = value?.trim().orEmpty()
+        (url.startsWith("http://", true) || url.startsWith("https://", true) || url.startsWith("//")) &&
+                !isLocalUrl(url)
     }?.trim() ?: return null
-    return normalizeUrl(value)
+    return normalizeUrl(remote)
 }
 
 private fun hostOf(url: String?): String? {
     val raw = url?.trim().orEmpty()
     if (raw.isEmpty()) return null
-    return runCatching { Uri.parse(normalizeUrl(raw)).host?.takeIf { it.isNotBlank() } }.getOrNull()
+    val host = runCatching { Uri.parse(normalizeUrl(raw)).host?.takeIf { it.isNotBlank() } }.getOrNull()
+    return host?.takeIf { !isLocalHost(it) }
+}
+
+private fun isLocalUrl(url: String?): Boolean {
+    val raw = url?.trim().orEmpty()
+    if (raw.isEmpty()) return false
+    val host = runCatching { Uri.parse(normalizeUrl(raw)).host }.getOrNull() ?: return false
+    return isLocalHost(host)
+}
+
+private fun isLocalHost(host: String): Boolean {
+    val h = host.trim().lowercase(Locale.ROOT).trimEnd('.')
+    return h == "localhost" || h == "::1" || h == "[::1]" || h == "0.0.0.0" ||
+            h.startsWith("127.") || h.endsWith(".localhost")
 }
 
 private fun urlKey(url: String?): String? {
