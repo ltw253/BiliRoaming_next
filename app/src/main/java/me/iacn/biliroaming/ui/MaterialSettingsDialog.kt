@@ -106,6 +106,8 @@ class MaterialSettingsDialog private constructor(
     private val theme = MaterialThemeHelper(context, hostActivity)
     private val rows = ArrayList<RowBinding>()
     private val sections = ArrayList<SectionBinding>()
+    private var homeTop: LinearLayout? = null
+    private var mainFuncRow: RowBinding? = null
     private lateinit var menu: LinearLayout
     private lateinit var pageTitle: TextView
     private lateinit var navigateUp: ImageView
@@ -567,6 +569,8 @@ class MaterialSettingsDialog private constructor(
         contentColumn.removeAllViews()
         rows.clear()
         sections.clear()
+        homeTop = null
+        mainFuncRow = null
 
         val groups = linkedMapOf<Pair<String, String>, MutableList<Preference>>()
         subTiles.clear()
@@ -585,6 +589,8 @@ class MaterialSettingsDialog private constructor(
         ).filterKeys { preferenceScreen.findPreference(it) != null }
         fun collect(title: String, pref: Preference) {
             val k = pref.key.orEmpty()
+            // 「启用模块功能」固定展示在一级菜单最顶部，不再进入二级菜单和分类搜索
+            if (k == "main_func") return
             val target = destinations.entries.firstOrNull { k in it.value }?.key
             if (target != null) {
                 mergedTerms[target] = mergedTerms[target].orEmpty() + " $k ${pref.title?.toString().orEmpty()} ${pref.summary?.toString().orEmpty()}"
@@ -643,6 +649,34 @@ class MaterialSettingsDialog private constructor(
             } else collect("", p)
         }
         menu = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        // 一级菜单顶部：固定放置「启用模块功能」开关（位于「播放与画质」之上）
+        val homeTopContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        homeTop = homeTopContainer
+        contentColumn.addView(homeTopContainer)
+        preferenceScreen.findPreference("main_func")?.let { mainFunc ->
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = theme.rounded(theme.cardColor(), theme.dp(20))
+                clipToOutline = true
+            }
+            val row = buildRow(mainFunc)
+            card.addView(
+                row.content,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            homeTopContainer.addView(
+                card,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = theme.dp(8) }
+            )
+            rows.add(row)
+            mainFuncRow = row
+        }
         contentColumn.addView(menu)
         val pages = linkedMapOf(
             "播放与画质" to "清晰度、长按倍速、音质、播放器手势",
@@ -1575,7 +1609,14 @@ class MaterialSettingsDialog private constructor(
         navigateUp.visibility = if (home) View.GONE else View.VISIBLE
         menu.visibility = if (home) View.VISIBLE else View.GONE
         pageTitle.text = if (query.isNotEmpty()) "搜索全部设置" else subPage ?: page ?: theme.string(R.string.material_settings_title)
-        var anyVisible = home
+        val mainFuncMatched = query.isNotEmpty() && mainFuncRow?.let { row ->
+            val badgeText =
+                badgeTypeFor(row.preference.key)?.let { theme.string(it.labelRes) } ?: ""
+            ("${row.preference.title?.toString().orEmpty()} $badgeText " +
+                    "${displaySummary(row.preference)} ${row.preference.key}").contains(query, true)
+        } == true
+        homeTop?.visibility = if (home || mainFuncMatched) View.VISIBLE else View.GONE
+        var anyVisible = home || mainFuncMatched
         subTiles.forEach { (group, tile) ->
             val visible = query.isEmpty() && page == group.first && subPage == null
             tile.visibility = if (visible) View.VISIBLE else View.GONE
