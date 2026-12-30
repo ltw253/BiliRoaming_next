@@ -32,7 +32,7 @@ class AdBlockHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     override fun startHook() {
-        if (!sPrefs.getBoolean("remove_pause_ad", true)) return
+        if (!sPrefs.getBoolean("remove_pause_ad", false)) return
         Log.d("startHook: AdBlock")
 
         // 9.8.0+: 暂停数秒后弹出的广告面板由 AdPanelHelper.showPanel 展示，

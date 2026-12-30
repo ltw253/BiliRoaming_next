@@ -71,13 +71,13 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val blockLiveOrder = hidden && sPrefs.getBoolean("block_live_order", false)
     private val blockWordSearch = hidden && sPrefs.getBoolean("block_word_search", false)
     private val blockModules = hidden && sPrefs.getBoolean("block_modules", false)
-    private val blockUpperRecommendAd = sPrefs.getBoolean("block_upper_recommend_ad", true)
+    private val blockUpperRecommendAd = sPrefs.getBoolean("block_upper_recommend_ad", false)
     private val blockVideoComment = hidden && sPrefs.getBoolean("block_video_comment", false)
     private val isPink923 = packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300
     // 旧版布尔键已没有对应入口。只有用户尚未在新版菜单做过选择时才读取它。
     private fun videoOption(key: String, legacy: String): Boolean {
-        if (isPink923 && sPrefs.contains(key)) return hidden && sPrefs.getBoolean(key, true)
-        return (hidden && sPrefs.getBoolean(key, true)) || sPrefs.getBoolean(legacy, false)
+        if (isPink923 && sPrefs.contains(key)) return hidden && sPrefs.getBoolean(key, false)
+        return (hidden && sPrefs.getBoolean(key, false)) || sPrefs.getBoolean(legacy, false)
     }
     private val blockActivityTab = videoOption("purify_video_mention", "block_activity_tab")
     private val blockFanGuide = sPrefs.getBoolean("block_fan_guide", false)
@@ -89,7 +89,7 @@ class ProtoBufHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val blockCommentRating = sPrefs.getBoolean("block_comment_rating", false)
     private val blockCommentFeedback = sPrefs.getBoolean("block_comment_feedback", false)
     private val removeElecButton = videoOption("purify_video_charge", "remove_elec_button")
-    private val blockViewPageAds = sPrefs.getBoolean("block_view_page_ads", true)
+    private val blockViewPageAds = sPrefs.getBoolean("block_view_page_ads", false)
 
 
     override fun startHook() {

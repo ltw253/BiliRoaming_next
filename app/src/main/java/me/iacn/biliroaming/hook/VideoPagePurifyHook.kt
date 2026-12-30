@@ -42,9 +42,9 @@ import java.util.WeakHashMap
 class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private val hidden = sPrefs.getBoolean("hidden", false)
     // 三项各自独立，没有总开关：默认值与 VideoPurifySpec 里保持一致
-    private val removeCharge = hidden && sPrefs.getBoolean("purify_video_charge", true)
-    private val removeBgmBar = hidden && sPrefs.getBoolean("purify_video_bgm_bar", true)
-    private val removeMention = hidden && sPrefs.getBoolean("purify_video_mention", true)
+    private val removeCharge = hidden && sPrefs.getBoolean("purify_video_charge", false)
+    private val removeBgmBar = hidden && sPrefs.getBoolean("purify_video_bgm_bar", false)
+    private val removeMention = hidden && sPrefs.getBoolean("purify_video_mention", false)
 
     private val handler = Handler(Looper.getMainLooper())
 

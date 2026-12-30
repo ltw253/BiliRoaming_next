@@ -963,18 +963,18 @@ internal object VideoPurifySpec {
 
     val items = listOf(
         // 9.23 视图层净化（PR #14 新增）
-        Item("purify_video_charge", R.string.purify_video_charge_title, true),
-        Item("purify_video_bgm_bar", R.string.purify_video_bgm_bar_title, true),
-        Item("purify_video_mention", R.string.purify_video_mention_title, true),
+        Item("purify_video_charge", R.string.purify_video_charge_title, false),
+        Item("purify_video_bgm_bar", R.string.purify_video_bgm_bar_title, false),
+        Item("purify_video_mention", R.string.purify_video_mention_title, false),
 
         // 播放器广告
-        Item("remove_pause_ad", R.string.remove_pause_ad_title, true),
+        Item("remove_pause_ad", R.string.remove_pause_ad_title, false),
         Item("skip_reward_ad", R.string.skip_reward_ad_title, false),
         Item("block_up_rcmd_ads", R.string.block_up_rcmd_ads_title, false),
 
         // 详情页广告与推荐
-        Item("block_view_page_ads", R.string.block_view_page_ads_title, true),
-        Item("block_upper_recommend_ad", R.string.block_video_ad_title, true),
+        Item("block_view_page_ads", R.string.block_view_page_ads_title, false),
+        Item("block_upper_recommend_ad", R.string.block_video_ad_title, false),
         Item("remove_video_relate_promote", R.string.remove_video_relate_promote_title, false),
         Item("remove_video_relate_only_av", R.string.remove_video_relate_only_av_title, false, "remove_video_relate_promote"),
         Item("remove_video_relate_nothing", R.string.remove_video_relate_nothing_title, false, "remove_video_relate_only_av"),

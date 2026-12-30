@@ -86,7 +86,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     override fun startHook() {
         if (!sPrefs.getBoolean("main_func", false)) return
         Log.d("startHook: BangumiPlayUrl")
-        val blockBangumiPageAds = sPrefs.getBoolean("block_view_page_ads", true)
+        val blockBangumiPageAds = sPrefs.getBoolean("block_view_page_ads", false)
 
         instance.signQueryName()?.let {
             instance.libBiliClass?.hookBeforeMethod(it, Map::class.java) { param ->

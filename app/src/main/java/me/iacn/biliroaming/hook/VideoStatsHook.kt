@@ -38,7 +38,7 @@ class VideoStatsHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     override fun startHook() {
         if (packageName != "tv.danmaku.bili") return
-        if (!sPrefs.getBoolean("video_stats", true)) return
+        if (!sPrefs.getBoolean("video_stats", false)) return
 
         val lambdaClass =
             "com.bilibili.ship.theseus.united.page.toolbar.MenuService\$createSettingGroup\$2"

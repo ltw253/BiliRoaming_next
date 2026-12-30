@@ -31,7 +31,7 @@ class LiveStatsHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
     override fun startHook() {
         if (packageName != "tv.danmaku.bili") return
-        if (!sPrefs.getBoolean("live_stats", true)) return
+        if (!sPrefs.getBoolean("live_stats", false)) return
         CurrentActivity.install()
 
         val panelClass =
