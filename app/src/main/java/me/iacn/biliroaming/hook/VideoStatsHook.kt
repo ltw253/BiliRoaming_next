@@ -536,8 +536,23 @@ internal object VideoStatsCollector {
 
         val videoId = ijk?.callMethodOrNull("getCurrentVideoId").intOrZero().takeIf { it > 0 }
             ?: quality
-        val videoStream = findDashStream(videoStreams, playUrl, videoId)
-            ?: videoStreams?.firstOrNull { it?.getIntFieldOrNull("b") == quality }
+        // 同一清晰度可能同时存在多种编码的流，且不同编码的 URL 往往只有 query 不同。
+        // 用播放器当前实际编码（item.mVideoCodecType / 原生 MediaInfo codec_name）作为匹配提示，
+        // 避免按 path 或按 qn 取到另一种编码的 DashMediaIndex，导致统计的编码模式与解码器不一致。
+        val item = ijk?.getObjectFieldOrNull("mItem")
+        val nativeVideoStream = mediaInfo?.getObjectFieldOrNull("mMeta")
+            ?.getObjectFieldOrNull("mVideoStream")
+        val tracker = ijk?.getObjectFieldOrNull("mIjkMediaPlayerTracker")
+        val codecHint = codecIdFromName(nativeVideoStream?.getObjectFieldOrNull("mCodecName") as? String)
+            ?: codecIdFromName(tracker?.getObjectFieldOrNull("mVcodec") as? String)
+            ?: item?.getIntFieldOrNull("mVideoCodecType")
+                ?.takeIf {
+                    it == CODEC_ID_H264 || it == CODEC_ID_H265 ||
+                            it == CODEC_ID_AV1 || it == CODEC_ID_VVC
+                }
+        val videoStream = findDashStream(videoStreams, playUrl, videoId, codecHint)
+            ?: findDashStream(videoStreams, null, quality, codecHint)
+            ?: videoStreams?.firstOrNull { codecHint != null && it?.getIntFieldOrNull("g") == codecHint }
             ?: videoStreams?.firstOrNull()
         val audioId = ijk?.callMethodOrNull("getCurrentAudioId").intOrZero()
         val audioIndex = adapter?.callMethodOrNull("getCurrentAudioIndex").intOrZero()
@@ -551,6 +566,7 @@ internal object VideoStatsCollector {
         val bandwidth = videoStream?.getIntFieldOrNull("f")?.takeIf { it > 0 }
         val audioBandwidth = audioStream?.getIntFieldOrNull("f")?.takeIf { it > 0 }
         val codec = videoStream?.getIntFieldOrNull("g")?.takeIf { it > 0 }
+            ?: codecHint
             ?: (mediaResource?.callMethodOrNull("getMVideoCodeId") as? Number)?.toInt()
         val format = (mediaResource?.callMethodOrNull("getMFormat") as? String)?.takeIf { it.isNotBlank() }
             ?: if (videoStreams != null) "dash" else null
@@ -629,22 +645,51 @@ internal object VideoStatsCollector {
     private const val CORE_SERVICE_CLASS = "tv.danmaku.biliplayerv2.service.IPlayerCoreService"
     private const val MEDIA_CONTEXT_CLASS = "tv.danmaku.videoplayer.coreV2.MediaPlayContextImpl"
     private const val IJK_PLAYER_CLASS = "tv.danmaku.ijk.media.player.IjkMediaPlayer"
+    private const val CODEC_ID_H264 = 7
+    private const val CODEC_ID_H265 = 12
+    private const val CODEC_ID_AV1 = 13
+    private const val CODEC_ID_VVC = 14
 
-    private fun findDashStream(streams: List<*>?, playUrl: String?, id: Int): Any? {
+    private fun findDashStream(
+        streams: List<*>?,
+        playUrl: String?,
+        id: Int,
+        codecId: Int? = null
+    ): Any? {
         if (streams.isNullOrEmpty()) return null
-        val key = urlKey(playUrl)
-        if (key != null) {
+        val fullUrl = playUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { normalizeUrl(it) }
+        if (fullUrl != null) {
             streams.firstOrNull { stream ->
                 val base = stream?.getObjectFieldOrNull("d") as? String
                 val backups = stream?.getObjectFieldOrNull("e") as? List<*>
-                urlKey(base) == key || backups?.any { urlKey(it as? String) == key } == true
+                normalizeUrlOrNull(base) == fullUrl ||
+                        backups?.any { normalizeUrlOrNull(it as? String) == fullUrl } == true
             }?.let { return it }
         }
+        val key = urlKey(playUrl)
+        if (key != null) {
+            val matches = streams.filter { stream ->
+                val base = stream?.getObjectFieldOrNull("d") as? String
+                val backups = stream?.getObjectFieldOrNull("e") as? List<*>
+                urlKey(base) == key || backups?.any { urlKey(it as? String) == key } == true
+            }
+            if (matches.isNotEmpty()) {
+                return matches.firstOrNull { codecId != null && it?.getIntFieldOrNull("g") == codecId }
+                    ?: matches.first()
+            }
+        }
         if (id > 0) {
-            streams.firstOrNull { it?.getIntFieldOrNull("b") == id }?.let { return it }
+            val sameId = streams.filter { it?.getIntFieldOrNull("b") == id }
+            if (sameId.isNotEmpty()) {
+                return sameId.firstOrNull { codecId != null && it?.getIntFieldOrNull("g") == codecId }
+                    ?: sameId.first()
+            }
         }
         return null
     }
+
+    private fun normalizeUrlOrNull(url: String?): String? =
+        url?.trim()?.takeIf { it.isNotEmpty() }?.let { normalizeUrl(it) }
 
     private fun videoQualityLabel(qn: Int): String? = when (qn) {
         127 -> "8K"

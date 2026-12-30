@@ -548,10 +548,14 @@ internal object PlayerStatsCollector {
             else -> null
         }
 
-        val codecName = input.codec?.let { codecLabel(it) }
-            ?: (videoStream?.getObjectFieldOrNull("mCodecName") as? String)?.let { codecLabel(it) }
+        // 优先展示播放器实际使用的编码（原生 MediaInfo / IjkStatus / Tracker 的 codec_name），
+        // 再回退到 IjkMediaPlayerItem.mVideoCodecType，最后才用服务端下发的 codecid。
+        // 指定固定编码后服务端默认 codecid 可能与实际播放编码不同，不能直接作为第一来源。
+        val codecName = (videoStream?.getObjectFieldOrNull("mCodecName") as? String)?.let { codecLabel(it) }
             ?: (streamInfo?.getObjectFieldOrNull("videoCodec") as? String)?.let { codecLabel(it) }
             ?: (tracker?.getObjectFieldOrNull("mVcodec") as? String)?.let { codecLabel(it) }
+            ?: playerItemCodecLabel(item?.getIntFieldOrNull("mVideoCodecType") ?: 0)
+            ?: input.codec?.let { codecLabel(it) }
 
         fun pickSize(w: Any?, h: Any?): Pair<Int, Int>? {
             val width = w.intOrZero()
@@ -810,19 +814,39 @@ internal object PlayerStatsCollector {
         0, 7 -> "H.264 (AVC)"
         1, 12 -> "H.265 (HEVC)"
         2, 13 -> "AV1"
+        3, 14 -> "H.266 (VVC)"
+        else -> null
+    }
+
+    /** IjkMediaPlayerItem.mVideoCodecType 只使用 7/12/13/14，初始值 1 不能按 codecLabel 解释。 */
+    private fun playerItemCodecLabel(codecType: Int): String? = when (codecType) {
+        7 -> "H.264 (AVC)"
+        12 -> "H.265 (HEVC)"
+        13 -> "AV1"
+        14 -> "H.266 (VVC)"
         else -> null
     }
 
     private fun codecLabel(raw: String): String? {
-        val name = raw.trim().lowercase(Locale.ROOT)
-        return when {
-            name.isEmpty() || name == "n/a" -> null
-            name.contains("264") || name == "avc" || name == "avc1" -> "H.264 (AVC)"
-            name.contains("265") || name == "hevc" || name == "hvc" || name == "hvc1" || name == "hev1" ->
-                "H.265 (HEVC)"
-            name.contains("av1") || name == "av01" -> "AV1"
-            else -> raw.uppercase(Locale.ROOT)
-        }
+        codecIdFromName(raw)?.let { return codecLabel(it) }
+        val name = raw.trim()
+        return name.takeIf {
+            it.isNotEmpty() && !it.equals("n/a", true) &&
+                    !it.equals("unknown", true) && !it.equals("null", true)
+        }?.uppercase(Locale.ROOT)
+    }
+}
+
+/** 从原生 codec_name / IjkStatus / Tracker 的编码字符串推断 B 站 codecid。 */
+internal fun codecIdFromName(raw: String?): Int? {
+    val name = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    if (name.isEmpty()) return null
+    return when {
+        name.contains("264") || name == "avc" || name == "avc1" -> 7
+        name.contains("265") || name == "hevc" || name == "hvc" || name == "hvc1" || name == "hev1" -> 12
+        name.contains("av1") || name == "av01" -> 13
+        name.contains("266") || name.contains("vvc") -> 14
+        else -> null
     }
 }
 

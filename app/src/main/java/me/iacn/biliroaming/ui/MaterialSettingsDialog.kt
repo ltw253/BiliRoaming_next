@@ -598,7 +598,7 @@ class MaterialSettingsDialog private constructor(
             }
             val group = when {
                 k.startsWith("full_screen_quality_") || k.startsWith("half_screen_quality_") ||
-                    k == "mini_follow_full" -> "播放与画质" to "视频清晰度"
+                    k == "video_codec" || k == "mini_follow_full" -> "播放与画质" to "视频清晰度"
                 k == "home_filter" || k == "block_popular_live" -> "首页与动态" to "推荐与热门过滤"
                 k.startsWith("ai_video_filter") -> "字幕、弹幕与 AI" to "AI 视频过滤"
                 k.startsWith("ai_") -> "字幕、弹幕与 AI" to "AI 服务与字幕翻译"
@@ -615,7 +615,7 @@ class MaterialSettingsDialog private constructor(
                     "视频详情与评论" to "评论过滤"
                 k.startsWith("sponsor_") -> "视频详情与评论" to "空降助手 · SponsorBlock"
                 k == "number_format" -> "直播" to "直播与空间数据"
-                k.startsWith("live_quality") -> "直播" to "直播画质"
+                k.startsWith("live_quality") || k == "live_codec" -> "直播" to "直播画质"
                 k.contains("subtitle") && !k.startsWith("ai_") -> "字幕、弹幕与 AI" to "字幕工具"
                 k.contains("danmaku") || k == "disable_vip_dm_colorful" -> "字幕、弹幕与 AI" to "弹幕"
                 k in listOf("save_log", "share_log", "show_info") -> "数据与维护" to "诊断日志"
@@ -1766,7 +1766,8 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("custom_server") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_lock
         key.startsWith("upos") || key.startsWith("test_upos") || key.startsWith("force_upos") -> R.drawable.ic_m3_speed
         key.startsWith("block_pcdn") -> R.drawable.ic_m3_block
-        key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") -> R.drawable.ic_m3_speed
+        key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") ||
+            key.startsWith("video_codec") || key.startsWith("live_codec") -> R.drawable.ic_m3_speed
         key.startsWith("default_speed") || key.startsWith("long_press_speed") -> R.drawable.ic_m3_speed
         key.startsWith("custom_subtitle") || key.startsWith("auto_generate_subtitle") -> R.drawable.ic_m3_subtitles
         key.startsWith("custom_theme") || key.startsWith("theme_") -> R.drawable.ic_m3_palette

@@ -176,6 +176,26 @@ internal class MaterialSettingsActions(
             true
         }
 
+        "video_codec" -> {
+            showQuality(
+                preference,
+                R.string.video_codec_title,
+                R.array.video_codec_entries,
+                R.array.video_codec_values
+            )
+            true
+        }
+
+        "live_codec" -> {
+            showQuality(
+                preference,
+                R.string.live_codec_title,
+                R.array.live_codec_entries,
+                R.array.live_codec_values
+            )
+            true
+        }
+
         "purify_story_video_ad" -> {
             showPurifyStoryVideoAd(preference)
             true
@@ -493,14 +513,15 @@ internal class MaterialSettingsActions(
         val values = XposedInit.moduleRes.getStringArray(valuesRes)
         val prefs = preference.sharedPreferences
         val key = preference.key
-        val current = prefs.getString(key, "0") ?: "0"
+        val fallback = values.firstOrNull() ?: "0"
+        val current = prefs.getString(key, fallback) ?: fallback
         val checked = values.indexOf(current).coerceAtLeast(0)
         factory.singleChoice(
             title = factory.string(titleRes),
             entries = entries.toList(),
             checkedIndex = checked,
             onSelect = { index ->
-                val value = values.getOrNull(index) ?: "0"
+                val value = values.getOrNull(index) ?: fallback
                 preference.editor.putString(key, value).apply()
             },
         )

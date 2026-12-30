@@ -117,6 +117,8 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             findPreference("long_press_speed")?.onPreferenceClickListener = this
             findPreference("half_screen_quality")?.onPreferenceClickListener = this
             findPreference("full_screen_quality")?.onPreferenceClickListener = this
+            findPreference("video_codec")?.onPreferenceClickListener = this
+            findPreference("live_codec")?.onPreferenceClickListener = this
             checkCompatibleVersion()
             searchItems = retrieve(preferenceScreen)
             checkUpdate()
@@ -209,6 +211,14 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
 
             "full_screen_quality" -> {
                 extra.addAll(XposedInit.moduleRes.getStringArray(R.array.full_screen_quality_entries))
+            }
+
+            "video_codec" -> {
+                extra.addAll(XposedInit.moduleRes.getStringArray(R.array.video_codec_entries))
+            }
+
+            "live_codec" -> {
+                extra.addAll(XposedInit.moduleRes.getStringArray(R.array.live_codec_entries))
             }
 
             else -> false
@@ -1028,6 +1038,18 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 R.string.full_screen_quality_title,
                 R.array.full_screen_quality_entries,
                 R.array.full_screen_quality_values
+            )
+            "video_codec" -> onQualityClick(
+                "video_codec",
+                R.string.video_codec_title,
+                R.array.video_codec_entries,
+                R.array.video_codec_values
+            )
+            "live_codec" -> onQualityClick(
+                "live_codec",
+                R.string.live_codec_title,
+                R.array.live_codec_entries,
+                R.array.live_codec_values
             )
             else -> false
         }

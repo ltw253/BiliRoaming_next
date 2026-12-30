@@ -252,6 +252,7 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
             startHook { DanmakuHook(lpparam.classLoader) }
             startHook { BangumiPageAdHook(lpparam.classLoader) }
             startHook { VideoQualityHook(lpparam.classLoader) }
+            startHook { CodecHook(lpparam.classLoader) }
             // startHook(PublishToFollowingHook(lpparam.classLoader))
             startHook { UposReplaceHook(lpparam.classLoader) }
             startHook { SpeedHook(lpparam.classLoader) }

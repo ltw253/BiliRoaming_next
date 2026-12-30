@@ -265,6 +265,10 @@
     <string name="half_screen_quality_summary">設定影片半屏播放時的解析度，設定後會大幅降低影片的首次播放載入速度，舊版播放器（半屏時進度條在框內）僅支援跟隨全螢幕解析度，需開啟解鎖番劇限制選項</string>
     <string name="full_screen_quality_title">影片全螢幕解析度</string>
     <string name="full_screen_quality_summary">設定影片全螢幕播放時預設的解析度，當播放器畫質選項為自動時此選項不生效，需開啟解鎖番劇限制選項</string>
+    <string name="video_codec_title">影片編碼優先順序</string>
+    <string name="video_codec_summary">優先使用的影片編碼：H.264 / H.265 / AV1，選「預設」時跟隨用戶端；需重新啟動 B 站生效</string>
+    <string name="live_codec_title">直播編碼優先順序</string>
+    <string name="live_codec_summary">優先使用的直播編碼：H.264 / H.265 / AV1，選「預設」時跟隨用戶端；需重新啟動 B 站生效</string>
     <string name="block_comment_guide_title">封鎖評論引導</string>
     <string name="block_comment_guide_summary">封鎖影片詳情頁及評論頁的評論引導提示</string>
     <string name="disable_auto_refresh_title">禁止首頁自動重新整理</string>

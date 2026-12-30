@@ -297,6 +297,30 @@
         <item>20000</item>
         <item>30000</item>
     </string-array>
+    <string-array name="video_codec_entries">
+        <item>默认（跟随客户端）</item>
+        <item>H.264(AVC)</item>
+        <item>H.265(HEVC)</item>
+        <item>AV1</item>
+    </string-array>
+    <string-array name="video_codec_values">
+        <item>default</item>
+        <item>h264</item>
+        <item>h265</item>
+        <item>av1</item>
+    </string-array>
+    <string-array name="live_codec_entries">
+        <item>默认（跟随客户端）</item>
+        <item>H.264(AVC)</item>
+        <item>H.265(HEVC)</item>
+        <item>AV1</item>
+    </string-array>
+    <string-array name="live_codec_values">
+        <item>default</item>
+        <item>h264</item>
+        <item>h265</item>
+        <item>av1</item>
+    </string-array>
     <string-array name="full_screen_quality_entries">
         <item>默认</item>
         <item>240P</item>
