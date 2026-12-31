@@ -43,6 +43,8 @@ internal class MaterialDialogFactory(
     private val hostActivity: Activity,
     private val theme: MaterialThemeHelper,
     private val maxCardWidthDp: Int? = null,
+    /** 卡片最大高度占屏幕高度的比例；横屏/全屏场景可适当放大以容纳多列内容。 */
+    private val maxHeightFraction: Float = 0.7f,
 ) {
 
     fun string(id: Int, vararg args: Any): String = theme.string(id, *args)
@@ -148,6 +150,7 @@ internal class MaterialDialogFactory(
             fixedColumn = fixedColumn,
             windowWidthPx = windowWidthPx,
             rootPaddingPx = rootPaddingPx,
+            maxHeightFraction = maxHeightFraction,
         )
     }
 
@@ -623,6 +626,7 @@ internal class MaterialDialogShell(
     private val fixedColumn: LinearLayout,
     private val windowWidthPx: Int,
     private val rootPaddingPx: Int,
+    private val maxHeightFraction: Float = 0.7f,
 ) {
 
     fun addFixed(view: View) {
@@ -669,7 +673,7 @@ internal class MaterialDialogShell(
         val (_, realHeightPx, usableHeightPx) = MaterialDialogFactory.screenMetrics(context)
         // 卡片最大高度（窗口铺满屏幕，卡片在根容器内居中）
         val maxCardHeightPx = minOf(
-            (realHeightPx * 0.7f).toInt(),
+            (realHeightPx * maxHeightFraction).toInt(),
             usableHeightPx - rootPaddingPx * 2
         )
         val maxByLayout = maxCardHeightPx - titleHeightPx - fixedHeightPx - bottomHeightPx
@@ -784,7 +788,7 @@ internal class MaterialDialogShell(
         }
         val (_, realHeightPx, usableHeightPx) = MaterialDialogFactory.screenMetrics(context)
         val maxCardHeightPx = minOf(
-            (realHeightPx * 0.7f).toInt(),
+            (realHeightPx * maxHeightFraction).toInt(),
             usableHeightPx - rootPaddingPx * 2
         ).coerceAtLeast(t.dp(120))
         val heightPx = minOf(childrenHeightPx, maxCardHeightPx).coerceAtLeast(t.dp(80))
@@ -804,7 +808,7 @@ internal class MaterialDialogShell(
             )
         }
         val maxCardHeightPx = minOf(
-            (realHeightPx * 0.7f).toInt(),
+            (realHeightPx * maxHeightFraction).toInt(),
             usableHeightPx - rootPaddingPx * 2
         ).coerceAtLeast(t.dp(120))
         var childrenHeightPx = card.paddingTop + card.paddingBottom

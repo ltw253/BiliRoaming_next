@@ -40,7 +40,8 @@ internal object SettingsBackup {
     private val deviceKeys = setOf(
         ARM32_NOTICE,
         "ai_api_key", "ai_base_url", "ai_test_subtitle_url", "ai_video_filter_cache",
-        "ai_video_filter_enabled", "ai_subtitle_translation"
+        "ai_video_filter_enabled", "ai_subtitle_translation",
+        "gate_unlocked", "gate_seeded"
     )
     private fun localOnly(key: String) = key.endsWith("_accessKey", true) || key in deviceKeys ||
         key.startsWith("custom_server") || key.endsWith("_server")

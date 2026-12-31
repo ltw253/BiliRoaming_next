@@ -52,28 +52,25 @@ object Log {
     }
 
 private val pendingBuffer = StringBuilder()
-private var lastFlushAt = 0L
 
 private fun writeToFile(level: String, str: String) {
     // 低成本判断：fileLoggingEnabled 在启动时一次性确定，热路径不再读 SharedPreferences
     if (!fileLoggingEnabled) return
     runCatchingOrNull {
-        synchronized(fileLock) {
+        synchronized(pendingBuffer) {
+            // Bound memory even when shared storage is stalled.
+            if (pendingBuffer.length >= 256 * 1024) return@synchronized
             pendingBuffer.append("[$level] ").append(System.currentTimeMillis()).append(": ")
                 .append(str).append("\n")
-            val now = System.currentTimeMillis()
-            // 攒到 16KB 或距上次落盘 1 秒再写，显著减少 I/O 次数
-            if (pendingBuffer.length < 16 * 1024 && now - lastFlushAt < 1000L) return@synchronized
-            flushBufferLocked()
-            lastFlushAt = now
         }
     }
 }
 
 private fun flushBufferLocked() {
-    if (pendingBuffer.isEmpty()) return
-    val data = pendingBuffer.toString()
-    pendingBuffer.setLength(0)
+    val data = synchronized(pendingBuffer) {
+        if (pendingBuffer.isEmpty()) return
+        pendingBuffer.toString().also { pendingBuffer.setLength(0) }
+    }
     val file = logFile
     if (!file.exists()) {
         file.parentFile?.mkdirs()
@@ -95,19 +92,34 @@ private fun flushBufferLocked() {
 @JvmStatic
 fun flushPendingLog() = synchronized(fileLock) { runCatching { flushBufferLocked() } }
 
-    /** 定时把缓冲区落盘（防止进程被杀丢最后不到 1.5s 的日志）。 */
+    /** 仅在启用文件日志时启动。不在 UI 线程访问存储，卡顿期间最多挂一个探针。 */
     private var flushScheduled = false
 
     fun startPeriodicFlush() {
         if (flushScheduled) return
         flushScheduled = true
-        val runnable = object : Runnable {
-            override fun run() {
-                runCatching { flushPendingLog() }
-                handler.postDelayed(this, 1500L)
+        kotlin.concurrent.thread(name = "BR-log", isDaemon = true) {
+            val pending = java.util.concurrent.atomic.AtomicBoolean()
+            var sentAt = 0L
+            var reported = false
+            while (fileLoggingEnabled) {
+                val now = SystemClock.uptimeMillis()
+                if (pending.compareAndSet(false, true)) {
+                    if (reported) d("MainStall: recovered")
+                    reported = false
+                    sentAt = now
+                    handler.post { pending.set(false) }
+                } else if (!reported && now - sentAt >= 3000L) {
+                    val stack = handler.looper.thread.stackTrace.take(24)
+                    if (pending.get()) {
+                        d("MainStall: ${now - sentAt}ms\n${stack.joinToString("\n")}")
+                        reported = true
+                    }
+                }
+                flushPendingLog()
+                Thread.sleep(1500L)
             }
         }
-        handler.postDelayed(runnable, 1500L)
     }
 
     @JvmStatic

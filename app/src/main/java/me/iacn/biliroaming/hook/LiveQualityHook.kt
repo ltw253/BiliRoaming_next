@@ -336,10 +336,21 @@ class LiveQualityHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         } ?: -1
         val candidates = streams.filter { qnOf(it) > 0 }
         if (candidates.isEmpty()) return null
-        return candidates.firstOrNull { qnOf(it) == expectedQuality }
-            ?: candidates.filter { qnOf(it) <= expectedQuality }
+        // 优先在用户选择的直播编码对应流里匹配清晰度；该编码没有可用流时回退到全部候选。
+        val codecPreference = liveCodecPreference()
+        val preferred = if (codecPreference.isEnabled) {
+            candidates.filter { stream ->
+                val codecs = runCatchingOrNull {
+                    stream.callMethodAs<Any?>("getCodecs") as? String
+                }
+                codecPreferenceFromCodecsString(codecs)?.value == codecPreference.value
+            }
+        } else emptyList()
+        val pool = preferred.ifEmpty { candidates }
+        return pool.firstOrNull { qnOf(it) == expectedQuality }
+            ?: pool.filter { qnOf(it) <= expectedQuality }
                 .maxByOrNull { qnOf(it) }
-            ?: candidates.minByOrNull { qnOf(it) }
+            ?: pool.minByOrNull { qnOf(it) }
     }
 
     private fun findQuality(acceptQuality: JSONArray, expectQuality: Int): Int {

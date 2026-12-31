@@ -106,7 +106,22 @@ val appKeyMap = mapOf(
     "tv.danmaku.bilibilihd" to "dfca71928277209b",
 )
 
-val currentContext by lazy { AndroidAppHelper.currentApplication() as Context }
+@Volatile
+private var earlyHostContext: Context? = null
+
+/**
+ * 9.23.0 宿主在 Application.attachBaseContext 阶段（Application.onCreate 之前）就会启动
+ * Gripper 预加载，模块必须在那时提前完成初始化。此时 AndroidAppHelper.currentApplication()
+ * 还没有指向宿主 Application（mInitialApplication 在 makeApplication 返回后才赋值），
+ * 先把 attachBaseContext 拿到的 Application 记下来作为进程级 Context 兜底。
+ */
+fun rememberHostContext(context: Context) {
+    if (earlyHostContext == null) earlyHostContext = context
+}
+
+val currentContext: Context by lazy {
+    (runCatching { AndroidAppHelper.currentApplication() }.getOrNull() ?: earlyHostContext) as Context
+}
 
 val packageName: String by lazy { currentContext.packageName }
 

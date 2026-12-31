@@ -106,6 +106,8 @@ class MaterialSettingsDialog private constructor(
     private val theme = MaterialThemeHelper(context, hostActivity)
     private val rows = ArrayList<RowBinding>()
     private val sections = ArrayList<SectionBinding>()
+    private var homeTop: LinearLayout? = null
+    private var mainFuncRow: RowBinding? = null
     private lateinit var menu: LinearLayout
     private lateinit var pageTitle: TextView
     private lateinit var navigateUp: ImageView
@@ -523,7 +525,9 @@ class MaterialSettingsDialog private constructor(
                 )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 gravity = Gravity.CENTER
+                minimumHeight = theme.dp(40)
                 setPadding(0, theme.dp(6), 0, 0)
+                setOnClickListener { preferenceFragment.handleVersionTap() }
             }
         )
         return footer
@@ -567,6 +571,8 @@ class MaterialSettingsDialog private constructor(
         contentColumn.removeAllViews()
         rows.clear()
         sections.clear()
+        homeTop = null
+        mainFuncRow = null
 
         val groups = linkedMapOf<Pair<String, String>, MutableList<Preference>>()
         subTiles.clear()
@@ -585,6 +591,8 @@ class MaterialSettingsDialog private constructor(
         ).filterKeys { preferenceScreen.findPreference(it) != null }
         fun collect(title: String, pref: Preference) {
             val k = pref.key.orEmpty()
+            // 「启用模块功能」固定展示在一级菜单最顶部，不再进入二级菜单和分类搜索
+            if (k == "main_func") return
             val target = destinations.entries.firstOrNull { k in it.value }?.key
             if (target != null) {
                 mergedTerms[target] = mergedTerms[target].orEmpty() + " $k ${pref.title?.toString().orEmpty()} ${pref.summary?.toString().orEmpty()}"
@@ -592,7 +600,7 @@ class MaterialSettingsDialog private constructor(
             }
             val group = when {
                 k.startsWith("full_screen_quality_") || k.startsWith("half_screen_quality_") ||
-                    k == "mini_follow_full" -> "播放与画质" to "视频清晰度"
+                    k == "video_codec" || k == "mini_follow_full" -> "播放与画质" to "视频清晰度"
                 k == "home_filter" || k == "block_popular_live" -> "首页与动态" to "推荐与热门过滤"
                 k.startsWith("ai_video_filter") -> "字幕、弹幕与 AI" to "AI 视频过滤"
                 k.startsWith("ai_") -> "字幕、弹幕与 AI" to "AI 服务与字幕翻译"
@@ -609,7 +617,7 @@ class MaterialSettingsDialog private constructor(
                     "视频详情与评论" to "评论过滤"
                 k.startsWith("sponsor_") -> "视频详情与评论" to "空降助手 · SponsorBlock"
                 k == "number_format" -> "直播" to "直播与空间数据"
-                k.startsWith("live_quality") -> "直播" to "直播画质"
+                k.startsWith("live_quality") || k == "live_codec" -> "直播" to "直播画质"
                 k.contains("subtitle") && !k.startsWith("ai_") -> "字幕、弹幕与 AI" to "字幕工具"
                 k.contains("danmaku") || k == "disable_vip_dm_colorful" -> "字幕、弹幕与 AI" to "弹幕"
                 k in listOf("save_log", "share_log", "show_info") -> "数据与维护" to "诊断日志"
@@ -643,6 +651,34 @@ class MaterialSettingsDialog private constructor(
             } else collect("", p)
         }
         menu = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        // 一级菜单顶部：固定放置「启用模块功能」开关（位于「播放与画质」之上）
+        val homeTopContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        homeTop = homeTopContainer
+        contentColumn.addView(homeTopContainer)
+        preferenceScreen.findPreference("main_func")?.let { mainFunc ->
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = theme.rounded(theme.cardColor(), theme.dp(20))
+                clipToOutline = true
+            }
+            val row = buildRow(mainFunc)
+            card.addView(
+                row.content,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            homeTopContainer.addView(
+                card,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = theme.dp(8) }
+            )
+            rows.add(row)
+            mainFuncRow = row
+        }
         contentColumn.addView(menu)
         val pages = linkedMapOf(
             "播放与画质" to "清晰度、长按倍速、音质、播放器手势",
@@ -1389,6 +1425,7 @@ class MaterialSettingsDialog private constructor(
         // 播放器增强（参考包移植，尚待逐项验证）
         "auto_select_ai_subtitle", "remember_playback_speed",
         "disable_segmented_section", "clear_audio", "remove_video_screenshot_watermark",
+        "trial_unified_mode", "trial_legacy_cache",
         "subtitle_import_save", "time_airborne", "sponsor_block",
         // 视频详情页
         "block_fan_guide", "block_activity_label", "block_dm_feedback",
@@ -1400,6 +1437,10 @@ class MaterialSettingsDialog private constructor(
         "block_follow_button",
         // 直播（PR #14 新净化规则；9.23 部分场景已验证）
         "purify_live_popups", "disable_slide_left", "hide_live_banner", "not_suicide",
+        // 直播间「更多选项 → 统计信息」实时统计面板
+        "live_stats",
+        // 视频页「更多选项 → 统计信息」实时统计面板
+        "video_stats",
         // 首页与动态
         "force_tablet_mode", "prefer_video_tab",
         "purify_city", "purify_campus", "filter_apply_to_video",
@@ -1414,6 +1455,8 @@ class MaterialSettingsDialog private constructor(
         "disable_hot_patch",
         // PR #14 WebView 空间净化：9.23 Hilo 预取与旧版 H5 响应分别处理
         "customize_space",
+        // 出差账号空间页修复
+        "space_limited_fallback",
         // PR #14 视频页净化二级菜单（9.23 需实测）
         "purify_video_page", "purify_video_charge", "purify_video_bgm_bar", "purify_video_mention",
         // 本次接线后待实机确认的项
@@ -1426,7 +1469,6 @@ class MaterialSettingsDialog private constructor(
     private val unimplementedKeys = setOf(
         "old_fav",
         "subtitle_translate_server",
-        "trial_vip_quality",
         "force_old_comments", "live_no_block",
         "dynamic_force_old_tab", "add_article_tab", "ignore_blacklist",
         "block_tips", "add_thai_animation", "add_thai_movie",
@@ -1571,7 +1613,14 @@ class MaterialSettingsDialog private constructor(
         navigateUp.visibility = if (home) View.GONE else View.VISIBLE
         menu.visibility = if (home) View.VISIBLE else View.GONE
         pageTitle.text = if (query.isNotEmpty()) "搜索全部设置" else subPage ?: page ?: theme.string(R.string.material_settings_title)
-        var anyVisible = home
+        val mainFuncMatched = query.isNotEmpty() && mainFuncRow?.let { row ->
+            val badgeText =
+                badgeTypeFor(row.preference.key)?.let { theme.string(it.labelRes) } ?: ""
+            ("${row.preference.title?.toString().orEmpty()} $badgeText " +
+                    "${displaySummary(row.preference)} ${row.preference.key}").contains(query, true)
+        } == true
+        homeTop?.visibility = if (home || mainFuncMatched) View.VISIBLE else View.GONE
+        var anyVisible = home || mainFuncMatched
         subTiles.forEach { (group, tile) ->
             val visible = query.isEmpty() && page == group.first && subPage == null
             tile.visibility = if (visible) View.VISIBLE else View.GONE
@@ -1721,7 +1770,8 @@ class MaterialSettingsDialog private constructor(
         key.startsWith("custom_server") || key.startsWith("customize_accessKey") -> R.drawable.ic_m3_lock
         key.startsWith("upos") || key.startsWith("test_upos") || key.startsWith("force_upos") -> R.drawable.ic_m3_speed
         key.startsWith("block_pcdn") -> R.drawable.ic_m3_block
-        key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") -> R.drawable.ic_m3_speed
+        key.startsWith("half_screen") || key.startsWith("full_screen") || key.startsWith("live_quality") ||
+            key.startsWith("video_codec") || key.startsWith("live_codec") -> R.drawable.ic_m3_speed
         key.startsWith("default_speed") || key.startsWith("long_press_speed") -> R.drawable.ic_m3_speed
         key.startsWith("custom_subtitle") || key.startsWith("auto_generate_subtitle") -> R.drawable.ic_m3_subtitles
         key.startsWith("custom_theme") || key.startsWith("theme_") -> R.drawable.ic_m3_palette

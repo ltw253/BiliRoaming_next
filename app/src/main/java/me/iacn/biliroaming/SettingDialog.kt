@@ -60,6 +60,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
         var pendingVideos = emptySet<File>()
         var exportAsMp4 = false
         private var counter: Int = 0
+        private var lastVersionClickAt: Long = 0L
         private var customSubtitleDialog: CustomSubtitleDialog? = null
         private lateinit var listView: ListView
         private lateinit var adapter: BaseAdapter
@@ -76,8 +77,19 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             super.onCreate(savedInstanceState)
             preferenceManager.sharedPreferencesName = "biliroaming"
             prefs = preferenceManager.sharedPreferences
+            if (prefs.contains("trial_vip_quality")) {
+                val legacyTrial = prefs.getBoolean("trial_vip_quality", false)
+                val current = prefs.getString("trial_unified_mode", null)
+                val mode = current?.takeIf { it == "trial" || it == "legacy" }
+                    ?: if (legacyTrial) "trial" else "off"
+                prefs.edit()
+                    .putString("trial_unified_mode", mode)
+                    .remove("trial_vip_quality")
+                    .apply()
+            }
             checkUposServer()
             addPreferencesFromResource(R.xml.prefs_setting)
+            HiddenGate.apply(preferenceScreen, prefs)
             biliprefs = currentContext.getSharedPreferences(
                 packageName + "_preferences",
                 Context.MODE_MULTI_PROCESS
@@ -117,6 +129,8 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
             findPreference("long_press_speed")?.onPreferenceClickListener = this
             findPreference("half_screen_quality")?.onPreferenceClickListener = this
             findPreference("full_screen_quality")?.onPreferenceClickListener = this
+            findPreference("video_codec")?.onPreferenceClickListener = this
+            findPreference("live_codec")?.onPreferenceClickListener = this
             checkCompatibleVersion()
             searchItems = retrieve(preferenceScreen)
             checkUpdate()
@@ -209,6 +223,14 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
 
             "full_screen_quality" -> {
                 extra.addAll(XposedInit.moduleRes.getStringArray(R.array.full_screen_quality_entries))
+            }
+
+            "video_codec" -> {
+                extra.addAll(XposedInit.moduleRes.getStringArray(R.array.video_codec_entries))
+            }
+
+            "live_codec" -> {
+                extra.addAll(XposedInit.moduleRes.getStringArray(R.array.live_codec_entries))
             }
 
             else -> false
@@ -493,15 +515,19 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
         }
 
 
-        private fun onVersionClick(): Boolean {
-            if (prefs.getBoolean("hidden", false) || counter == 7) return true
-            if (++counter == 7) {
-                prefs.edit()?.putBoolean("hidden", true)?.apply()
-                Log.toast("已开启隐藏功能，重启应用生效", true)
-            } else if (counter >= 4) {
-                Log.toast("再按${7 - counter}次开启隐藏功能", true)
+        /** 「关于 → 版本」行与底部版本号共用的七连击解锁。 */
+        fun handleVersionTap(): Boolean {
+            if (HiddenGate.isUnlocked(prefs)) return true
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastVersionClickAt > 800L) counter = 0
+            lastVersionClickAt = now
+            when {
+                ++counter == 7 -> {
+                    HiddenGate.unlock(prefs)
+                    Log.toast("已解锁隐藏设置，重新打开设置生效", true)
+                }
+                counter >= 4 -> Log.toast("再按${7 - counter}次解锁隐藏设置", true)
             }
-
             return true
         }
 
@@ -996,7 +1022,7 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
 
         @Deprecated("Deprecated in Java")
         override fun onPreferenceClick(preference: Preference) = when (preference.key) {
-            "version" -> onVersionClick()
+            "version" -> handleVersionTap()
             "update" -> onUpdateClick()
             "custom_server" -> onCustomServerClick()
             "test_upos" -> onTestUposClick()
@@ -1028,6 +1054,18 @@ class SettingDialog(context: Context) : AlertDialog.Builder(context) {
                 R.string.full_screen_quality_title,
                 R.array.full_screen_quality_entries,
                 R.array.full_screen_quality_values
+            )
+            "video_codec" -> onQualityClick(
+                "video_codec",
+                R.string.video_codec_title,
+                R.array.video_codec_entries,
+                R.array.video_codec_values
+            )
+            "live_codec" -> onQualityClick(
+                "live_codec",
+                R.string.live_codec_title,
+                R.array.live_codec_entries,
+                R.array.live_codec_values
             )
             else -> false
         }

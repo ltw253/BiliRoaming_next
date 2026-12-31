@@ -448,7 +448,16 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
         } catch (e: Throwable) {
             Log.w(e)
         }
-        return initHookInfo(context).also {
+        val info = try {
+            initHookInfo(context)
+        } catch (e: Throwable) {
+            // 初始化异常不能冒泡给调用方：XposedInit 在 callApplicationOnCreate 里只包了单个
+            // startHook 的异常，这里一旦抛出，整段初始化会中断，本次启动所有 hook（包括净化用的
+            // JsonHook）都不会安装，表现就是界面正常但净化全部失效。
+            Log.e(e)
+            return Configs.HookInfo.newBuilder().build()
+        }
+        return info.also {
             try {
                 val hookInfoFile = File(context.cacheDir, Constant.HOOK_INFO_FILE_NAME)
                 if (hookInfoFile.exists()) hookInfoFile.delete()

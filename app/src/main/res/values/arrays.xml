@@ -233,6 +233,7 @@
         <item>右下角送人气票</item>
         <item>右下角送礼</item>
         <item>右下角爱心</item>
+        <item>未关注直播间全屏右下角关注</item>
     </string-array>
         <string-array name="live_popup_values">
         <item>liveWatermark</item>
@@ -246,6 +247,7 @@
         <item>speedySendGift</item>
         <item>sendGift</item>
         <item>followHeart</item>
+        <item>followAction</item>
     </string-array>
     <string-array name="half_screen_quality_entries">
         <item>默认</item>
@@ -294,6 +296,30 @@
         <item>10000</item>
         <item>20000</item>
         <item>30000</item>
+    </string-array>
+    <string-array name="video_codec_entries">
+        <item>默认（跟随客户端）</item>
+        <item>H.264(AVC)</item>
+        <item>H.265(HEVC)</item>
+        <item>AV1</item>
+    </string-array>
+    <string-array name="video_codec_values">
+        <item>default</item>
+        <item>h264</item>
+        <item>h265</item>
+        <item>av1</item>
+    </string-array>
+    <string-array name="live_codec_entries">
+        <item>默认（跟随客户端）</item>
+        <item>H.264(AVC)</item>
+        <item>H.265(HEVC)</item>
+        <item>AV1</item>
+    </string-array>
+    <string-array name="live_codec_values">
+        <item>default</item>
+        <item>h264</item>
+        <item>h265</item>
+        <item>av1</item>
     </string-array>
     <string-array name="full_screen_quality_entries">
         <item>默认</item>
@@ -439,5 +465,15 @@
         <item>1.0</item>
         <item>1.10</item>
         <item>1.20</item>
+    </string-array>
+    <string-array name="trial_unified_mode_entries">
+        <item>关闭</item>
+        <item>试用通道（推荐）</item>
+        <item>旧接口（实验）</item>
+    </string-array>
+    <string-array name="trial_unified_mode_values">
+        <item>off</item>
+        <item>trial</item>
+        <item>legacy</item>
     </string-array>
 </resources>

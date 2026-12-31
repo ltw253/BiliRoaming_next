@@ -25,8 +25,8 @@ import java.util.WeakHashMap
  *     一个 id 为 `recycler` 的横向列表（「发现《Nocturne No 9》等2首歌曲」「三角洲欢乐剧场」）。
  *     注意列表里单条 item 的 id 也叫 `root_layout`，但它们内部没有再嵌 RecyclerView，
  *     用这一点区分，不会误伤；
- *  3. 「视频提及」卡片：简介页里唯一一个没有 id 的 `ComposeView`（充电按钮、弹幕输入框
- *     的 ComposeView 都带 id），里面是游戏卡片（ivGameIcon / tvGameTitle / 下载按钮）。
+ *  3. 旧版「视频提及」使用无 id ComposeView 兜底。粉版 9.23 的番剧也使用这种
+ *     容器，且会分批加载，不能靠计数区分；由 ProtoBufHook 的 hasVideoMentions 识别。
  *
  * 实现要点：
  *  - 三个目标都在列表里动态绑定、还会被复用，类名混淆后不可靠，所以统一在
@@ -44,7 +44,8 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     // 三项各自独立，没有总开关：默认值与 VideoPurifySpec 里保持一致
     private val removeCharge = hidden && sPrefs.getBoolean("purify_video_charge", true)
     private val removeBgmBar = hidden && sPrefs.getBoolean("purify_video_bgm_bar", true)
-    private val removeMention = hidden && sPrefs.getBoolean("purify_video_mention", true)
+    private val mentionDataOnly = packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300
+    private val removeMention = !mentionDataOnly && hidden && sPrefs.getBoolean("purify_video_mention", true)
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -64,7 +65,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         }
         Log.d(
             "VideoPurify: 充电=${removeCharge} " +
-                    "歌曲剧集栏=${removeBgmBar} 视频提及=${removeMention}"
+                    "歌曲剧集栏=$removeBgmBar 提及视图兜底=$removeMention"
         )
         hookAddView()
         hookSetVisibility()
@@ -88,7 +89,7 @@ class VideoPagePurifyHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 if (param.hasThrowable() || Looper.myLooper() != Looper.getMainLooper()) return@hookAfterMethod
                 val child = param.args[0] as? View ?: return@hookAfterMethod
                 if (child.id != chargeId && child.id != rootLayoutId &&
-                    child.javaClass.name != COMPOSE_VIEW_CLASS
+                    (!removeMention || child.javaClass.name != COMPOSE_VIEW_CLASS)
                 ) return@hookAfterMethod
                 runCatching { applyRules(child) }.onFailure { Log.e(it) }
             }

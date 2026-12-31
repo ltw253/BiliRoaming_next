@@ -7,6 +7,8 @@ import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.hook.BangumiSeasonHook.Companion.lastSeasonInfo
 import me.iacn.biliroaming.network.BiliRoamingApi.CustomServerException
 import me.iacn.biliroaming.network.BiliRoamingApi.getPlayUrl
+import me.iacn.biliroaming.network.BiliRoamingApi.getSeasonEpisodes
+import me.iacn.biliroaming.network.BiliRoamingApi.getSeasonEpisodesByEpId
 import me.iacn.biliroaming.network.BiliRoamingApi.getSeason
 import me.iacn.biliroaming.utils.*
 import me.iacn.biliroaming.utils.UposReplaceHelper.enableUposReplace
@@ -16,6 +18,7 @@ import me.iacn.biliroaming.utils.UposReplaceHelper.videoUposBackups
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -29,6 +32,14 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         // DASH, HDR, 4K, DOBLY AUDO, DOBLY VISION, 8K, AV1
         const val MAX_FNVAL = 16 or 64 or 128 or 256 or 512 or 1024 or 2048
         const val FAIL_CODE = -404
+        private const val VIEW_PAGE_TTL_MS = 10 * 60 * 1000L
+        private const val EPISODE_CACHE_TTL_MS = 5 * 60 * 1000L
+        private data class CachedEpisodes(
+            val at: Long,
+            val season: JSONObject,
+            val episodes: List<JSONObject>
+        )
+        private val seasonEpisodesCache = ConcurrentHashMap<String, CachedEpisodes>()
         val qnApplied = AtomicBoolean(false)
         private const val PGC_ANY_MODEL_TYPE_URL =
             "type.googleapis.com/bilibili.app.playerunite.pgcanymodel.PGCAnyModel"
@@ -183,13 +194,18 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         val serializedRequest = request.callMethodAs<ByteArray>("toByteArray")
                         val req = PlayViewReq.parseFrom(serializedRequest)
                         val seasonId = req.seasonId.toString().takeIf { it != "0" }
-                            ?: lastSeasonInfo["season_id"] ?: "0"
+                            ?: (if (req.epId > 0L) "0" else lastSeasonInfo["season_id"] ?: "0")
                         val (thaiSeason, thaiEp) = getSeasonLazy(seasonId, req.epId)
-                        val content = getPlayUrl(reconstructQuery(req, response, thaiEp))
+                        val fixed = resolveStaleEpisode(seasonId, req.epId, req.cid)
+                        val realSeason = fixed?.let { lazyOf(it.season) } ?: thaiSeason
+                        val realEp = fixed?.let { lazyOf(it.episode) } ?: thaiEp
+                        val content = getPlayUrl(
+                            reconstructQuery(req, response, thaiEp, fixed?.epId ?: 0L, fixed?.cid ?: 0L)
+                        )
                         content?.let {
                             Log.toast("已从代理服务器获取播放地址\n如加载缓慢或黑屏，可去漫游设置中测速并设置 UPOS")
                             param.result = reconstructResponse(
-                                req, response, it, isDownload, thaiSeason, thaiEp
+                                req, response, it, isDownload, realSeason, realEp
                             )
                         } ?: run {
                             Log.toast("获取播放地址失败", alsoLog = true)
@@ -260,13 +276,18 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         val serializedRequest = request.callMethodAs<ByteArray>("toByteArray")
                         val req = PlayViewReq.parseFrom(serializedRequest)
                         val seasonId = req.seasonId.toString().takeIf { it != "0" }
-                            ?: lastSeasonInfo["season_id"] ?: "0"
+                            ?: (if (req.epId > 0L) "0" else lastSeasonInfo["season_id"] ?: "0")
                         val (thaiSeason, thaiEp) = getSeasonLazy(seasonId, req.epId)
-                        val content = getPlayUrl(reconstructQuery(req, response, thaiEp))
+                        val fixed = resolveStaleEpisode(seasonId, req.epId, req.cid)
+                        val realSeason = fixed?.let { lazyOf(it.season) } ?: thaiSeason
+                        val realEp = fixed?.let { lazyOf(it.episode) } ?: thaiEp
+                        val content = getPlayUrl(
+                            reconstructQuery(req, response, thaiEp, fixed?.epId ?: 0L, fixed?.cid ?: 0L)
+                        )
                         content?.let {
                             Log.toast("已从代理服务器获取播放地址\n如加载缓慢或黑屏，可去漫游设置中测速并设置 UPOS")
                             param.result = reconstructResponse(
-                                req, response, it, isDownload, thaiSeason, thaiEp
+                                req, response, it, isDownload, realSeason, realEp
                             )
                         }
                             ?: throw CustomServerException(mapOf("未知错误" to "请检查哔哩漫游设置中解析服务器设置。"))
@@ -385,7 +406,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
 
                 val extraContent = request.callMethodAs<Map<String, String>>("getExtraContentMap")
                 val seasonId = extraContent.getOrDefault("season_id", "0")
-                val reqEpId = extraContent.getOrDefault("ep_id", "0").toLong()
+                val reqEpId = extraContent.getOrDefault("ep_id", "0").toLongOrNull() ?: 0L
                 if (!isDownload && seasonId == "0" && reqEpId == 0L)
                     return@hookAfterMethod
                 val supplement = supplementAny?.callMethod("getValue")
@@ -396,11 +417,16 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         val serializedRequest = request.callMethodAs<ByteArray>("toByteArray")
                         val req = PlayViewUniteReq.parseFrom(serializedRequest)
                         val (thaiSeason, thaiEp) = getSeasonLazy(seasonId, reqEpId)
-                        val content = getPlayUrl(reconstructQueryUnite(req, supplement, thaiEp))
+                        val fixed = resolveStaleEpisode(seasonId, reqEpId, req.vod.cid)
+                        val realSeason = fixed?.let { lazyOf(it.season) } ?: thaiSeason
+                        val realEp = fixed?.let { lazyOf(it.episode) } ?: thaiEp
+                        val content = getPlayUrl(
+                            reconstructQueryUnite(req, supplement, thaiEp, fixed?.epId ?: 0L, fixed?.cid ?: 0L)
+                        )
                         content?.let {
                             Log.toast("已从代理服务器获取播放地址\n如加载缓慢或黑屏，可去漫游设置中测速并设置 UPOS")
                             param.result = reconstructResponseUnite(
-                                req, response, supplement, it, isDownload, thaiSeason, thaiEp
+                                req, response, supplement, it, isDownload, realSeason, realEp
                             )
                         }
                             ?: throw CustomServerException(mapOf("未知错误" to "请检查哔哩漫游设置中解析服务器设置。"))
@@ -485,7 +511,7 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     val extraContent =
                         request.callMethodAs<Map<String, String>>("getExtraContentMap")
                     val seasonId = extraContent.getOrDefault("season_id", "0")
-                    val reqEpId = extraContent.getOrDefault("ep_id", "0").toLong()
+                    val reqEpId = extraContent.getOrDefault("ep_id", "0").toLongOrNull() ?: 0L
                     if (seasonId == "0" && reqEpId == 0L)
                         return@mossResponseHandlerReplaceProxy null
                     val supplement = supplementAny?.callMethod("getValue")
@@ -496,11 +522,16 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                             val serializedRequest = request.callMethodAs<ByteArray>("toByteArray")
                             val req = PlayViewUniteReq.parseFrom(serializedRequest)
                             val (thaiSeason, thaiEp) = getSeasonLazy(seasonId, reqEpId)
-                            val content = getPlayUrl(reconstructQueryUnite(req, supplement, thaiEp))
+                            val fixed = resolveStaleEpisode(seasonId, reqEpId, req.vod.cid)
+                            val realSeason = fixed?.let { lazyOf(it.season) } ?: thaiSeason
+                            val realEp = fixed?.let { lazyOf(it.episode) } ?: thaiEp
+                            val content = getPlayUrl(
+                                reconstructQueryUnite(req, supplement, thaiEp, fixed?.epId ?: 0L, fixed?.cid ?: 0L)
+                            )
                             content?.let {
                                 Log.toast("已从代理服务器获取播放地址\n如加载缓慢或黑屏，可去漫游设置中测速并设置 UPOS")
                                 reconstructResponseUnite(
-                                    req, response, supplement, it, isDownload, thaiSeason, thaiEp
+                                    req, response, supplement, it, isDownload, realSeason, realEp
                                 )
                             }
                                 ?: throw CustomServerException(mapOf("未知错误" to "请检查哔哩漫游设置中解析服务器设置。"))
@@ -565,6 +596,101 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             } ?: throw CustomServerException(mapOf("解析服务器错误" to "无法获取剧集信息"))
         }
         return season to ep
+    }
+
+    private data class EpisodeOverride(
+        val season: JSONObject,
+        val episode: JSONObject,
+        val epId: Long,
+        val cid: Long
+    )
+
+    /** 补全缺失或与 season 不一致的 ep_id/cid。 */
+    private fun resolveStaleEpisode(
+        seasonId: String,
+        reqEpId: Long,
+        reqCid: Long
+    ): EpisodeOverride? {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return null
+        if (seasonEpisodesCache.size >= 12) seasonEpisodesCache.clear()
+        val reqSeason = seasonId.toLongOrNull() ?: 0L
+        val viewSeason = BangumiSeasonHook.pageSeasonId?.toLongOrNull()?.takeIf { it > 0L } ?: 0L
+        val viewAt = BangumiSeasonHook.pageAt
+        val viewFresh = viewSeason > 0L && viewAt > 0L &&
+            System.currentTimeMillis() - viewAt <= VIEW_PAGE_TTL_MS
+        val now = System.currentTimeMillis()
+        // 优先请求 season，其次按 ep_id 反查，最后才参考当前页面。
+        val pair: Pair<JSONObject, List<JSONObject>>? = when {
+            reqSeason > 0L -> {
+                val key = reqSeason.toString()
+                val cached = seasonEpisodesCache[key]
+                if (cached != null && now - cached.at < EPISODE_CACHE_TTL_MS) {
+                    cached.season to cached.episodes
+                } else {
+                    getSeasonEpisodes(key, lastSeasonInfo["area"])?.also {
+                        seasonEpisodesCache[key] = CachedEpisodes(now, it.first, it.second)
+                    }
+                }
+            }
+            reqEpId != 0L -> {
+                val key = "ep:$reqEpId"
+                val cached = seasonEpisodesCache[key]
+                if (cached != null && now - cached.at < EPISODE_CACHE_TTL_MS) {
+                    cached.season to cached.episodes
+                } else {
+                    getSeasonEpisodesByEpId(reqEpId, lastSeasonInfo["area"])?.also {
+                        seasonEpisodesCache[key] = CachedEpisodes(now, it.first, it.second)
+                    }
+                }
+            }
+            viewFresh -> {
+                val key = viewSeason.toString()
+                val cached = seasonEpisodesCache[key]
+                if (cached != null && now - cached.at < EPISODE_CACHE_TTL_MS) {
+                    cached.season to cached.episodes
+                } else {
+                    getSeasonEpisodes(key, lastSeasonInfo["area"])?.also {
+                        seasonEpisodesCache[key] = CachedEpisodes(now, it.first, it.second)
+                    }
+                }
+            }
+            else -> null
+        }
+        if (pair == null) {
+            Log.w("PlayURL: resolve failed ep=$reqEpId season=$seasonId")
+            return null
+        }
+        val (season, episodes) = pair
+        val resolvedSeasonId = season.optLong("season_id")
+        val requestedEpisode = episodes.firstOrNull { it.optLong("id") == reqEpId }
+        if (requestedEpisode != null) {
+            val cid = requestedEpisode.optLong("cid").takeIf { it > 0L }
+            if (cid == null || (reqCid == cid && reqSeason > 0L)) return null
+            Log.w("PlayURL: fix cid ep=$reqEpId $reqCid->$cid season=$resolvedSeasonId")
+            return EpisodeOverride(season, requestedEpisode, reqEpId, cid)
+        }
+        if (reqEpId != 0L && reqSeason == 0L) {
+            Log.w("PlayURL: ep=$reqEpId not in season=$resolvedSeasonId")
+            return null
+        }
+
+        val viewAid = if (viewFresh && viewSeason == resolvedSeasonId) {
+            BangumiSeasonHook.pageAid
+        } else 0L
+        val pageEpisodeId = if (viewFresh && viewSeason == resolvedSeasonId) {
+            BangumiSeasonHook.pageEpId?.toLongOrNull() ?: 0L
+        } else {
+            0L
+        }
+        val target = episodes.firstOrNull { viewAid != 0L && it.optLong("aid") == viewAid }
+            ?: episodes.firstOrNull { pageEpisodeId != 0L && it.optLong("id") == pageEpisodeId }
+            ?: episodes.singleOrNull()?.takeIf { reqEpId == 0L }
+            ?: return null
+        val targetEpId = target.optLong("id").takeIf { it > 0L } ?: return null
+        val targetCid = target.optLong("cid").takeIf { it > 0L } ?: return null
+        if (targetEpId == reqEpId && targetCid == reqCid) return null
+        Log.w("PlayURL: fix ep=$reqEpId cid=$reqCid season=$seasonId -> ep=$targetEpId cid=$targetCid season=$resolvedSeasonId")
+        return EpisodeOverride(season, target, targetEpId, targetCid)
     }
 
     private fun needProxy(response: Any): Boolean {
@@ -752,23 +878,28 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun reconstructQuery(
         req: PlayViewReq,
         response: Any,
-        thaiEp: Lazy<JSONObject>
+        thaiEp: Lazy<JSONObject>,
+        overrideEpId: Long = 0L,
+        overrideCid: Long = 0L
     ): String? {
         val episodeInfo by lazy {
             response.callMethodOrNull("getBusiness")?.callMethodOrNull("getEpisodeInfo")
         }
+        val epId = if (overrideEpId != 0L) overrideEpId else req.epId.let {
+            if (it != 0L) it else episodeInfo?.callMethodOrNullAs<Int>("getEpId") ?: 0
+        }.let {
+            if (it != 0) it else thaiEp.value.optLong("id")
+        }
+        val cid = if (overrideCid != 0L) overrideCid else req.cid.let {
+            if (it != 0L) it else episodeInfo?.callMethodOrNullAs<Long>("getCid") ?: 0
+        }.let {
+            if (it != 0L) it else thaiEp.value.optLong("cid").takeIf { c -> c != 0L }
+                ?: thaiEp.value.optLong("id")
+        }
         // CANNOT use reflection for compatibility with Xpatch
         return Uri.Builder().run {
-            appendQueryParameter("ep_id", req.epId.let {
-                if (it != 0L) it else episodeInfo?.callMethodOrNullAs<Int>("getEpId") ?: 0
-            }.let {
-                if (it != 0) it else thaiEp.value.optLong("id")
-            }.toString())
-            appendQueryParameter("cid", req.cid.let {
-                if (it != 0L) it else episodeInfo?.callMethodOrNullAs<Long>("getCid") ?: 0
-            }.let {
-                if (it != 0L) it else thaiEp.value.optLong("id")
-            }.toString())
+            appendQueryParameter("ep_id", epId.toString())
+            appendQueryParameter("cid", cid.toString())
             appendQueryParameter("qn", req.qn.toString())
             appendQueryParameter("fnver", req.fnver.toString())
             appendQueryParameter("fnval", req.fnval.toString())
@@ -781,21 +912,26 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
     private fun reconstructQueryUnite(
         req: PlayViewUniteReq,
         supplement: PlayViewReply,
-        thaiEp: Lazy<JSONObject>
+        thaiEp: Lazy<JSONObject>,
+        overrideEpId: Long = 0L,
+        overrideCid: Long = 0L
     ): String? {
         val episodeInfo = supplement.business.episodeInfo
+        val epId = if (overrideEpId != 0L) overrideEpId else req.extraContentMap["ep_id"].let {
+            if (!it.isNullOrEmpty() && it != "0") it.toLong() else episodeInfo.epId
+        }.let {
+            if (it != 0) it else thaiEp.value.optLong("id")
+        }.toLong()
+        val cid = if (overrideCid != 0L) overrideCid else req.vod.cid.let {
+            if (it != 0L) it else episodeInfo.cid
+        }.let {
+            if (it != 0L) it else thaiEp.value.optLong("cid").takeIf { c -> c != 0L }
+                ?: thaiEp.value.optLong("id")
+        }
         // CANNOT use reflection for compatibility with Xpatch
         return Uri.Builder().run {
-            appendQueryParameter("ep_id", req.extraContentMap["ep_id"].let {
-                if (!it.isNullOrEmpty() && it != "0") it.toLong() else episodeInfo.epId
-            }.let {
-                if (it != 0) it else thaiEp.value.optLong("id")
-            }.toString())
-            appendQueryParameter("cid", req.vod.cid.let {
-                if (it != 0L) it else episodeInfo.cid
-            }.let {
-                if (it != 0L) it else thaiEp.value.optLong("id")
-            }.toString())
+            appendQueryParameter("ep_id", epId.toString())
+            appendQueryParameter("cid", cid.toString())
             appendQueryParameter("qn", req.vod.qn.toString())
             appendQueryParameter("fnver", req.vod.fnver.toString())
             appendQueryParameter("fnval", req.vod.fnval.toString())
@@ -854,8 +990,9 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 jsonContent = jsonContent.getJSONObject("result")
             }
         }
+        val preview = jsonContent.optInt("is_preview", 0) == 1
         val serializedResponse = response.callMethodAs<ByteArray>("toByteArray")
-        val newRes = PlayViewUniteReply.parseFrom(serializedResponse).copy {
+        val newReply = PlayViewUniteReply.parseFrom(serializedResponse).copy {
             vodInfo = jsonContent.toVideoInfo(req.vod.preferCodeType, isDownload)
             val newSupplement = supplement.copy {
                 fixBusinessProto(thaiSeason, thaiEp, jsonContent)
@@ -869,12 +1006,23 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                 val supportedConf = arcConf { isSupport = true }
                 supportedPlayArcIndices.forEach { arcConf[it] = supportedConf }
             }
+            if (!preview) {
+                clearViewInfo()
+                if (hasQnTrialInfo()) clearQnTrialInfo()
+            }
+            val fullDuration = jsonContent.optLong("timelength")
             if (!hasPlayArc()) {
                 playArc = playArc {
                     val episode = thaiEp.value
                     aid = episode.optLong("aid")
                     cid = episode.optLong("cid")
                     videoType = BizType.BIZ_TYPE_PGC
+                    isPreview = preview
+                    watchTimeLength = 0
+                    if (!preview && fullDuration > 0L) {
+                        duration = fullDuration / 1000
+                        durationMs = fullDuration
+                    }
                     episode.optJSONObject("dimension")?.run {
                         dimension = dimension {
                             width = optLong("width")
@@ -883,9 +1031,21 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         }
                     }
                 }
+            } else if (!preview) {
+                playArc = playArc.copy {
+                    val episode = thaiEp.value
+                    isPreview = false
+                    if (aid == 0L) aid = episode.optLong("aid")
+                    if (cid == 0L) cid = episode.optLong("cid")
+                    watchTimeLength = 0
+                    if (fullDuration > 0L) {
+                        duration = fullDuration / 1000
+                        durationMs = fullDuration
+                    }
+                }
             }
-        }.toByteArray()
-        response.javaClass.callStaticMethod("parseFrom", newRes)
+        }
+        response.javaClass.callStaticMethod("parseFrom", newReply.toByteArray())
     }.onFailure { Log.e(it) }.getOrDefault(response)
 
     private fun PlayViewReplyKt.Dsl.fixBusinessProto(
@@ -893,9 +1053,20 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
         thaiEp: Lazy<JSONObject>,
         jsonContent: JSONObject
     ) {
+        val preview = jsonContent.optInt("is_preview", 0) == 1
+        val vipStatusFromJson = jsonContent.optInt("vip_status", Int.MIN_VALUE)
+            .takeIf { it != Int.MIN_VALUE }
+        val fullMs = jsonContent.optLong("timelength")
         if (hasBusiness()) {
             business = business.copy {
-                isPreview = jsonContent.optInt("is_preview", 0) == 1
+                isPreview = preview
+                vipStatusFromJson?.let { vipStatus = it }
+                if (jsonContent.has("is_drm")) isDrm = jsonContent.optBoolean("is_drm")
+                if (!preview) {
+                    limitActionType = 0
+                    watchTimeLength = 0
+                    if (fullMs > 0L) epWholeDuration = fullMs.toInt()
+                }
                 episodeInfo = episodeInfo.copy {
                     seasonInfo = seasonInfo.copy {
                         rights = seasonRights {
@@ -909,7 +1080,14 @@ class BangumiPlayUrlHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             business = businessInfo {
                 val season = thaiSeason.value
                 val episode = thaiEp.value
-                isPreview = jsonContent.optInt("is_preview", 0) == 1
+                isPreview = preview
+                vipStatusFromJson?.let { vipStatus = it }
+                if (jsonContent.has("is_drm")) isDrm = jsonContent.optBoolean("is_drm")
+                if (!preview) {
+                    limitActionType = 0
+                    watchTimeLength = 0
+                    if (fullMs > 0L) epWholeDuration = fullMs.toInt()
+                }
                 episodeInfo = episodeInfo {
                     epId = episode.optInt("id")
                     cid = episode.optLong("id")
