@@ -1439,6 +1439,8 @@ class MaterialSettingsDialog private constructor(
         "purify_live_popups", "disable_slide_left", "hide_live_banner", "not_suicide",
         // 直播间「更多选项 → 统计信息」实时统计面板
         "live_stats",
+        // 直播间自由切换全屏朝向（系统横竖屏锁定时）
+        "live_free_fullscreen_orientation",
         // 视频页「更多选项 → 统计信息」实时统计面板
         "video_stats",
         // 首页与动态

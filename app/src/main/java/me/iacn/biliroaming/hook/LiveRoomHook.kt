@@ -1,5 +1,8 @@
 package me.iacn.biliroaming.hook
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.provider.Settings
 import android.view.MotionEvent
 import me.iacn.biliroaming.BiliBiliPackage.Companion.instance
 import me.iacn.biliroaming.utils.*
@@ -31,6 +34,10 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         frame.className == "com.bilibili.live.miniplayer.coordinator.a" && frame.methodName == "a"
                     }) it.result = null
             }
+        }
+        if (sPrefs.getBoolean("live_free_fullscreen_orientation", false) &&
+            packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300) {
+            hookLiveFullscreenOrientation()
         }
         val liveWatermarkSelected =
             sPrefs.getStringSet("purify_live_popups", emptySet())?.contains("liveWatermark") == true
@@ -86,6 +93,48 @@ class LiveRoomHook(classLoader: ClassLoader) : BaseHook(classLoader) {
             }
         }
     }
+
+    /**
+     * 9.23 直播间（旧版 View 体系）自由切换全屏朝向。
+     *
+     * 系统开启「锁定横竖屏」时：
+     * - `qnc1.b(I)` 把 FULL_USER(13)/USER(2) 交给系统，锁定时被固定；
+     * - 陀螺仪回调 `g8c2.a(I)` 在 `h8c2.k`（系统自动旋转开关）为 false 时直接返回。
+     *
+     * 开启后仅在系统锁定时把 USER/FULL_USER 请求改写为 FULL_SENSOR(10)（跟随传感器、忽略系统锁定），
+     * 并放行陀螺仪回调；系统未锁定时保持原有行为。
+     */
+    private fun hookLiveFullscreenOrientation() {
+        runCatching {
+            "qnc1".findClassOrNull(mClassLoader)?.hookBeforeMethod("b", Int::class.javaPrimitiveType) { param ->
+                val orientation = param.args[0] as? Int ?: return@hookBeforeMethod
+                if (!isSystemRotationLocked() ||
+                    (orientation != ActivityInfo.SCREEN_ORIENTATION_FULL_USER &&
+                        orientation != ActivityInfo.SCREEN_ORIENTATION_USER)) return@hookBeforeMethod
+                param.args[0] = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                Log.dThrottled("liveOrientation", "直播间全屏朝向 $orientation -> FULL_SENSOR")
+            }
+        }.onFailure { Log.e(it) }
+
+        runCatching {
+            "g8c2".findClassOrNull(mClassLoader)?.hookBeforeMethod("a", Int::class.javaPrimitiveType) { param ->
+                if (!isSystemRotationLocked()) return@hookBeforeMethod
+                val model = (param.thisObject as? Any)?.getObjectFieldOrNull("a") ?: return@hookBeforeMethod
+                if (model.getBooleanFieldOrNull("k") == false) {
+                    model.setBooleanField("k", true)
+                    Log.dThrottled("liveOrientation", "放行直播间陀螺仪朝向切换")
+                }
+            }
+        }.onFailure { Log.e(it) }
+    }
+
+    private fun isSystemRotationLocked(): Boolean = runCatching {
+        Settings.System.getInt(
+            currentContext.contentResolver,
+            Settings.System.ACCELEROMETER_ROTATION,
+            0
+        ) == 0
+    }.getOrDefault(false)
 
     /** 隐藏直播间左上角的「bilibili直播 / 房间号」水印层。 */
     private fun hideLiveWatermark() {
