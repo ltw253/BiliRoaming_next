@@ -74,8 +74,11 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 }
 
                 lpparam.processName == "tv.danmaku.bili:ijkservice" -> {
-                    runCatching { IjkPressRate.install(lpparam.classLoader) }
-                        .onFailure { Log.e(it) }
+                    if (lpparam.packageName == "tv.danmaku.bili" &&
+                        getVersionCode(lpparam.packageName) == 9230300) {
+                        runCatching { IjkPressRate.install(lpparam.classLoader, lpparam.processName) }
+                            .onFailure { Log.e(it) }
+                    }
                 }
 
                 lpparam.processName.endsWith(":web") -> {
@@ -281,7 +284,13 @@ class XposedInit : IXposedHookLoadPackage, IXposedHookZygoteInit {
             startHook { LiveQualityHook(lpparam.classLoader) }
             startHook { StoryPlayerAdHook(lpparam.classLoader) }
             startHook { LongPressSpeed(lpparam.classLoader) }
-            runCatching { IjkPressRate.install(lpparam.classLoader) }.onFailure { Log.e(it) }
+            if (pink && hostVersion == 9230300) {
+                startHook { HighFpsSpeedHook(lpparam.classLoader) }
+                // 播放器可能在 :ijkservice（远程播放服务），也可能在主进程（本地播放服务）。
+                // 两处都安装 hook，只有真正承载播放器的进程会触发属性调用并执行原生补丁。
+                runCatching { IjkPressRate.install(lpparam.classLoader, lpparam.processName) }
+                    .onFailure { Log.e(it) }
+            }
             // PR #14：视频页净化（充电按钮/歌曲剧集栏/视频提及），按 9.8 视图结构编写，9.23 实测
             startHookDeferred { VideoPagePurifyHook(lpparam.classLoader) }
         }

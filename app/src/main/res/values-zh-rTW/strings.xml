@@ -216,6 +216,8 @@
     <string name="generate_subtitle_summary">根據繁體字幕自動生成簡體中文字幕</string>
     <string name="forbid_switch_live_room_title">禁止滑動切換直播間</string>
     <string name="forbid_switch_live_room_summary">禁止上下滑動切換直播間</string>
+    <string name="live_free_fullscreen_orientation_title">直播間自由切換全螢幕朝向</string>
+    <string name="live_free_fullscreen_orientation_summary">開啟後，即使系統開啟了橫豎螢幕鎖定，直播間全螢幕時仍可自由切換橫螢幕與朝向（僅 9.23.0 生效）</string>
     <string name="forbid_player_long_click_accelerate_title">禁用播放器長按加速</string>
     <string name="forbid_player_long_click_accelerate_summary">禁用播放器長按開啟倍速播放的功能</string>
     <string name="custom_subtitle_remove_bg">移除字幕背景</string>

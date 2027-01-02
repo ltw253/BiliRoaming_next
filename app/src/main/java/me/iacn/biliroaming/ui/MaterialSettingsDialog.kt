@@ -1439,6 +1439,8 @@ class MaterialSettingsDialog private constructor(
         "purify_live_popups", "disable_slide_left", "hide_live_banner", "not_suicide",
         // 直播间「更多选项 → 统计信息」实时统计面板
         "live_stats",
+        // 直播间自由切换全屏朝向（系统横竖屏锁定时）
+        "live_free_fullscreen_orientation",
         // 视频页「更多选项 → 统计信息」实时统计面板
         "video_stats",
         // 首页与动态
@@ -1647,6 +1649,7 @@ class MaterialSettingsDialog private constructor(
                     "sponsor_block" -> "空降助手 BiliFlashDrop SponsorBlock 赞助 广告跳过 bsb 节点"
                     "export_video" -> "缓存导出 MP4 合并"
                     "long_press_speed" -> "长按加速 倍速 300%"
+                    "unlock_high_fps_speed" -> "高帧率 60帧 120帧 3倍速 长按 倍速 限制"
                     else -> ""
                 }
                 val matched = query.isEmpty() ||

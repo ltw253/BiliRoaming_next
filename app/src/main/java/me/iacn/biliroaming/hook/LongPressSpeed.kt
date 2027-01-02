@@ -12,12 +12,14 @@ import me.iacn.biliroaming.utils.sPrefs
 class LongPressSpeed(cl: ClassLoader) : BaseHook(cl) {
     override fun startHook() {
         val percent = sPrefs.getInt("long_press_speed", 300)
-        if (percent == 300 || percent !in 10..maxLongPressPercent) return
+        val pink923 = packageName == "tv.danmaku.bili" && getVersionCode(packageName) == 9230300
+        // 高帧率限制解除后，300% 也需要显式覆盖宿主默认的 2 倍长按速度。
+        val unlockHighFps = pink923 && sPrefs.getBoolean("unlock_high_fps_speed", false)
+        if ((percent == 300 && !unlockHighFps) || percent !in 10..maxLongPressPercent) return
         val speed = percent / 100f
 
         // 9230300 的普通视频、theseus2 与竖屏入口也用这里的值生成提示。
-        if (packageName == "tv.danmaku.bili" &&
-            getVersionCode(packageName) == 9230300) {
+        if (pink923) {
             for ((name, method, types) in listOf(
                 Triple("bde2", "b", listOf("com.bilibili.lib.media.resource.MediaResource")),
                 Triple("lwj0", "h", listOf("a8t2", "java.lang.Float"))

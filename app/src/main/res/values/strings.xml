@@ -330,8 +330,10 @@
     <string name="skip_reward_ad_summary">有了这个，终于能过第二关了😋（需重启两次哔哩哔哩）</string>
     <string name="purify_story_video_ad_title">净化竖屏模式广告/推广</string>
     <string name="purify_story_video_ad_summary">有了这个，连第一关都看不到了😭</string>
-    <string name="long_press_speed_summary">32 位上限 3 倍。9.23 粉版 64 位部分 IJK 支持 10 倍，高帧率可能限速。</string>
+    <string name="long_press_speed_summary">32 位上限 3 倍。9.23 粉版 64 位部分 IJK 支持 10 倍；高帧率视频需开启「解除高帧率视频倍速限制」。</string>
     <string name="long_press_speed">长按播放速度设置</string>
+    <string name="unlock_high_fps_speed_title">解除高帧率视频倍速限制</string>
+    <string name="unlock_high_fps_speed_summary">允许高帧率视频使用 3 倍速及超过 200% 的长按倍速。默认关闭；开启后可能增加耗电、发热或掉帧，需重启客户端生效。</string>
 
     <!-- Material Design 3 设置界面 -->
     <string name="material_settings_title">哔哩漫游设置</string>
@@ -530,6 +532,8 @@
     <string name="ext_disable_slide_left_summary">侧滑返回时容易误触</string>
     <string name="ext_disable_auto_float_title">禁止自动开启小窗播放</string>
     <string name="ext_disable_auto_float_summary">直播间点击小窗播放时禁止自动开启“播放被中断时自动小窗播放”选项</string>
+    <string name="live_free_fullscreen_orientation_title">直播间自由切换全屏朝向</string>
+    <string name="live_free_fullscreen_orientation_summary">开启后，即使系统开启了横竖屏锁定，直播间全屏时仍可自由切换横屏朝向（仅 9.23.0 生效）</string>
     <string name="ext_remove_live_watermark_title">移除水印</string>
     <string name="ext_remove_live_watermark_summary">移除左上角直播和房间号水印</string>
     <string name="ext_live_no_block_title">屏蔽实名认证弹窗</string>
