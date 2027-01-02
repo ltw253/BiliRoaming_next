@@ -330,8 +330,10 @@
     <string name="skip_reward_ad_summary">有了这个，终于能过第二关了😋（需重启两次哔哩哔哩）</string>
     <string name="purify_story_video_ad_title">净化竖屏模式广告/推广</string>
     <string name="purify_story_video_ad_summary">有了这个，连第一关都看不到了😭</string>
-    <string name="long_press_speed_summary">32 位上限 3 倍。9.23 粉版 64 位部分 IJK 支持 10 倍，高帧率可能限速。</string>
+    <string name="long_press_speed_summary">32 位上限 3 倍。9.23 粉版 64 位部分 IJK 支持 10 倍；高帧率视频需开启「解除高帧率视频倍速限制」。</string>
     <string name="long_press_speed">长按播放速度设置</string>
+    <string name="unlock_high_fps_speed_title">解除高帧率视频倍速限制</string>
+    <string name="unlock_high_fps_speed_summary">允许高帧率视频使用 3 倍速及超过 200% 的长按倍速。默认关闭；开启后可能增加耗电、发热或掉帧，需重启客户端生效。</string>
 
     <!-- Material Design 3 设置界面 -->
     <string name="material_settings_title">哔哩漫游设置</string>

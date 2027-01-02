@@ -1649,6 +1649,7 @@ class MaterialSettingsDialog private constructor(
                     "sponsor_block" -> "空降助手 BiliFlashDrop SponsorBlock 赞助 广告跳过 bsb 节点"
                     "export_video" -> "缓存导出 MP4 合并"
                     "long_press_speed" -> "长按加速 倍速 300%"
+                    "unlock_high_fps_speed" -> "高帧率 60帧 120帧 3倍速 长按 倍速 限制"
                     else -> ""
                 }
                 val matched = query.isEmpty() ||

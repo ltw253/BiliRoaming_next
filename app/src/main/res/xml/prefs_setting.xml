@@ -33,6 +33,7 @@
         <ListPreference android:defaultValue="default" android:entries="@array/live_codec_entries" android:entryValues="@array/live_codec_values" android:key="live_codec" android:summary="@string/live_codec_summary" android:title="@string/live_codec_title" />
         <Preference android:key="default_speed" android:summary="@string/default_speed_summary" android:title="@string/default_speed_title" />
         <Preference android:defaultValue="300" android:key="long_press_speed" android:summary="@string/long_press_speed_summary" android:title="@string/long_press_speed" />
+        <SwitchPreference android:defaultValue="false" android:key="unlock_high_fps_speed" android:summary="@string/unlock_high_fps_speed_summary" android:title="@string/unlock_high_fps_speed_title" />
         <SwitchPreference android:key="play_arc_conf" android:summary="@string/play_arc_conf_summary" android:title="@string/play_arc_conf_title" />
         <SwitchPreference android:dependency="main_func" android:key="allow_mini_play" android:summary="@string/allow_mini_play_summary" android:title="@string/allow_mini_play_title" />
         <SwitchPreference android:key="custom_subtitle" android:summary="@string/custom_subtitle_summary" android:title="@string/custom_subtitle_title" />

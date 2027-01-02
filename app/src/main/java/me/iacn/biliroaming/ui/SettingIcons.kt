@@ -82,6 +82,7 @@ internal object SettingIcons {
         "live_stats" -> R.drawable.ic_setting_live_stats
         "video_stats" -> R.drawable.ic_setting_live_stats
         "long_press_speed" -> R.drawable.ic_setting_long_press_speed
+        "unlock_high_fps_speed" -> R.drawable.ic_setting_long_press_speed
         "main_func" -> R.drawable.ic_setting_main_func
         "mini_program" -> R.drawable.ic_setting_mini_program
         "music_notification" -> R.drawable.ic_setting_music_notification
