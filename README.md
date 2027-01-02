@@ -31,28 +31,29 @@
 
 ## 界面预览
 
-<table>
-<tr>
-<td><img src="imgs/ui_1.7.4_settings.jpg" width="230" /></td>
-<td><img src="imgs/ui_1.7.4_palette.jpg" width="230" /></td>
-<td><img src="imgs/ui_1.7.4_module_dark.jpg" width="230" /></td>
-<td><img src="imgs/ui_1.7.4_module_light.jpg" width="230" /></td>
-</tr>
-<tr>
-<td align="center">设置页（暗色）</td>
-<td align="center">HSV 调色板</td>
-<td align="center">模块 App（暗色）</td>
-<td align="center">模块 App（日间）</td>
-</tr>
-</table>
+![开发版设置首页、空降助手与模块主题色](imgs/settings_docs40.png)
+
+以上为开发版实机截图，正式版功能以 [Releases](../../releases) 为准。
+
+**我的提交** 位于「视频详情与评论 → 空降助手」，可查看本机在当前节点保存的记录。修改跳过时间仅对本机生效，不会改写社区数据。
+
+## 性能实测
+
+![v1.7.9 正式版与 docs40 开发版性能对照](imgs/perf_179_docs40.png)
+
+<details>
+<summary>测试方法与适用范围</summary>
+
+- Redmi K20 Pro，Android 16，哔哩哔哩粉版 9.23.0，独立模块。两组使用同一份设置，均保留客户端数据。
+- 每版冷启动 3 次。每轮首页往返滑动 4 次，再打开设置、搜索 `speed` 并关闭，共 3 次。打开和搜索各取 9 次操作的中位数，其余取 3 轮中位数。
+- 冷启动用 Android 的 TotalTime；卡顿帧来自 gfxinfo。CPU 为操作窗口内应用主进程的用户态与内核态计时之和，不是响应时长。内存是主进程 PSS，视图数是采样时的存量。
+- 为保留数据安装旧版，v1.7.9 基准包仅将安装版本号从 1579 调至 1580 并重新签名，已逐项核对其余文件与正式包一致。首页内容、网络、温度及内存回收均可能影响结果。
+
+</details>
 
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)；最新版本 1.7.5-fix 的详细说明见 [RELEASE_NOTES_v1.7.5-fix.md](docs/RELEASE_NOTES_v1.7.5-fix.md)。
-
-最近一次性能优化（同一设备实测中位数）：
-
-![性能对比](imgs/perf_compare_1.7.3.png)
+见 [CHANGELOG.md](CHANGELOG.md) 和 [正式版发布说明](../../releases)。
 
 ## 使用说明
 
